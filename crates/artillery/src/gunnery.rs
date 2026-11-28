@@ -43,6 +43,9 @@ pub struct FireControl {
     pub suppression: u16,
     /// Ranks of plunging fire.
     pub plunging: u16,
+    /// Multiple of its round's own damage each main-battery hit does: the light
+    /// cruiser's long barrels drive a slower-loading round harder.
+    pub punch: f32,
 }
 impl Default for FireControl {
     fn default() -> Self {
@@ -55,7 +58,12 @@ impl FireControl {
         rangefinders: 0,
         suppression: 0,
         plunging: 0,
+        punch: 1.,
     };
+    /// The damage of a main-battery round of `force`, driven by her barrels.
+    pub fn driven(&self, force: u16) -> u16 {
+        (f32::from(force) * self.punch).round() as u16
+    }
     /// Metres a round laid `distance` out by a battery reaching `reach` falls off its
     /// mark at most, along the line of fire and across it. Long-base rangefinders take
     /// their cut beyond half her reach, all of it by two thirds.

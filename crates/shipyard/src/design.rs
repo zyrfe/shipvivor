@@ -382,6 +382,10 @@ pub struct Design {
     /// holed to nothing and comes back once pumped out. Otherwise a module floods only
     /// when holed to nothing, and is afloat again once patched to a quarter.
     pub leaks: bool,
+    /// Her line cuts a casemate low in each side under every open section once her beam
+    /// reaches [`crate::CASEMATE_BEAM`]: the heavy destroyer's does, the light
+    /// cruiser's keeps her guns on deck.
+    pub hull_casemates: bool,
     modules: Vec<Module>,
 }
 
@@ -431,6 +435,7 @@ impl Design {
             beam_factor: 1.,
             pumps: 1.,
             leaks: false,
+            hull_casemates: false,
             modules,
         })
     }

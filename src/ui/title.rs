@@ -182,8 +182,13 @@ pub(super) fn button(
     Button { node, labels }
 }
 
-/// A key's name in a thin box, at the right of a choice.
-pub(super) fn keycap(cmd: &mut Commands, parent: Entity, shortcut: &str, foreground: Color) {
+/// A key's name in a thin box, at the right of a choice. Gives back the box and the name.
+pub(super) fn keycap(
+    cmd: &mut Commands,
+    parent: Entity,
+    shortcut: &str,
+    foreground: Color,
+) -> (Entity, Entity) {
     let keycap = cmd
         .spawn((
             Node {
@@ -197,7 +202,8 @@ pub(super) fn keycap(cmd: &mut Commands, parent: Entity, shortcut: &str, foregro
             ChildOf(parent),
         ))
         .id();
-    text(cmd, keycap, shortcut, 12., foreground);
+    let label = text(cmd, keycap, shortcut, 12., foreground);
+    (keycap, label)
 }
 
 /// Leave the starboard side of the frame open for the ship and keep type legible over sunlit water.

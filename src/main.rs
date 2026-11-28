@@ -7,6 +7,7 @@ mod camera;
 mod captain;
 mod cards;
 mod career;
+mod controls;
 mod crew_book;
 mod damage_control;
 mod damage_fx;
@@ -109,6 +110,7 @@ impl Plugin for GamePlugin {
             .init_resource::<seascape::Sea>()
             .init_resource::<sound::Soundboard>()
             .init_resource::<sound::Chain>()
+            .init_resource::<controls::Controls>()
             .init_resource::<streak::Streak>()
             .init_resource::<alert::BaseAlerts>()
             .init_resource::<flares::Flares>()
@@ -258,7 +260,7 @@ impl Plugin for GamePlugin {
                         ui::feedback::light,
                         dockyard::dimension,
                         dockyard::place,
-                        ui::instruments,
+                        (ui::instruments, ui::torpedo_call),
                         (captain::react, captain::dress),
                         (mission_hud::update, streak::update),
                         mission_hud::spotter_alerts,
@@ -580,7 +582,7 @@ fn aim_guns(
     mouse: Res<ButtonInput<MouseButton>>,
     window: Single<(&Window, &bevy::window::CursorOptions)>,
     time: Res<Time>,
-    battle: Res<Encounter>,
+    (battle, controls): (Res<Encounter>, Res<controls::Controls>),
     mut guns: ResMut<Guns>,
     mut was_live: Local<bool>,
 ) {
@@ -593,17 +595,17 @@ fn aim_guns(
         guns.mouse_captured = true;
     }
     let live = run.screen() == Screen::Sailing && window.focused;
-    // Holding T lays the tubes, and letting it go fires the spread. A ship with no
-    // tubes aboard has nothing to lay. The key is read as held rather than as let go,
-    // so a release between frames still fires.
+    // Holding the torpedo key lays the tubes, and letting it go fires the spread. A ship
+    // with no tubes aboard has nothing to lay. The key is read as held rather than as
+    // let go, so a release between frames still fires.
     let tubes = !battle.tube_sets().is_empty();
     if !live {
         guns.torpedo_mode = false;
         guns.launch_pending = false;
-    } else if guns.torpedo_mode && !keys.pressed(KeyCode::KeyT) {
+    } else if guns.torpedo_mode && !keys.pressed(controls.torpedoes) {
         guns.torpedo_mode = false;
         guns.launch_pending = true;
-    } else if keys.just_pressed(KeyCode::KeyT) && tubes {
+    } else if keys.just_pressed(controls.torpedoes) && tubes {
         guns.torpedo_mode = true;
         guns.launch_pending = false;
     }

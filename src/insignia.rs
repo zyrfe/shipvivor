@@ -9,6 +9,10 @@ use shipvivor_campaign::{Card, Fleet};
 use shipvivor_encounter::EnemyClass;
 #[derive(Resource)]
 pub struct Insignia {
+    pub fitting_icons: Handle<Image>,
+    pub legendary_frame: Handle<Image>,
+    pub bilge_pump: Handle<Image>,
+    pub deck_gun_mounts: Handle<Image>,
     pub refit_plates: Handle<Image>,
     pub chart_paper: Handle<Image>,
     pub display_face: Handle<Font>,
@@ -163,6 +167,18 @@ pub fn setup(
     let chart_paper = images.add(crate::surfaces::painted_image(include_bytes!(
         "ui/passage-chart.png"
     )));
+    let fitting_icons = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/fitting-icons.png"
+    )));
+    let legendary_frame = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/legendary-frame.png"
+    )));
+    let bilge_pump = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/bilge-pump.png"
+    )));
+    let deck_gun_mounts = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/deck-gun-mounts.png"
+    )));
     let refit_plates = images.add(crate::surfaces::painted_image(include_bytes!(
         "ui/refit-plates.png"
     )));
@@ -195,6 +211,10 @@ pub fn setup(
         images.add(img)
     };
     commands.insert_resource(Insignia {
+        fitting_icons,
+        legendary_frame,
+        bilge_pump,
+        deck_gun_mounts,
         refit_plates,
         chart_paper,
         display_face: fonts.add(Font::from_bytes(

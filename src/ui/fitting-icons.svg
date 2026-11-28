@@ -1,0 +1,236 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="768" height="384" viewBox="0 0 256 128">
+  <title>Shipvivor fitting insignia</title>
+  <!-- 32-unit cells. Export at the intrinsic size with transparency for the card tabs. -->
+  <style>
+    .bone { fill: #f4ecd7 } .brass { fill: #e3ba77 } .steel { fill: #92aeb4 }
+    .cut { fill: #162a32 }
+    .edge, .seam, .gleam { fill: none; stroke-linecap: round; stroke-linejoin: round }
+    .edge { stroke: #f4ecd7; stroke-width: 2 }
+    .seam { stroke: #162a32; stroke-width: 1.6 }
+    .gleam { stroke: #e3ba77; stroke-width: 2.1 }
+  </style>
+  <defs>
+    <!-- Shared shapes are drawn at the scale of a single cell. -->
+    <g id="gunhouse">
+      <path class="bone" d="M6 17l4-4h12l4 4-1 8-4 2H10l-4-3z"/>
+      <path class="brass" d="M6 18l6 2h13l-1 5-4 2H10l-4-3z"/>
+      <path class="seam" d="M8.5 18l4 1.5h10M12 20v4"/>
+      <path class="steel" d="M9 28h14v2H9z"/>
+    </g>
+    <g id="barrel">
+      <path class="bone" d="M-1.5 3h3v13h-3z"/>
+      <path class="brass" d="M-1.8 11h3.6v5h-3.6z"/>
+    </g>
+    <g id="shielded-mount">
+      <path class="steel" d="M5 25h22v3H5z"/>
+      <path class="brass" d="M12 21h8l2 4H9z"/>
+      <path class="bone" d="M5 13l3-7h11l2 14-3 2H5z"/>
+      <path class="steel" d="M8 9h3L9 19H7z"/>
+      <path class="cut" d="M15 11h5v5h-5z"/>
+      <path class="bone" d="M17 11l11-4 1 3-12 4z"/>
+    </g>
+    <g id="deck-breech">
+      <path class="steel" d="M7 26q9-3 18 0v2H7z"/>
+      <path class="brass" d="M12 19h8l1 6H11z"/>
+      <path class="steel" d="M4 16l2-5h20l2 5-2 6H6z"/>
+      <path class="bone" d="M6 11h20l2 4H4z"/>
+      <path class="seam" d="M8 18v1m16-1v1"/>
+    </g>
+    <g id="round">
+      <path class="bone" d="M12 12c0-3.7 2.3-7.8 4-9.5 1.9 2.1 4 6 4 9.5v8h-8z"/>
+      <path class="brass" d="M11.8 21h8.4l.8 7H11z"/>
+      <path class="steel" d="M11 28h10v2H11z"/>
+    </g>
+    <g id="rangefinder">
+      <path class="steel" d="M13 17h6v7l4 2v2H9v-2l4-2z"/>
+      <path class="bone" d="M4 11h24v5H4z"/>
+      <path class="brass" d="M2 8h5v10H2zm23 0h5v10h-5z"/>
+      <circle class="brass" cx="16" cy="14" r="4.2"/>
+      <circle class="cut" cx="16" cy="14" r="1.7"/>
+    </g>
+    <g id="flak-gun">
+      <path class="steel" d="M4 26h21v3H4z"/>
+      <path class="brass" d="M9 19h7l4 7H6z"/>
+      <path class="bone" d="M4 19l6-7 8 5-4 6H6z"/>
+      <path class="edge" d="M12 13l9-10m-5 12L26 4"/>
+      <circle class="cut" cx="11" cy="18" r="2"/>
+    </g>
+    <g id="torpedo">
+      <path class="bone" d="M7 13h14c3 0 6 1.5 9 3-3 2-6 3-9 3H7l-3 2v-3l-2-2 2-2v-3z"/>
+      <path class="brass" d="M19 13h3v6h-3z"/>
+    </g>
+    <g id="blade">
+      <path class="bone" d="M15 11c-1.3-3 .1-6.4 3-8l3 .9c-2.9 2.2-4 4.8-3.6 7.1z"/>
+    </g>
+  </defs>
+  <!-- Main battery and secondary gunhouses -->
+  <g id="quick-loaders">
+    <path class="bone" d="M11 8h9c4 0 7 2 10 4-3 2-6 4-10 4h-9z"/>
+    <path class="brass" d="M7 7h3v10H7z"/>
+    <path class="steel" d="M3 16h3v3h18l4-4 2 2-5 6H3z"/>
+    <path class="gleam" d="M4 26h10m5 0h3"/>
+    <path class="seam" d="M19 10v4"/>
+  </g>
+  <g id="triple-turret" transform="translate(32)">
+    <use xlink:href="#barrel" x="9"/><use xlink:href="#barrel" x="16"/><use xlink:href="#barrel" x="23"/>
+    <use xlink:href="#gunhouse"/>
+  </g>
+  <g id="quad-turret" transform="translate(64)">
+    <use xlink:href="#barrel" x="7"/><use xlink:href="#barrel" x="13"/><use xlink:href="#barrel" x="19"/><use xlink:href="#barrel" x="25"/>
+    <use xlink:href="#gunhouse"/>
+  </g>
+  <g id="training-gear" transform="translate(96)">
+    <path class="gleam" d="M4 20a12 12 0 0 1 18-14"/>
+    <path class="brass" d="M20 2l6 6-8 1z"/>
+    <g transform="translate(0 2) rotate(36 16 17) scale(.94)"><use xlink:href="#barrel" x="15"/><use xlink:href="#gunhouse"/></g>
+  </g>
+  <g id="suppressing-fire" transform="translate(128)">
+    <path class="brass" d="M17 1l2.5 6 5-3-1 6 6 1-6.5 3 2 4-6-2-2 4-2-5-6 1 3-4-5-2 6-1-1-6 4.2 4z"/>
+    <path class="bone" d="M3 23l4-5 7 1 5 4h5v4H3z"/>
+    <path class="steel" d="M5 28h17v2H5z"/>
+  </g>
+  <g id="long-base-rangefinder" transform="translate(160)">
+    <use xlink:href="#rangefinder"/>
+    <path class="edge" d="M3 4v1m26-1v1"/><path class="gleam" d="M9 4h14"/>
+  </g>
+  <g id="plunging-fire" transform="translate(192)">
+    <path class="gleam" d="M2.5 9Q13-2 22 10"/>
+    <path class="bone" d="M19 11l5-2 4 9-.6 5-4.5-3z"/>
+    <path class="steel" d="M3 25h16l3 4H3zm22 4 3-4h2v4z"/>
+    <path class="gleam" d="M17 19l3 3m9 0 1-2"/>
+  </g>
+  <g id="secondary-gunhouse" transform="translate(224)">
+    <path class="steel" d="M2 24h26l-4 4H4z"/>
+    <path class="bone" d="M4 20l4-8h9l5 5-3 5H4z"/>
+    <path class="brass" d="M5 18h15l-1 4H4z"/>
+    <path class="edge" d="M15 13l12-7m-8 9 11-6"/>
+    <path class="seam" d="M8 16h3"/>
+  </g>
+  <!-- Deck guns and protection -->
+  <g id="more-deck-guns" transform="translate(0 32)">
+    <use xlink:href="#shielded-mount"/>
+    <path class="brass" stroke="#162a32" stroke-width="1" d="M23 17h4v4h4v4h-4v4h-4v-4h-4v-4h4z"/>
+  </g>
+  <g id="heavy-deck-guns" transform="translate(32 32)">
+    <g transform="translate(-2 2) scale(.88)"><use xlink:href="#shielded-mount"/></g>
+    <g transform="translate(13 8) scale(.76)"><use xlink:href="#round"/></g>
+  </g>
+  <g id="deck-gun-loaders" transform="translate(64 32)">
+    <g transform="translate(-4 3) scale(.70)"><use xlink:href="#round"/></g>
+    <g transform="translate(5 3) scale(.70)"><use xlink:href="#round"/></g>
+    <g transform="translate(14 3) scale(.70)"><use xlink:href="#round"/></g>
+    <path class="steel" d="M2 21h28v6H2z"/>
+    <path class="gleam" d="M5 23h5m12 0h5"/>
+  </g>
+  <g id="deck-rangefinders" transform="translate(96 32)">
+    <circle class="brass" cx="16" cy="16" r="11.2"/><circle class="cut" cx="16" cy="16" r="8.5"/>
+    <path class="edge" d="M16 2v8m0 12v8M2 16h8m12 0h8"/>
+    <circle class="bone" cx="16" cy="16" r="2"/>
+  </g>
+  <g id="twin-deck-guns" transform="translate(128 32) matrix(1 0 -.32 .94 6 1)">
+    <use xlink:href="#deck-breech"/>
+    <use xlink:href="#barrel" x="11"/><use xlink:href="#barrel" x="21"/>
+  </g>
+  <g id="triple-deck-guns" transform="translate(160 32) matrix(1 0 -.32 .94 6 1)">
+    <use xlink:href="#deck-breech"/>
+    <use xlink:href="#barrel" x="8"/><use xlink:href="#barrel" x="16"/><use xlink:href="#barrel" x="24"/>
+  </g>
+  <g id="quad-deck-guns" transform="translate(192 32) matrix(1 0 -.32 .94 6 1)">
+    <use xlink:href="#deck-breech"/>
+    <use xlink:href="#barrel" x="7"/><use xlink:href="#barrel" x="13"/><use xlink:href="#barrel" x="19"/><use xlink:href="#barrel" x="25"/>
+  </g>
+  <g id="armour-plate" transform="translate(224 32)">
+    <path class="brass" d="M4 5l12-3 12 3v10c0 6-5 11-12 15C9 26 4 21 4 15z"/>
+    <path class="steel" d="M7 8l9-2 9 2v7c0 5-4 9-9 12-5-3-9-7-9-12z"/>
+    <path class="bone" d="M7 8l9-2v21c-5-3-9-7-9-12z"/>
+    <path class="seam" d="M10 10v1m12-1v1"/>
+  </g>
+  <!-- Machinery, ammunition and anti-aircraft -->
+  <g id="turbine" transform="translate(0 64)">
+    <circle class="gleam" cx="16" cy="16" r="13"/>
+    <use xlink:href="#blade"/><use xlink:href="#blade" transform="rotate(45 16 16)"/>
+    <use xlink:href="#blade" transform="rotate(90 16 16)"/><use xlink:href="#blade" transform="rotate(135 16 16)"/>
+    <use xlink:href="#blade" transform="rotate(180 16 16)"/><use xlink:href="#blade" transform="rotate(225 16 16)"/>
+    <use xlink:href="#blade" transform="rotate(270 16 16)"/><use xlink:href="#blade" transform="rotate(315 16 16)"/>
+    <circle class="brass" cx="16" cy="16" r="4"/><circle class="cut" cx="16" cy="16" r="1.6"/>
+  </g>
+  <g id="bilge-pump" transform="translate(32 64)">
+    <path class="bone" d="M3 13h8a9 9 0 0 1 5-3V4h10v4h-5v5a9 9 0 1 1-14 6H3z"/>
+    <path class="brass" d="M2 11h3v10H2zm13-8h12v3H15z"/>
+    <circle class="steel" cx="16" cy="18.5" r="6.4"/><circle class="cut" cx="16" cy="18.5" r="3.9"/>
+    <circle class="brass" cx="16" cy="18.5" r="1.8"/>
+    <path class="brass" d="M9 26h4v2h7v-2h3v4H9z"/>
+  </g>
+  <g id="hardened-systems" transform="translate(64 64)">
+    <path class="brass" d="M13 3h6l1 4 3 1 3-1 3 5-3 3v3l3 3-3 5-4-1-3 2-1 3h-5l-1-4-3-1-4 1-3-5 3-3v-3l-3-3 3-5 4 1 3-1z"/>
+    <circle class="cut" cx="16" cy="16.5" r="8"/>
+    <path class="bone" d="M11 12l5-1.5 5 1.5v5c0 3-3 5-5 6-2-1-5-3-5-6z"/>
+  </g>
+  <g id="larger-bore" transform="translate(96 64)">
+    <g transform="translate(-1 -1)"><use xlink:href="#round"/></g>
+    <path class="gleam" d="M5 16v5h4m16-5v5h-4"/>
+  </g>
+  <g id="piercing-caps" transform="translate(128 64)">
+    <path class="bone" d="M7 16C8 10 12 5 16 2c4 3 8 8 9 14l-9-5z"/>
+    <path class="brass" d="M8 19l8-5 8 5v3H8z"/>
+    <path class="steel" d="M9 24h14v5H9z"/>
+  </g>
+  <g id="shell-velocity" transform="translate(160 64)">
+    <path class="gleam" d="M3 12h9M2 17h7m-4 5h5"/>
+    <path class="bone" d="M11 20l10-11c2-2 6-3 9-3-.4 3-1.5 7-4 9L16 25z"/>
+    <path class="brass" d="M11 19l6 6-2 2-6-6z"/>
+    <path class="seam" d="M18 15l3 3"/>
+  </g>
+  <g id="aa-mount" transform="translate(192 64)"><use xlink:href="#flak-gun"/></g>
+  <g id="heavy-flak" transform="translate(224 64)">
+    <path class="brass" d="M16 1l2 7 5-4-1 6 7-1-5 5 7 2-7 3 4 5-7-1 2 6-6-4-2 6-2-7-6 3 2-6-7 1 5-5-6-2 7-2-4-5 7 1-1-6 5 4z"/>
+    <path class="bone" d="M16 9l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/>
+  </g>
+  <!-- Anti-aircraft loaders, strike craft and torpedoes -->
+  <g id="aa-loaders" transform="translate(0 96)">
+    <g transform="rotate(24 16 16)">
+      <path class="bone" d="M5 13l2-6 2 6v8H5zm8-3 2-6 2 6v10h-4zm8 1 2-6 2 6v8h-4z"/>
+      <path class="brass" d="M4 18h22v5H4z"/>
+      <path class="steel" d="M5 24h4v4H5zm8 0h4v4h-4zm8 0h4v4h-4z"/>
+    </g>
+  </g>
+  <g id="missile-launchers" transform="translate(32 96)">
+    <g transform="rotate(-26 16 16)">
+      <path class="bone" d="M4 11h23v5H4z"/><path class="brass" d="M4 18h23v4H4z"/>
+      <path class="cut" d="M22 12h3v3h-3z"/>
+    </g>
+    <path class="steel" d="M13 23h7l2 4h4v2H6v-2h5z"/>
+  </g>
+  <g id="missile-salvo" transform="translate(64 96)">
+    <path class="steel" d="M3 17l9-12 4-2-1 5-8 12-3 1z"/>
+    <path class="bone" d="M9 20l4-5 2-5 5-2 5-5 5-1-1 5-6 7-1 6-5 2-3 5-2-5z"/>
+    <path class="brass" d="M4 25l5-4 2 2-5 5-4 2z"/>
+  </g>
+  <g id="floatplane" transform="translate(96 96)">
+    <path class="bone" d="M14 7q0-4 2-5 2 1 2 5v4l11 6v3l-11-3v6l4 3v2l-6-1-6 1v-2l4-3v-6L3 20v-3l11-6z"/>
+    <path class="brass" d="M8 20l2.5-.8v4.5L8 25zm13.5-.8 2.5.8v5l-2.5-1.3z"/>
+    <path class="seam" d="M16 9v4"/>
+  </g>
+  <g id="bomb-stick" transform="translate(128 96)">
+    <g transform="rotate(32 16 16)">
+      <path class="brass" d="M7 5l4 2 4-2-1 7H8zm12-2 3 2 3-2-.5 6h-5z"/>
+      <path class="bone" d="M8 13h6c1 3 2 6 1 10-.8 3-2.6 5-4 6-1.6-1-3.5-3-4-6-1-4 0-7 1-10zm12-3h4c1 2 2 5 1 8-.5 2-1.8 4-3 5-1.3-1-2.6-3-3-5-.7-3 0-6 1-8z"/>
+    </g>
+  </g>
+  <g id="guided-torpedoes" transform="translate(160 96)">
+    <path class="gleam" d="M3 23c7 7 17 2 18-5"/>
+    <g transform="translate(6 -1) rotate(-57 16 16) scale(.87)"><use xlink:href="#torpedo"/></g>
+  </g>
+  <g id="quick-tubes" transform="translate(192 96)">
+    <g transform="rotate(-28 16 16)">
+      <path class="steel" d="M5 7h20v5H5z"/>
+      <path class="bone" d="M3 14h24v7H3z"/><ellipse class="brass" cx="26" cy="17.5" rx="3" ry="4"/>
+      <ellipse class="cut" cx="26" cy="17.5" rx="1.2" ry="2"/>
+    </g>
+    <path class="gleam" d="M5 27h11m-7-4h10"/>
+  </g>
+  <g id="long-running-torpedoes" transform="translate(224 96)">
+    <use xlink:href="#torpedo" transform="translate(0 -3)"/>
+    <path class="gleam" d="M4 22v4m1-2h22m1-2v4"/>
+  </g>
+</svg>

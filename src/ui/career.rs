@@ -179,7 +179,7 @@ pub fn draw(
     let hulls = cmd
         .spawn((
             Node {
-                width: px(330),
+                width: px(380),
                 ..column(9.)
             },
             ChildOf(columns),
@@ -359,6 +359,9 @@ fn captain_column(
         TextColor(ink()),
         ChildOf(names),
     ));
+    if !picked.epithet.is_empty() {
+        text(cmd, names, picked.epithet.to_uppercase(), 11., brass());
+    }
     let standing = match in_command {
         Some(career) => format!(
             "In command: {} run{}, {} won, {} star{}",
@@ -384,6 +387,14 @@ fn captain_column(
             13.,
             brass(),
         );
+    }
+
+    // Who they are, and what they are best at.
+    if !picked.bio.is_empty() {
+        text(cmd, preview, picked.bio.clone(), 13., pale());
+    }
+    if !picked.best_at.is_empty() {
+        blurb(cmd, preview, "BEST AT", &picked.best_at);
     }
 
     // Skills, with their tiers; the captain in command's raised here.
@@ -514,7 +525,8 @@ fn hull_column(cmd: &mut Commands, panel: Entity, face: &Handle<Font>, book: &Ca
         TextColor(ink()),
         ChildOf(preview),
     ));
-    text(cmd, preview, hull.summary(), 13., pale());
+    text(cmd, preview, hull.role().to_uppercase(), 11., brass());
+    text(cmd, preview, hull.pitch(), 13., pale());
     let figures = [
         ("Length", format!("{:.0} m", sheet.length)),
         ("Top speed", format!("{:.0} kn", knots(sheet.top_speed))),
@@ -543,6 +555,49 @@ fn hull_column(cmd: &mut Commands, panel: Entity, face: &Handle<Font>, book: &Ca
         text(cmd, row, label, 13., pale());
         text(cmd, row, value, 13., ink());
     }
+    // What only her line is offered as the run goes on.
+    let line = cmd
+        .spawn((
+            Node {
+                margin: UiRect::top(px(6)),
+                ..column(5.)
+            },
+            ChildOf(preview),
+        ))
+        .id();
+    text(cmd, line, "GROWS INTO", 11., brass());
+    for step in hull.line() {
+        // The UI face has no bullet, so each step hangs off a small brass square.
+        let row = cmd
+            .spawn((
+                Node {
+                    column_gap: px(9),
+                    align_items: AlignItems::FlexStart,
+                    ..default()
+                },
+                ChildOf(line),
+            ))
+            .id();
+        cmd.spawn((
+            Node {
+                width: px(5),
+                height: px(5),
+                margin: UiRect::top(px(6)),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BackgroundColor(brass()),
+            ChildOf(row),
+        ));
+        text(cmd, row, *step, 13., ink());
+    }
+}
+
+/// A small brass label over a line of plain words.
+fn blurb(cmd: &mut Commands, parent: Entity, label: &str, words: &str) {
+    let block = cmd.spawn((column(3.), ChildOf(parent))).id();
+    text(cmd, block, label, 11., brass());
+    text(cmd, block, words, 13., ink());
 }
 
 /// The lock-in button at the foot of the page, centred, with ESC beside it.

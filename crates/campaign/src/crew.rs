@@ -296,6 +296,12 @@ pub struct Captain {
     pub id: String,
     pub name: String,
     pub portrait: Option<String>,
+    /// What the fleet calls them, shown under the name.
+    pub epithet: String,
+    /// A line or two on who they are.
+    pub bio: String,
+    /// What they are best at, in plain words, for a player choosing between captains.
+    pub best_at: String,
     /// The captain's skills and the tier each starts at, in [`Skill::ALL`] order.
     pub skills: Vec<(Skill, u8)>,
 }
@@ -528,6 +534,12 @@ struct RawCaptain {
     id: String,
     name: String,
     portrait: Option<String>,
+    #[serde(default)]
+    epithet: String,
+    #[serde(default)]
+    bio: String,
+    #[serde(default)]
+    best_at: String,
     skills: BTreeMap<String, u8>,
 }
 
@@ -1045,6 +1057,9 @@ fn captains(
             id: captain.id,
             name: captain.name,
             portrait: captain.portrait,
+            epithet: captain.epithet,
+            bio: captain.bio,
+            best_at: captain.best_at,
             skills: brings,
         });
     }

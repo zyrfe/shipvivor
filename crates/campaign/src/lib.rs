@@ -538,6 +538,11 @@ impl DockModule {
         Module::new(Frame::Straight, fit)
     }
 }
+/// The light cruiser's long main guns take this much longer to load...
+pub const LONG_GUN_LOAD: f32 = 1.3;
+/// ...and every hit does this many times the damage: each hit lands harder, and the
+/// battery's weight of fire comes out a little ahead at every bore.
+pub const LONG_GUN_PUNCH: f32 = 1.35;
 /// Hull restored by each recovered crate: 8% of the stock hull, so a run of pickups
 /// patches her up without swinging her from battered to sound in a few seconds.
 pub const CRATE_REPAIR: u16 = 8;
@@ -685,6 +690,44 @@ pub enum Card {
     AutoLoaders,
 }
 impl Card {
+    /// Every fitting with a card face, including work available only in the yard.
+    pub const ALL: [Self; 34] = [
+        Self::Loader,
+        Self::Shells,
+        Self::Turbines,
+        Self::Caps,
+        Self::Velocity,
+        Self::TripleTurrets,
+        Self::QuadTurrets,
+        Self::MoreSecondaries,
+        Self::HeavySecondaries,
+        Self::QuickSecondaries,
+        Self::SecondaryRange,
+        Self::TwinSecondaries,
+        Self::TrainingGear,
+        Self::Armor,
+        Self::Hardening,
+        Self::MoreAntiAir,
+        Self::HeavyAntiAir,
+        Self::QuickAntiAir,
+        Self::Pumps,
+        Self::MoreLaunchers,
+        Self::MoreMissiles,
+        Self::MorePlanes,
+        Self::MoreBombs,
+        Self::SecondaryTurrets,
+        Self::GuidedTorpedoes,
+        Self::QuickTubes,
+        Self::LongRunningTorpedoes,
+        Self::Overdrive,
+        Self::BattleshipPlate,
+        Self::SuperchargedShells,
+        Self::AutoLoaders,
+        Self::SuppressingFire,
+        Self::LongBaseRangefinders,
+        Self::PlungingFire,
+    ];
+
     /// The legendary cards: each fits several ranks of an ordinary card at once.
     pub const LEGENDS: [Self; 4] = [
         Self::Overdrive,
@@ -970,6 +1013,9 @@ pub struct Fittings {
     pub wing_turrets: u16,
     /// Her deck guns were built one-inch, as the light cruiser's are, not two-inch.
     pub one_inch_deck_guns: bool,
+    /// Her main guns are the light cruiser's long barrels: slower to load by
+    /// [`LONG_GUN_LOAD`], and each hit does [`LONG_GUN_PUNCH`] times the damage.
+    pub long_guns: bool,
     pub guidance: u16,
     pub quick_tubes: u16,
     pub long_run: u16,
@@ -1032,7 +1078,11 @@ impl Fittings {
     /// slowly, faster than in step with its calibre: see [`MainShell::load_seconds`].
     /// Each rank of quick loaders adds [`LOADER_GAIN`] to its rate: see [`drilled`].
     pub fn reload(&self) -> f32 {
-        self.round().load_seconds() * drilled(self.loader)
+        self.round().load_seconds() * drilled(self.loader) * self.barrel_load()
+    }
+    /// Her barrels' share of the reload: the long guns load slower.
+    fn barrel_load(&self) -> f32 {
+        if self.long_guns { LONG_GUN_LOAD } else { 1. }
     }
     /// Seconds for one barrel of a `calibre`-inch gun to reload with this crew's drill.
     /// Turrets of different bores load on the same curve, each at its own pace.
@@ -1041,7 +1091,7 @@ impl Fittings {
             bore: calibre.saturating_sub(CALIBRES[0]),
             ..MainShell::STOCK
         };
-        round.load_seconds() * drilled(self.loader)
+        round.load_seconds() * drilled(self.loader) * self.barrel_load()
     }
     /// The main battery round as fitted.
     pub fn round(&self) -> MainShell {

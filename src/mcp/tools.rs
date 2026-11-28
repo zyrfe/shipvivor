@@ -48,48 +48,12 @@ const WEIGHTS: [Weight; 4] = [
     Weight::Heavy,
     Weight::UltraHeavy,
 ];
-const CARDS: [Card; 34] = [
-    Card::Loader,
-    Card::Shells,
-    Card::Turbines,
-    Card::Caps,
-    Card::Velocity,
-    Card::TripleTurrets,
-    Card::QuadTurrets,
-    Card::MoreSecondaries,
-    Card::HeavySecondaries,
-    Card::QuickSecondaries,
-    Card::SecondaryRange,
-    Card::TwinSecondaries,
-    Card::TrainingGear,
-    Card::Armor,
-    Card::Hardening,
-    Card::MoreAntiAir,
-    Card::HeavyAntiAir,
-    Card::QuickAntiAir,
-    Card::Pumps,
-    Card::MoreLaunchers,
-    Card::MoreMissiles,
-    Card::MorePlanes,
-    Card::MoreBombs,
-    Card::SecondaryTurrets,
-    Card::GuidedTorpedoes,
-    Card::QuickTubes,
-    Card::LongRunningTorpedoes,
-    Card::Overdrive,
-    Card::BattleshipPlate,
-    Card::SuperchargedShells,
-    Card::AutoLoaders,
-    Card::SuppressingFire,
-    Card::LongBaseRangefinders,
-    Card::PlungingFire,
-];
 
 /// Every tool, with what it takes, for `tools/list`.
 pub(super) fn list() -> Value {
     let classes: Vec<String> = CLASSES.iter().map(|c| format!("{c:?}")).collect();
     let weights: Vec<String> = WEIGHTS.iter().map(|w| format!("{w:?}")).collect();
-    let cards: Vec<String> = CARDS.iter().map(|c| format!("{c:?}")).collect();
+    let cards: Vec<String> = Card::ALL.iter().map(|c| format!("{c:?}")).collect();
     let id = json!({ "type": "integer", "description": "The ship's id, as `situation` lists it." });
     let class = json!({ "type": "string", "enum": classes });
     let weight = json!({
@@ -768,7 +732,7 @@ fn player(world: &mut World, args: &Value) -> Reply {
     }
     if let Some(card) = args.get("fit").and_then(Value::as_str) {
         let wanted = fold(card);
-        let card = (CARDS.into_iter())
+        let card = (Card::ALL.into_iter())
             .find(|c| fold(&format!("{c:?}")) == wanted)
             .ok_or_else(|| format!("no card {card:?}"))?;
         let before = world.resource::<Campaign>().fittings;

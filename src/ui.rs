@@ -1296,6 +1296,31 @@ fn hud(
                 ..default()
             },
         ));
+        // Under the call of the last salvo: the tubes are loaded and bear, and the key
+        // that lays them.
+        let call = cmd
+            .spawn((
+                TorpedoCall,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(88),
+                    left: px(-94),
+                    width: px(220),
+                    display: Display::None,
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    column_gap: px(7),
+                    ..default()
+                },
+                ChildOf(sight),
+            ))
+            .id();
+        let words = text(cmd, call, "Torpedoes Ready", 14., brass());
+        cmd.entity(words).insert(TextShadow::default());
+        let (cap, label) = title::keycap(cmd, call, "", brass());
+        cmd.entity(cap)
+            .insert(BackgroundColor(navy().with_alpha(0.55)));
+        cmd.entity(label).insert(TorpedoKey);
     }
     for (x, y, w, h) in [
         (0., 9., 12., 3.),
@@ -1617,12 +1642,62 @@ pub fn gauges(
     }
 }
 
-pub fn instruments(
+/// The call under the sight that the tubes are loaded and bear on a ship.
+#[derive(Component)]
+pub struct TorpedoCall;
+/// The name of the key that lays the tubes, on its cap beside the call.
+#[derive(Component)]
+pub struct TorpedoKey;
+
+/// A ship well inside a torpedo's run that loaded tubes bear on: the sighted one, or
+/// else the nearest.
+fn tubes_bear(battle: &Encounter, helm: &PlayerHelm, view: &crate::camera::ShipView) -> bool {
+    let quarry = view
+        .target(battle)
+        .or_else(|| battle.nearest_ship(helm.position));
+    quarry.is_some_and(|ship| {
+        let at = ship.body.pos;
+        at.distance(helm.position) < battle.torpedo_range() * 0.8
+            && battle
+                .tubes_for_aim(helm.heading, shipvivor_compass::heading(at - helm.position))
+                .is_some_and(|set| battle.tube_sets()[set].loaded())
+    })
+}
+
+/// Show the torpedo call while the tubes bear and are not yet being laid, with the key
+/// that lays them looked up rather than named.
+pub fn torpedo_call(
     run: Res<Campaign>,
     battle: Res<Encounter>,
     helm: Res<PlayerHelm>,
     view: Res<crate::camera::ShipView>,
     guns: Res<crate::state::Guns>,
+    controls: Res<crate::controls::Controls>,
+    mut calls: Query<&mut Node, With<TorpedoCall>>,
+    mut keys: Query<&mut Text, With<TorpedoKey>>,
+) {
+    let shown =
+        run.screen() == Screen::Sailing && !guns.torpedo_mode && tubes_bear(&battle, &helm, &view);
+    let display = if shown { Display::Flex } else { Display::None };
+    for mut node in &mut calls {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    let cap = crate::controls::cap(controls.torpedoes);
+    for mut key in &mut keys {
+        if key.0 != cap {
+            key.0.clone_from(&cap);
+        }
+    }
+}
+
+pub fn instruments(
+    run: Res<Campaign>,
+    battle: Res<Encounter>,
+    helm: Res<PlayerHelm>,
+    view: Res<crate::camera::ShipView>,
+    (guns, controls): (Res<crate::state::Guns>, Res<crate::controls::Controls>),
     course: Res<TrialCourse>,
     mut labels: Query<(&Instrument, &mut Text)>,
 ) {
@@ -1858,26 +1933,7 @@ pub fn instruments(
                     Some(Impact::Overpenetrated) => "OVERPENETRATION",
                     None => "",
                 };
-                // A ship well inside a torpedo's run that loaded tubes bear on: the call
-                // stands on a line of its own until T lays the tubes.
-                let quarry = view
-                    .target(&battle)
-                    .or_else(|| battle.nearest_ship(helm.position));
-                let tubes_bear = quarry.is_some_and(|ship| {
-                    let at = ship.body.pos;
-                    at.distance(helm.position) < battle.torpedo_range() * 0.8
-                        && battle
-                            .tubes_for_aim(
-                                helm.heading,
-                                shipvivor_compass::heading(at - helm.position),
-                            )
-                            .is_some_and(|set| battle.tube_sets()[set].loaded())
-                });
-                if tubes_bear {
-                    format!("{report}\nHOLD T FOR TORPEDOES")
-                } else {
-                    report.into()
-                }
+                report.into()
             }
             Instrument::Flagship => {
                 let boss = crate::mission_hud::ship_class(
@@ -1996,13 +2052,15 @@ pub fn instruments(
                     "Tap W / S   One engine notch     A / D   Rudder\nMouse   Look     Shift   Zoom     C   Astern\nR   Reset course         Esc   Title"
                         .into()
                 } else {
+                    let torpedoes = crate::controls::cap(controls.torpedoes);
                     let weapon = if guns.torpedo_mode {
-                        "Release T  Launch spread"
+                        format!("Release {torpedoes}  Launch spread")
                     } else {
                         "Click  One gun   Double-click  Salvo\nHold  Ripple     Space  At target"
+                            .into()
                     };
                     format!(
-                        "W/S  Engine   A/D  Rudder   C  Astern\nX  Pin / release   Hold T  Torpedoes\nMouse  Look   RMB + drag  Trim lock\n{weapon}\n1-9  Turret   Z  Manual / Scope / Auto\nShift  Scope   Tab  Chart   Esc  Pause"
+                        "W/S  Engine   A/D  Rudder   C  Astern\nX  Pin / release   Hold {torpedoes}  Torpedoes\nMouse  Look   RMB + drag  Trim lock\n{weapon}\n1-9  Turret   Z  Manual / Scope / Auto\nShift  Scope   Tab  Chart   Esc  Pause"
                     )
                 }
             }

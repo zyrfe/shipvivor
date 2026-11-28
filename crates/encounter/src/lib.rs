@@ -1531,7 +1531,7 @@ impl Battle {
             &mut self.effects,
             &mut self.serial,
             Battery::Main,
-            shell.breach_force(),
+            self.fire_control.driven(shell.breach_force()),
         );
         true
     }

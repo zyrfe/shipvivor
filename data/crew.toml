@@ -543,24 +543,37 @@ tier_cost = [6, 12]
 
 # --- Captains ----------------------------------------------------------------------------
 # Who can be picked to start a career. Each brings captain's skills only, at the tier
-# given. The card puts the rank before the name.
+# given. The card puts the rank before the name. `epithet`, `bio` and `best_at` are the
+# career page's flavour: who they are, and what they are best at in plain words.
 
 [[captain]]
 id = "marrack"
 name = "Isolde Marrack"
+epithet = "The Purser's Captain"
+bio = "Came up through the supply corps and has never let a crate go over the side. Shipyards dread the haggling."
+best_at = "Long careers. More yard points every patrol and salvaged stores that mend more, so the ship grows faster than under anyone else."
 skills = { quartermaster = 1, provisioner = 1 }
 
 [[captain]]
 id = "ashby"
 name = "Corwin Ashby"
+epithet = "Fortune's Favourite"
+bio = "Reckless, dashing, and somehow always home for supper. The papers adore the scarf, so the Admiralty gives extra rope."
+best_at = "Fights that go wrong. Some hits glance off for nothing, and every patrol's clock runs longer."
 skills = { lucky = 1, renown = 1 }
 
 [[captain]]
 id = "thorne"
 name = "Wilhelmina Thorne"
+epithet = "The Old Dragon"
+bio = "Thirty years at sea and a wardroom every promising officer in the fleet begs to join."
+best_at = "Building a crew. Officers learn faster and leader hands lean towards the rare ones."
 skills = { old_hand = 1, reputation = 1 }
 
 [[captain]]
 id = "calloway"
 name = "Ezra Calloway"
+epithet = "The Steady Hand"
+bio = "The first to take Breakwater out, and still the one the crews trust most when the shells start falling."
+best_at = "A first career. Some hits glance off and the crew learns faster: forgiving while you find your feet."
 skills = { lucky = 1, old_hand = 1 }

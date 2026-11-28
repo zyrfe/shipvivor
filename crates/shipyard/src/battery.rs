@@ -499,8 +499,8 @@ impl Design {
             }
         }
         // Casemates low in her side, which neither the deck guns nor the gunhouses above
-        // stand in the way of.
-        if beam >= CASEMATE_BEAM {
+        // stand in the way of, on a line that cuts them.
+        if self.hull_casemates && beam >= CASEMATE_BEAM {
             for &at in &sections {
                 let fore = middle(at);
                 if spaced(&deck, fore, Emplacement::Casemate) {
@@ -920,6 +920,11 @@ mod wing_tests {
                 .filter(|s| s.emplacement == Emplacement::Casemate)
                 .count()
         };
+        // The light cruiser's line keeps its guns on deck, however broad the hull.
+        let mut cruiser = long.clone();
+        cruiser.widen(9.5);
+        assert_eq!(casemates(&cruiser, 0), 2);
+        long.hull_casemates = true;
         // A narrow hull has casemates only for the pair the forward turret crowds off
         // its beams.
         let crowded = casemates(&long, 0);

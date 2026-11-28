@@ -102,6 +102,7 @@ impl Design {
             Protection::HEAVY_DESTROYER,
         );
         ship.toughness = Self::DESTROYER_TOUGHNESS;
+        ship.hull_casemates = true;
         ship
     }
 

@@ -1,6 +1,8 @@
 //! Fitting cards for the refit: each card is a face of data (category, rank, before and
 //! after stats) on an illustrated equipment plate.
 mod frame;
+#[cfg(test)]
+mod gallery;
 pub use frame::{Frame, FramePlugin};
 
 use crate::{insignia::Insignia, ui::Action};
@@ -34,7 +36,7 @@ enum Kind {
     Gunnery,
     Machinery,
     Protection,
-    DeckGuns,
+    DeckGuns(usize),
     Secondaries,
     AntiAir,
     StrikeCraft,
@@ -47,20 +49,43 @@ impl Kind {
             Self::Gunnery => "MAIN BATTERY",
             Self::Machinery => "MACHINERY",
             Self::Protection => "PROTECTION",
-            Self::DeckGuns => "DECK GUNS",
+            Self::DeckGuns(_) => "DECK GUNS",
             Self::Secondaries => "SECONDARIES",
             Self::AntiAir => "ANTI-AIRCRAFT",
             Self::StrikeCraft => "STRIKE CRAFT",
             Self::Torpedoes => "TORPEDOES",
         }
     }
-    // Plates are packed left to right on a three-column sheet.
-    fn plate(self) -> Rect {
-        let index = self as u8;
-        let x = f32::from(index % 3) * 512.;
-        let y = f32::from(index / 3) * (1024. / 3.);
-        Rect::new(x + 2., y + 66., x + 510., y + 320.)
+    fn plate(self, card: Card) -> Plate {
+        if card == Card::Pumps {
+            return Plate::BilgePump;
+        }
+        let (col, row) = match self {
+            Self::DeckGuns(barrels @ 2..=4) => {
+                // The mount sheet stacks the twin, triple and quad from top to bottom.
+                let y = (barrels - 2) as f32 * 384.;
+                return Plate::DeckGunMount(Rect::new(0., y, 768., y + 384.));
+            }
+            Self::Ammunition => (0, 0),
+            Self::Gunnery => (1, 0),
+            Self::Machinery => (2, 0),
+            Self::Protection => (0, 1),
+            Self::DeckGuns(_) => (1, 1),
+            Self::Secondaries => (2, 1),
+            Self::AntiAir => (0, 2),
+            Self::StrikeCraft => (1, 2),
+            Self::Torpedoes => (2, 2),
+        };
+        let x = col as f32 * 512.;
+        let y = row as f32 * (1024. / 3.);
+        Plate::Sheet(Rect::new(x + 2., y + 66., x + 510., y + 320.))
     }
+}
+
+enum Plate {
+    Sheet(Rect),
+    BilgePump,
+    DeckGunMount(Rect),
 }
 
 /// Whether the change helps, costs, or adds something new.
@@ -133,6 +158,65 @@ pub(crate) struct Face {
     flavour: &'static str,
 }
 impl Face {
+    /// Crop of the fitting's tab icon on the eight-column insignia sheet.
+    fn icon_rect(&self, card: Card) -> Rect {
+        use Card::*;
+        let (col, row) = match card {
+            Loader | AutoLoaders => (0, 0),
+            TripleTurrets => (1, 0),
+            QuadTurrets => (2, 0),
+            TrainingGear => (3, 0),
+            SuppressingFire => (4, 0),
+            LongBaseRangefinders => (5, 0),
+            PlungingFire => (6, 0),
+            SecondaryTurrets => (7, 0),
+            MoreSecondaries => (0, 1),
+            HeavySecondaries => (1, 1),
+            QuickSecondaries => (2, 1),
+            SecondaryRange => (3, 1),
+            TwinSecondaries => match self.kind {
+                Kind::DeckGuns(4) => (6, 1),
+                Kind::DeckGuns(3) => (5, 1),
+                _ => (4, 1),
+            },
+            Armor | BattleshipPlate => (7, 1),
+            Turbines | Overdrive => (0, 2),
+            Pumps => (1, 2),
+            Hardening => (2, 2),
+            Shells => (3, 2),
+            Caps => (4, 2),
+            Velocity | SuperchargedShells => (5, 2),
+            MoreAntiAir => (6, 2),
+            HeavyAntiAir => (7, 2),
+            QuickAntiAir => (0, 3),
+            MoreLaunchers => (1, 3),
+            MoreMissiles => (2, 3),
+            MorePlanes => (3, 3),
+            MoreBombs => (4, 3),
+            GuidedTorpedoes => (5, 3),
+            QuickTubes => (6, 3),
+            LongRunningTorpedoes => (7, 3),
+        };
+        let min = Vec2::new(col as f32, row as f32) * 96.;
+        Rect {
+            min,
+            max: min + 96.,
+        }
+    }
+
+    fn rank_label(&self, card: Card) -> String {
+        let (owned, cap) = self.rank;
+        let rank = owned.saturating_add(card.legend().map_or(1, |(_, ranks)| ranks));
+        let mut rank = cap.map_or_else(
+            || format!("RANK {rank}"),
+            |cap| format!("RANK {} / {cap}", rank.min(cap)),
+        );
+        if self.unlocks(card) {
+            rank.push_str("    NEW FITTING");
+        }
+        rank
+    }
+
     /// The card adds something the ship cannot do yet, rather than improving it.
     fn unlocks(&self, card: Card) -> bool {
         self.rank.0 == 0
@@ -306,6 +390,11 @@ pub(crate) fn face(card: Card, now: Fittings, design: &Design) -> Face {
         let mut face = face_to(base, now, now.with(card), design);
         face.name = name;
         face.flavour = flavour;
+        if base == Card::Armor {
+            face.rank.1 = Some(now.beam.most_armor());
+        }
+        let remaining = face.rank.1.unwrap_or(u16::MAX).saturating_sub(face.rank.0);
+        let ranks = ranks.min(remaining);
         let at_once = stat("Ranks at once", "", format!("x{ranks}"), Change::Gain);
         face.stats.insert(0, at_once);
         return face;
@@ -317,6 +406,7 @@ pub(crate) fn face(card: Card, now: Fittings, design: &Design) -> Face {
 fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
     use Change::*;
     let (wing, wing_next) = (now.secondaries(), next.secondaries());
+    let deck_guns = Kind::DeckGuns(wing_next.barrels);
     let (flak, flak_next) = (now.anti_air(), next.anti_air());
     let (craft, craft_next) = (now.strike_craft(), next.strike_craft());
     // The most ranks of a card that wants room which her deck or her plane sections
@@ -437,14 +527,14 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             flavour: "Wider gunhouses, more barrels in every salvo.",
         },
         Card::MoreSecondaries => Face {
-            kind: Kind::DeckGuns,
+            kind: deck_guns,
             name: "More Deck Guns",
             rank: (now.wing_mounts, room(limits::WING_MOUNTS)),
             stats: vec![stat("Guns a side", wing.per_side, wing_next.per_side, Gain)],
             flavour: "Mounts another gun on each beam. Longer hulls have room for more.",
         },
         Card::HeavySecondaries => Face {
-            kind: Kind::DeckGuns,
+            kind: deck_guns,
             name: "Heavier Deck Guns",
             rank: (now.wing_shells, Some(limits::WING_SHELLS)),
             stats: {
@@ -462,14 +552,14 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             flavour: "A heavier gun and round on every deck gun, up to three inches. They whittle a ship down; they never wreck her.",
         },
         Card::QuickSecondaries => Face {
-            kind: Kind::DeckGuns,
+            kind: deck_guns,
             name: "Deck Gun Loaders",
             rank: (now.wing_loaders, Some(limits::WING_LOADERS)),
             stats: quicker([("Each gun".into(), wing.reload, wing_next.reload)]),
             flavour: "Ready-use lockers beside every gun.",
         },
         Card::SecondaryRange => Face {
-            kind: Kind::DeckGuns,
+            kind: deck_guns,
             name: "Rangefinders",
             rank: (now.wing_range, Some(limits::WING_RANGE)),
             stats: vec![stat(
@@ -481,7 +571,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             flavour: "The crew opens fire on boats farther out.",
         },
         Card::TwinSecondaries => Face {
-            kind: Kind::DeckGuns,
+            kind: deck_guns,
             name: match wing_next.barrels {
                 ..=2 => "Twin Deck Guns",
                 3 => "Triple Deck Guns",
@@ -972,9 +1062,25 @@ fn spawn_card(
     frame: Handle<Frame>,
 ) {
     let slot = dealt.slot;
-    let print = Color::srgb_u8(28, 43, 45);
-    let muted = Color::srgb_u8(71, 83, 81);
-    let paper = Color::srgb_u8(235, 229, 211);
+    let legendary = rarity == Some(Rarity::Legendary);
+    let (paper, print, muted, title, rule) = if legendary {
+        (
+            Color::srgb_u8(22, 44, 48),
+            ink(),
+            Color::srgb_u8(200, 210, 196),
+            Color::srgb_u8(255, 222, 152),
+            Color::srgb_u8(104, 102, 77),
+        )
+    } else {
+        let print = Color::srgb_u8(28, 43, 45);
+        (
+            Color::srgb_u8(235, 229, 211),
+            print,
+            Color::srgb_u8(71, 83, 81),
+            print,
+            Color::srgb_u8(181, 184, 170),
+        )
+    };
     let root = group(
         cmd,
         row,
@@ -1008,9 +1114,14 @@ fn spawn_card(
             ..default()
         },
     );
+    let (image, rect) = match face.kind.plate(card) {
+        Plate::Sheet(rect) => (art.refit_plates.clone(), Some(rect)),
+        Plate::BilgePump => (art.bilge_pump.clone(), None),
+        Plate::DeckGunMount(rect) => (art.deck_gun_mounts.clone(), Some(rect)),
+    };
     cmd.entity(plate).insert(ImageNode {
-        image: art.refit_plates.clone(),
-        rect: Some(face.kind.plate()),
+        image,
+        rect,
         image_mode: NodeImageMode::Stretch,
         ..default()
     });
@@ -1018,7 +1129,7 @@ fn spawn_card(
         cmd,
         plate,
         Node {
-            padding: UiRect::axes(px(11), px(5)),
+            padding: UiRect::axes(px(9), px(3)),
             align_items: AlignItems::Center,
             column_gap: px(7),
             ..default()
@@ -1026,10 +1137,15 @@ fn spawn_card(
     );
     cmd.entity(tab).insert(BackgroundColor(navy()));
     cmd.spawn((
-        ImageNode::new(art.fitting(card)),
+        ImageNode {
+            image: art.fitting_icons.clone(),
+            rect: Some(face.icon_rect(card)),
+            ..default()
+        },
         Node {
-            width: px(16),
-            height: px(16),
+            width: px(24),
+            height: px(24),
+            flex_shrink: 0.,
             ..default()
         },
         ChildOf(tab),
@@ -1047,17 +1163,8 @@ fn spawn_card(
         },
     );
     cmd.entity(body).insert(BackgroundColor(paper));
-    let (owned, cap) = face.rank;
-    let rank = owned.saturating_add(card.legend().map_or(1, |(_, ranks)| ranks));
-    let mut rank = cap.map_or_else(
-        || format!("RANK {rank}"),
-        |cap| format!("RANK {} / {cap}", rank.min(cap)),
-    );
-    if face.unlocks(card) {
-        rank.push_str("    NEW FITTING");
-    }
-    text(cmd, body, rank, 12., muted);
-    display(cmd, body, face.name, 26., print, art);
+    text(cmd, body, face.rank_label(card), 12., muted);
+    display(cmd, body, face.name, 26., title, art);
     let note = text(cmd, body, face.flavour, 14., muted);
     cmd.entity(note).insert(Node {
         margin: UiRect::new(px(0), px(0), px(5), px(14)),
@@ -1073,7 +1180,26 @@ fn spawn_card(
             ..default()
         },
     );
-    for s in &face.stats {
+    for (index, s) in face.stats.iter().enumerate() {
+        // A legend's first figure is the number of ranks this installation grants.
+        if legendary && index == 0 {
+            let band = group(
+                cmd,
+                stats,
+                Node {
+                    padding: UiRect::axes(px(8), px(2)),
+                    margin: UiRect::bottom(px(3)),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            );
+            cmd.entity(band)
+                .insert(BackgroundColor(Color::srgb_u8(229, 194, 128)));
+            text(cmd, band, s.label.as_ref(), 14., navy());
+            display(cmd, band, &s.after, 19., navy(), art);
+            continue;
+        }
         let line = group(
             cmd,
             stats,
@@ -1087,8 +1213,7 @@ fn spawn_card(
                 ..default()
             },
         );
-        cmd.entity(line)
-            .insert(BorderColor::all(Color::srgb_u8(181, 184, 170)));
+        cmd.entity(line).insert(BorderColor::all(rule));
         text(cmd, line, s.label.as_ref(), 14., print);
         let values = group(
             cmd,
@@ -1105,10 +1230,11 @@ fn spawn_card(
         if !s.before.is_empty() {
             text(cmd, values, format!("{}  >", s.before), 13., muted);
         }
-        let change = match s.change {
-            Change::Gain => Color::srgb_u8(28, 93, 80),
-            Change::Cost => Color::srgb_u8(148, 57, 43),
-            Change::New => Color::srgb_u8(119, 81, 31),
+        let change = match (legendary, s.change) {
+            (true, change) => change.color(),
+            (false, Change::Gain) => Color::srgb_u8(28, 93, 80),
+            (false, Change::Cost) => Color::srgb_u8(148, 57, 43),
+            (false, Change::New) => Color::srgb_u8(119, 81, 31),
         };
         display(cmd, values, &s.after, 17., change, art);
     }
@@ -1190,6 +1316,30 @@ fn spawn_card(
         BorderColor::all(Color::srgb_u8(219, 192, 137)),
     ));
     display(cmd, key, &(slot + 1).to_string(), 18., ink(), art);
+    if legendary {
+        // Source pixels at 3x. The anchor and corner castings keep their proportions
+        // while the side rails stretch to fit the ship's stat rows.
+        cmd.spawn((
+            ImageNode {
+                image: art.legendary_frame.clone(),
+                image_mode: NodeImageMode::Sliced(TextureSlicer {
+                    border: [150., 150., 138., 81.].into(),
+                    ..default()
+                }),
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(1.5),
+                bottom: px(1.5),
+                left: px(1.5),
+                right: px(1.5),
+                ..default()
+            },
+            bevy::ui::FocusPolicy::Pass,
+            ChildOf(root),
+        ));
+    }
 }
 
 /// Resolve the visible card at an overlap. The same hit drives the lift and the click.
@@ -1478,6 +1628,51 @@ pub fn park_pointer(
 mod tests {
     use super::*;
     use shipvivor_shipyard::Gunhouse;
+
+    #[test]
+    fn legendary_armor_shows_the_ranks_that_fit_this_hull() {
+        let mut fitted = Fittings::default();
+        let cap = fitted.beam.most_armor();
+        fitted.armor = cap - 1;
+        let card = Card::BattleshipPlate;
+        let offer = face(card, fitted, &Design::breakwater());
+        assert_eq!(offer.stats[0].after, "x1");
+        assert_eq!(offer.rank_label(card), format!("RANK {cap} / {cap}"));
+    }
+
+    #[test]
+    fn deck_gun_cards_picture_the_barrels_after_installation() {
+        let design = Design::breakwater();
+        let mut fitted = Fittings::default();
+        let upgrade = Card::TwinSecondaries;
+        let loaders = Card::QuickSecondaries;
+        assert!(matches!(
+            face(loaders, fitted, &design).kind.plate(loaders),
+            Plate::Sheet(_)
+        ));
+        for (row, name) in ["Twin Deck Guns", "Triple Deck Guns", "Quad Deck Guns"]
+            .into_iter()
+            .enumerate()
+        {
+            let offered = face(upgrade, fitted, &design);
+            assert_eq!(offered.name, name);
+            assert_eq!(offered.stats[0].after, (row + 2).to_string());
+            let left = (4 + row) as f32 * 96.;
+            assert_eq!(
+                offered.icon_rect(upgrade),
+                Rect::new(left, 96., left + 96., 192.)
+            );
+            fitted = fitted.with(upgrade);
+            let top = row as f32 * 384.;
+            let expected = Rect::new(0., top, 768., top + 384.);
+            for plate in [
+                offered.kind.plate(upgrade),
+                face(loaders, fitted, &design).kind.plate(loaders),
+            ] {
+                assert!(matches!(plate, Plate::DeckGunMount(rect) if rect == expected));
+            }
+        }
+    }
 
     #[test]
     fn a_loader_card_shows_its_share_and_the_time_for_each_bore_aboard() {

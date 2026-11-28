@@ -1,1 +1,0 @@
-/Users/tadman/znep/shipvivor/src/camera.rs

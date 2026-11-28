@@ -206,13 +206,20 @@ struct Her {
 impl Her {
     fn of(ship: &Ship, fittings: &Fittings) -> Self {
         let design: &Design = ship.design();
+        // The long guns' harder hits are counted as a quicker reload of the stock round:
+        // the same weight of fire.
+        let punch = if fittings.long_guns {
+            shipvivor_campaign::LONG_GUN_PUNCH
+        } else {
+            1.
+        };
         let turrets = (design.gun_stations().iter())
             .map(|station| {
                 let local = fittings.for_station(station);
                 Turret {
                     shell: local.round(),
                     barrels: local.turrets.count() as f32,
-                    reload: local.reload().max(LAYING),
+                    reload: (local.reload() / punch).max(LAYING),
                     bearing: match station.mounting {
                         Mounting::Centre => 1.,
                         Mounting::Wing => 0.5,

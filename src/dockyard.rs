@@ -2156,7 +2156,7 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
         },
         Color::NONE,
     );
-    for module in DockModule::ALL {
+    for module in run.stock() {
         let refused = run.stock_refusal(module);
         let tint = if refused.is_some() { rule() } else { paper() };
         let tile = cmd

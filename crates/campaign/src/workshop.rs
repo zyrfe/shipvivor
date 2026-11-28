@@ -365,6 +365,10 @@ impl Run {
 
     /// Why the yard cannot splice in a section of this kind anywhere, if it cannot.
     pub fn stock_refusal(&self, module: DockModule) -> Option<Refusal> {
+        // Her line has no use for it at all: the yard does not even show it.
+        if !self.hull.builds(module) {
+            return Some(Refusal::Full(0));
+        }
         let design = self.ship.design();
         let turrets = module == DockModule::Turret;
         let fitted = if turrets {
@@ -652,6 +656,13 @@ impl DockJob {
 }
 
 impl Run {
+    /// The sections the yard stocks for a ship of her line, in the order it lays them
+    /// out.
+    pub fn stock(&self) -> impl Iterator<Item = DockModule> + use<> {
+        let hull = self.hull;
+        DockModule::ALL.into_iter().filter(move |&m| hull.builds(m))
+    }
+
     pub fn beam_class(&self) -> ShipBeam {
         self.fittings.beam
     }

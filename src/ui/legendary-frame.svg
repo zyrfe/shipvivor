@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="300" viewBox="0 0 320 100">
+  <title>Gilded frame with an admiralty anchor and laurel sprays</title>
+  <!-- The middle band of this nine-slice stretches with the height of the card. -->
+  <defs>
+    <linearGradient id="leaf" x1="0" x2=".85" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fff3c1"/><stop offset=".27" stop-color="#f4cf77"/>
+      <stop offset=".55" stop-color="#c08d40"/><stop offset=".72" stop-color="#f6d88b"/><stop offset="1" stop-color="#946129"/>
+    </linearGradient>
+    <linearGradient id="metal" x2="1" y2=".22" gradientUnits="objectBoundingBox">
+      <stop stop-color="#ba8335"/><stop offset=".15" stop-color="#ffe4a4"/><stop offset=".34" stop-color="#bc893c"/>
+      <stop offset=".57" stop-color="#efd28b"/><stop offset=".81" stop-color="#9d692c"/><stop offset="1" stop-color="#ffe2a0"/>
+    </linearGradient>
+    <g id="corner" stroke-linejoin="round">
+      <path d="M2 34V5Q2 2 5 2h41C34 3 32 10 24 11c-7 1-10-4-8-7C7 6 5 15 6 26Z" fill="#18272b" stroke="#ae7c33" stroke-width=".8"/>
+      <path d="M3.5 29V6q0-2.5 3-2.5H40" fill="none" stroke="url(#metal)" stroke-width="1.6"/>
+      <path d="M6 22C8 10 18 13 23 5c-6 3-8 1-11 4 1-3 4-5 8-6C9 4 6 12 6 22Z" fill="url(#leaf)"/>
+      <path d="M13 12c6-3 13 2 19-6-6 4-11-1-19 6Z" fill="url(#leaf)"/>
+      <path d="M5 34c0-10 9-14 7-21 6 6-4 14-7 21Z" fill="url(#leaf)"/>
+      <path d="M6 22c4-6 7-6 9-10" fill="none" stroke="#ffe8aa" stroke-width=".8"/>
+      <path d="M40 5l3-1.6L47 5l-4 1.4z" fill="#ffe6a0"/>
+    </g>
+    <g id="spray">
+      <path d="M99 5c20 1 27 12 46 15l4 5c-25-2-39-13-50-20Z" fill="#172529" stroke="#a57939" stroke-width=".85"/>
+      <path d="M100 5c18 8 30 15 47 16" fill="none" stroke="#f5d388" stroke-width="1.3"/>
+      <path d="M106 8c-6 0-10-2-14-5 7 0 10 1 14 5Zm7 4c-7 1-12-1-15-4 7 0 12 1 15 4Zm8 4c-8 1-12 0-17-4 8 0 13 1 17 4Zm10 4c-8 2-15 0-19-3 8-1 14 0 19 3Zm11 2c-7 4-15 3-20 0 8-2 15-2 20 0Z" fill="url(#leaf)"/>
+      <path d="M114 12c-1-5-4-7-9-9 2 5 5 8 9 9Zm10 5c-2-6-5-9-11-12 2 6 6 10 11 12Zm11 4c-2-7-6-11-12-14 2 7 6 11 12 14Zm10 0c-1-6-5-12-11-15 1 7 6 12 11 15Z" fill="url(#leaf)"/>
+    </g>
+  </defs>
+  <!-- Dark enamel between the outer moulding and inner gold wire. -->
+  <rect x="2.8" y="2.8" width="314.4" height="94.4" rx="3.5" fill="none" stroke="#19272b" stroke-width="5.3"/>
+  <rect x="1.1" y="1.1" width="317.8" height="97.8" rx="4" fill="none" stroke="url(#metal)" stroke-width="2"/>
+  <rect x="4.8" y="4.8" width="310.4" height="90.4" rx="1.9" fill="none" stroke="#f1cb7f" stroke-width=".9"/>
+  <use xlink:href="#corner"/><use xlink:href="#corner" transform="translate(320) scale(-1 1)"/>
+  <use xlink:href="#corner" transform="translate(0 100) scale(1 -.72)"/>
+  <use xlink:href="#corner" transform="translate(320 100) scale(-1 -.72)"/>
+  <use xlink:href="#spray"/><use xlink:href="#spray" transform="translate(320) scale(-1 1)"/>
+  <!-- The medal, including its small suspension ribbon and hand-engraved anchor. -->
+  <path d="M148 26h24l-2 13-6-3-4 7-4-7-6 3z" fill="#1f3639" stroke="#deb368" stroke-width="1.2"/>
+  <path d="M152 28l2 7 2-4m12-3-2 7-2-4" fill="none" stroke="#b98b43"/>
+  <circle cx="160" cy="18" r="16.2" fill="url(#leaf)" stroke="#503e23" stroke-width=".9"/>
+  <circle cx="160" cy="18" r="13.5" fill="#142b32" stroke="#6e532e" stroke-width=".9"/>
+  <circle cx="160" cy="18" r="11.6" fill="none" stroke="#c6a360" stroke-width=".6" stroke-dasharray="1 2.1"/>
+  <g fill="none" stroke="#f9da8d" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="160" cy="11.3" r="2" stroke-width="1.6"/>
+    <path d="M160 13.4v13m-4.2-10.8h8.4M151.9 20c1.5 2.8 4.4 5.3 8.1 6.4 3.7-1.1 6.6-3.6 8.1-6.4" stroke-width="2"/>
+  </g>
+  <path d="M151.3 17.6l-.8 5.6 4.6-2.4Zm17.4 0 .8 5.6-4.6-2.4Z" fill="#ffe8a8"/>
+  <!-- A small lozenge clasp between the two footer bindings. -->
+  <path d="M121 96c11 0 15-1 24-4l15-6 15 6c9 3 13 4 24 4-16 2-24 1-39-4-15 5-23 6-39 4Z" fill="url(#metal)" stroke="#73552c" stroke-width=".6"/>
+  <path d="M160 85l8 6-8 6-8-6Z" fill="#17292b" stroke="#e9c477" stroke-width="1.1"/>
+  <path d="M160 87.6l3.5 3.4-3.5 3.4-3.5-3.4Z" fill="url(#leaf)"/>
+</svg>

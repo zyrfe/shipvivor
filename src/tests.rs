@@ -18,6 +18,7 @@ fn fixed_step_navigation_reaches_the_next_gate_in_the_hud() {
         .init_resource::<TrialCourse>()
         .init_resource::<sound::Chain>()
         .init_resource::<crate::streak::Streak>()
+        .init_resource::<controls::Controls>()
         .add_systems(FixedUpdate, advance_ship)
         .add_systems(Update, instruments);
 
@@ -2452,6 +2453,33 @@ fn holding_t_lays_the_tubes_letting_go_fires_once_and_a_larger_bore_resizes_the_
             .iter(w)
             .any(|t| t.contains("Ship hits") && t.contains("Sunk"))
     );
+    // The call under the sight names the key on its cap, and follows it when it moves.
+    let cap = |w: &mut World| {
+        w.query_filtered::<&Text, With<ui::TorpedoKey>>()
+            .single(w)
+            .unwrap()
+            .0
+            .clone()
+    };
+    assert_eq!(cap(w), "T");
+    w.resource_mut::<controls::Controls>().torpedoes = KeyCode::KeyY;
+    w.run_schedule(Update);
+    assert_eq!(cap(w), "Y");
+    assert!(
+        w.query::<&Text>()
+            .iter(w)
+            .any(|t| t.contains("Hold Y  Torpedoes"))
+    );
+    press(w, KeyCode::KeyT);
+    assert!(!w.resource::<Guns>().torpedo_mode);
+    w.resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyY);
+    w.run_schedule(PreUpdate);
+    assert!(w.resource::<Guns>().torpedo_mode);
+    w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    w.run_schedule(PreUpdate);
+    w.resource_mut::<Guns>().launch_pending = false;
+    w.resource_mut::<controls::Controls>().torpedoes = KeyCode::KeyT;
 
     // The bore is yard work, turret by turret. A larger one resizes its gunhouse as soon
     // as it is ordered, and the other turret keeps its own.
