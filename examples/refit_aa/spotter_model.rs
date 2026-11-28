@@ -1,0 +1,1 @@
+/Users/tadman/znep/shipvivor/src/spotter_model.rs

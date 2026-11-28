@@ -37,6 +37,7 @@ mod slip_badges;
 mod snapshot;
 mod sound;
 mod state;
+mod streak;
 mod strike_craft;
 mod surfaces;
 mod telemetry;
@@ -69,6 +70,7 @@ fn main() {
         .add_plugins(berth::BerthPlugin)
         .add_plugins(seascape::SeascapePlugin)
         .add_plugins(blueprint::BlueprintPlugin)
+        .add_plugins(cards::FramePlugin)
         .add_plugins(GamePlugin)
         .add_plugins(sound::SoundPlugin)
         .add_plugins(snapshot::SnapshotPlugin)
@@ -90,6 +92,7 @@ impl Plugin for GamePlugin {
             .insert_resource(Time::<Fixed>::from_hz(60.))
             .init_resource::<Assets<seascape::Seascape>>()
             .init_resource::<Assets<blueprint::Drafted>>()
+            .init_resource::<Assets<cards::Frame>>()
             .init_resource::<Assets<Font>>()
             .init_resource::<PlayerHelm>()
             .init_resource::<TrialCourse>()
@@ -106,6 +109,7 @@ impl Plugin for GamePlugin {
             .init_resource::<seascape::Sea>()
             .init_resource::<sound::Soundboard>()
             .init_resource::<sound::Chain>()
+            .init_resource::<streak::Streak>()
             .init_resource::<alert::BaseAlerts>()
             .init_resource::<flares::Flares>()
             .add_plugins(rewind::RewindPlugin)
@@ -167,6 +171,7 @@ impl Plugin for GamePlugin {
                 (
                     dockyard::point,
                     ui::intent
+                        .pipe(cards::choose)
                         .pipe(ui::customise::choose)
                         .pipe(ui::options::choose)
                         .pipe(ui::career::choose)
@@ -255,7 +260,7 @@ impl Plugin for GamePlugin {
                         dockyard::place,
                         ui::instruments,
                         (captain::react, captain::dress),
-                        mission_hud::update,
+                        (mission_hud::update, streak::update),
                         mission_hud::spotter_alerts,
                         flagship_hud::update,
                         (ui::gauges, ui::dock_meter),
@@ -264,7 +269,7 @@ impl Plugin for GamePlugin {
                         damage_control::update,
                         fire_control::update_marks,
                         ui::hover,
-                        cards::animate,
+                        (cards::animate, cards::fade).chain(),
                         cards::park_pointer,
                     )
                         .chain(),
@@ -663,10 +668,11 @@ fn advance_ship(
     mut run: ResMut<Campaign>,
     mut encounter: ResMut<Encounter>,
     sight: (ResMut<Guns>, ResMut<ShipView>),
-    mut chain: ResMut<sound::Chain>,
+    tallies: (ResMut<sound::Chain>, ResMut<streak::Streak>),
     mut commands: Commands,
 ) {
     let (mut guns, mut view) = sight;
+    let (mut chain, mut streak) = tallies;
     let dt = clock.delta_secs();
     let steering = i32::from(keys.pressed(KeyCode::KeyD)) - i32::from(keys.pressed(KeyCode::KeyA));
     let previous = helm.position;
@@ -696,6 +702,7 @@ fn advance_ship(
         encounter.mark(marked);
         let ev = shipvivor_sim::engage(&run, &mut encounter, &mut helm, dt, aim, volley);
         chain.tally(&ev, &encounter);
+        streak.tally(&encounter, &run);
         // The scoped sight rides with her contact through the tick.
         view.ride_zero(helm.position, &encounter);
         view.update_contact(helm.position, &encounter);

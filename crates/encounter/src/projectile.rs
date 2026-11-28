@@ -23,6 +23,38 @@ const THROUGH_HEFT: f32 = 0.8;
 /// battery's.
 const LIGHT_WEAR: f32 = 0.5;
 
+/// Seconds ahead over which her rounds still on their way to a ship that has just
+/// foundered count toward breaking her: the rest of the salvo that sank her.
+const AFTERSHOCK: f32 = 0.6;
+/// Seconds between the points along a round's path checked against a foundering hull:
+/// a few metres at any muzzle speed, short of a torpedo boat's beam.
+const AFTERSHOCK_STEP: f32 = 0.004;
+
+/// Shake `r`, who has just foundered, where each of her main and secondary rounds
+/// still on its way would have struck her in the next [`AFTERSHOCK`] seconds.
+pub(super) fn aftershock(shots: &[Shot], r: &mut Raider) {
+    let p = r.class.profile();
+    let theirs = |s: &&Shot| matches!(s.battery, Battery::Main | Battery::Secondary);
+    for shot in shots.iter().filter(theirs) {
+        let mut t = shot.age;
+        while t <= shot.age + AFTERSHOCK {
+            let at = shot.point(t);
+            if at.y < 0. {
+                break;
+            }
+            let local = r.deck_local(at.xz());
+            let aboard =
+                local.x.abs() <= p.hull.radius && (-p.hull.bow..=p.hull.stern).contains(&local.y);
+            if aboard && at.y <= p.deck {
+                r.ship
+                    .shake(p.hull.bow + local.y, f32::from(shot.damage_now()));
+                break;
+            }
+            t += AFTERSHOCK_STEP;
+        }
+    }
+}
+
 /// A draw from 0 to 1 fixed by a round's serial number and `draw`: whether it is the
 /// lucky one.
 pub(super) fn luck(id: u64, draw: u64) -> f32 {

@@ -815,10 +815,7 @@ fn proposal_box(run: &Campaign, job: DockJob) -> Option<(Vec3, Vec3)> {
             let stations = design.wing_layout(houses + 1).gunhouses;
             let station = stations.get(2 * houses).or(stations.last())?;
             let (x, fore) = (station.abeam, station.fore);
-            (
-                coords(0., 2.4, -fore),
-                coords(x.abs() * 2. + 2.4, 2.2, 4.),
-            )
+            (coords(0., 2.4, -fore), coords(x.abs() * 2. + 2.4, 2.2, 4.))
         }
         DockJob::Fitting(Card::MoreAntiAir | Card::HeavyAntiAir | Card::QuickAntiAir) if fits => {
             // The pair the card adds, or the first pair for an upgrade to every gun.
@@ -1790,7 +1787,7 @@ fn order_card(
     }
     proposal::details(cmd, spec, run, art, job);
     let fits = job.fits(run);
-    let cost = job.cost();
+    let cost = run.price(job);
     let left = run.points_after(job);
     let enabled = fits && left.is_some();
     // An empty bay that leaves too few points for a turret has nothing to put on it.
@@ -2090,7 +2087,7 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
             } else {
                 cards::Change::Cost.color()
             };
-            price_tag(cmd, tile, art, job.cost(), ink);
+            price_tag(cmd, tile, art, run.price(job), ink);
         }
         // A step the hull is not ready for shows what it waits on, as the stock tiles do:
         // thicker armor on a heavier class of hull, and a heavier class on a longer hull.

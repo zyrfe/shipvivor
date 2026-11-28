@@ -933,3 +933,115 @@ fn double_turrets_stand_abreast_and_train_round_their_own_side_to_bow_and_stern(
     assert_eq!(after.mounting, Mounting::Centre);
     assert!(!after.bears(0.));
 }
+
+/// The enemy's destroyer, and the middle of each of her five modules, bow to stern.
+fn destroyer() -> (Ship, Vec<f32>) {
+    let ship = Ship::new(Design::destroyer());
+    let middles = (0..5)
+        .map(|m| {
+            let (fore, end) = ship.design().span(m);
+            0.5 * (fore + end)
+        })
+        .collect();
+    (ship, middles)
+}
+
+/// Wreck one module with a blow of exactly what it has left, as fire on her would.
+fn wreck(ship: &mut Ship, aft: f32) -> Vec<Loss> {
+    let module = ship.design().module_at(aft);
+    let left = ship.compartments()[module].structure();
+    ship.strike_hull(aft, left)
+}
+
+#[test]
+fn a_blow_far_too_heavy_for_her_breaks_her_back_where_it_lands() {
+    let (mut ship, at) = destroyer();
+    wreck(&mut ship, at[0]);
+    wreck(&mut ship, at[4]);
+    // Long enough for the shock of those to die away.
+    ship.tend(5.);
+    assert!(ship.afloat());
+    let heavy = SNAP * ship.compartments()[2].capacity();
+    assert!(ship.strike_hull(at[2], heavy).contains(&Loss::Foundered));
+    assert_eq!(ship.founder(), Some(Founder::Broken { aft: at[2] }));
+}
+
+#[test]
+fn a_salvo_landing_together_breaks_her_where_rounds_one_at_a_time_do_not() {
+    let (mut ship, at) = destroyer();
+    let (mut slow, _) = destroyer();
+    for ship in [&mut ship, &mut slow] {
+        wreck(ship, at[0]);
+        wreck(ship, at[4]);
+        ship.tend(5.);
+    }
+    let round = 0.9 * ship.compartments()[2].capacity();
+    // Five rounds of one salvo into her middle. The second sinks her, and the rest are
+    // already on their way.
+    for _ in 0..5 {
+        if ship.afloat() {
+            ship.strike_hull(at[2], round);
+        } else {
+            ship.shake(at[2], round);
+        }
+    }
+    assert_eq!(ship.founder(), Some(Founder::Broken { aft: at[2] }));
+    // The same rounds a few seconds apart sink her whole.
+    for _ in 0..5 {
+        if slow.afloat() {
+            slow.strike_hull(at[2], round);
+            slow.tend(3.);
+        }
+    }
+    assert!(!slow.afloat());
+    assert!(!matches!(slow.founder(), Some(Founder::Broken { .. })));
+}
+
+#[test]
+fn she_goes_down_by_whichever_end_the_water_is_in() {
+    let (mut ship, at) = destroyer();
+    for &aft in &at[..3] {
+        wreck(&mut ship, aft);
+    }
+    assert_eq!(ship.founder(), Some(Founder::ByTheHead));
+    let (mut ship, at) = destroyer();
+    for &aft in &at[2..] {
+        wreck(&mut ship, aft);
+    }
+    assert_eq!(ship.founder(), Some(Founder::ByTheStern));
+}
+
+#[test]
+fn holed_along_her_middle_she_rolls_over_onto_the_side_that_took_it() {
+    for (abeam, side) in [(-2., Side::Port), (2., Side::Starboard)] {
+        let (mut ship, at) = destroyer();
+        for &aft in &at[1..4] {
+            let module = ship.design().module_at(aft);
+            while !ship.compartments()[module].wrecked() {
+                ship.strike_side(aft, abeam, 1., None);
+            }
+        }
+        assert_eq!(ship.founder(), Some(Founder::Capsized(side)));
+    }
+}
+
+#[test]
+fn a_magazine_that_sinks_her_breaks_her_in_two_there() {
+    let mut ship = Ship::new(Design::battleship());
+    // Her engine rooms gone: two of the five modules of her citadel.
+    for module in 3..=4 {
+        let (fore, end) = ship.design().span(module);
+        let left = ship.compartments()[module].structure();
+        ship.strike_hull(0.5 * (fore + end), left);
+        ship.tend(5.);
+    }
+    assert!(ship.afloat());
+    let losses = ship.strike_fitting(berth(1, 1), 1e4);
+    assert!(losses.contains(&Loss::Detonated(1)));
+    assert!(losses.contains(&Loss::Foundered));
+    let Some(Founder::Broken { aft }) = ship.founder() else {
+        panic!("she went down whole: {:?}", ship.founder());
+    };
+    let length = ship.design().length();
+    assert!((0.2 * length - 1e-3..=0.8 * length).contains(&aft));
+}

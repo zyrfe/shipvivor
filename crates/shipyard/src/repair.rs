@@ -170,6 +170,7 @@ impl Ship {
         if !self.afloat() {
             return mends;
         }
+        self.ease_shock(dt);
         self.draw_power(dt);
         let pace = self.design().repair * dt;
         if pace <= 0. {

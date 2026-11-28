@@ -494,6 +494,29 @@ fn home(side: f32, fore: f32) -> f32 {
     }
 }
 
+/// Whether a main gun of a ship of `class` clears its arc stops along `direction`.
+/// Wing turrets command their own side. A centreline turret bears on all but a cone
+/// over her other end, and a patrol boat's single gun bears all round.
+fn main_arc_clear(class: EnemyClass, body: &Body, gun: &EnemyGun, direction: Vec2) -> bool {
+    let heading = body.forward();
+    let (side, fore, _) = gun.offset;
+    if side != 0. {
+        direction.dot(heading.perp()) * side.signum() >= -0.10
+    } else {
+        class == Patrol || direction.dot(heading) * fore.signum() > -0.58
+    }
+}
+
+/// How far off its beam a secondary would train to `delta`, from its own station, or
+/// nothing while the mark lies on her other side.
+fn secondary_off(body: &Body, gun: &SecondaryMount, delta: Vec2) -> Option<f32> {
+    let normal = body.forward().perp() * gun.offset.x.signum();
+    (delta.dot(normal) >= delta.length() * 0.08).then(|| {
+        let beam = gun.offset.x.signum() * PI * 0.5;
+        signed(bearing(delta) - body.heading - beam)
+    })
+}
+
 #[derive(Clone)]
 
 pub struct EnemyGun {
@@ -1192,6 +1215,45 @@ impl Raider {
         }
     }
 
+    /// Her crews can work her guns: she has power, and she is no stripped flagship.
+    fn guns_worked(&self) -> bool {
+        self.ship.powered() && !(self.class.is_flagship() && !self.protected())
+    }
+
+    /// Metres out to which her secondaries open fire.
+    fn secondary_range(&self) -> f32 {
+        if self.class == Regent {
+            175.
+        } else {
+            self.class.profile().range * 0.80
+        }
+    }
+
+    /// Whether she could fire on the player at `player` now, by the same rules as
+    /// [`Raider::fire_guns`]: her lookouts have her, her guns are worked, and a live
+    /// main gun clear of its arc stops has her within its reach, or a live secondary
+    /// on her side has her within its arc and range.
+    pub fn bears_on(&self, player: Vec2) -> bool {
+        if !self.afloat() || !self.has_contact || !self.guns_worked() {
+            return false;
+        }
+        let p = self.class.profile();
+        let reach = self.class.reach();
+        let mains = self.guns.iter().filter(|gun| gun.live()).any(|gun| {
+            let offset = player - gun.base(&self.body, p).xz();
+            offset.length_squared() <= reach * reach
+                && main_arc_clear(self.class, &self.body, gun, offset.normalize_or_zero())
+        });
+        let close = self.secondary_range();
+        mains
+            || self.secondaries.iter().filter(|gun| gun.live()).any(|gun| {
+                let delta = player - gun.station(&self.body, p).xz();
+                delta.length_squared() <= close * close
+                    && secondary_off(&self.body, gun, delta)
+                        .is_some_and(|off| (gun.arc.0..=gun.arc.1).contains(&off))
+            })
+    }
+
     /// Lay every gun that bears on where the player will be, and fire those loaded.
     /// `way` is the player's velocity, so a ship holding her course is led exactly.
     pub(super) fn fire_guns(
@@ -1203,16 +1265,11 @@ impl Raider {
         effects: &mut Vec<Effect>,
         serial: &mut u64,
     ) {
-        // A ship without power cannot work her guns, nor can the stripped flagship.
-        if !self.ship.powered() || (self.class.is_flagship() && !self.protected()) {
+        if !self.guns_worked() {
             return;
         }
         let p = self.class.profile();
-        let close_range = if self.class == Regent {
-            175.
-        } else {
-            p.range * 0.80
-        };
+        let close_range = self.secondary_range();
         // With her upperworks shot about, her guns load slower and lay wider.
         let mangled = self.mangled();
         let slowed = 1. + WRECKED_RELOAD * mangled;
@@ -1232,7 +1289,6 @@ impl Raider {
             let at = gun.station(&self.body, p) + Vec3::Y * 0.7;
             let ahead = super::projectile::lead(at.xz(), player, way, Battery::EnemySecondary);
             let delta = ahead - at.xz();
-            let normal = self.body.forward().perp() * gun.offset.x.signum();
             let step = 76_f32.to_radians() * dt;
             let beam = gun.offset.x.signum() * PI * 0.5;
             let loading = if self.class == Regent { 5.7 } else { 3.1 } * slowed;
@@ -1243,14 +1299,13 @@ impl Raider {
                     gun.reload = loading * STAND_EASY * luck(seed, index as u64);
                 }
             };
-            if delta.dot(normal) < delta.length() * 0.08 {
+            let Some(off) = secondary_off(&self.body, gun, delta) else {
                 // She is on the other side: the gun comes back to the beam.
                 train_full(&mut gun.train, beam, step);
                 stand_easy(gun);
                 continue;
-            }
+            };
             // It follows her as far as its stops, short of the guns beside it.
-            let off = signed(bearing(delta) - self.body.heading - beam);
             let trained = train_full(&mut gun.train, beam + off.clamp(gun.arc.0, gun.arc.1), step);
             if off < gun.arc.0 || off > gun.arc.1 || delta.length_squared() > close_range.powi(2) {
                 stand_easy(gun);
@@ -1284,15 +1339,9 @@ impl Raider {
                 super::projectile::lead(pivot.xz(), player, way, Battery::Raider)
             });
             let offset = ahead - pivot.xz();
-            let heading = self.body.forward();
             let direction = offset.normalize_or_zero();
             let (side, fore, _) = gun.offset;
-            // Wing turrets command their own side. A stripped flank stays quiet.
-            let clear_arc = if side != 0. {
-                direction.dot(heading.perp()) * side.signum() >= -0.10
-            } else {
-                self.class == Patrol || direction.dot(heading) * fore.signum() > -0.58
-            };
+            let clear_arc = main_arc_clear(self.class, &self.body, gun, direction);
             let wanted = if clear_arc {
                 bearing(offset) - self.body.heading
             } else {

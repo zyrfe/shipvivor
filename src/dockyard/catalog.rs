@@ -74,9 +74,9 @@ fn row_of(job: DockJob) -> Row {
         DockJob::Replace { .. } | DockJob::Move { .. } | DockJob::Tubes { .. } => Row::Bay,
         DockJob::Calibre { .. } => Row::Bore,
         DockJob::Barrels { .. } | DockJob::Barbette { .. } => Row::Turret,
-        DockJob::Fitting(
-            TripleTurrets | QuadTurrets | Caps | Velocity | Loader | Shells,
-        ) => Row::Guns,
+        DockJob::Fitting(TripleTurrets | QuadTurrets | Caps | Velocity | Loader | Shells) => {
+            Row::Guns
+        }
         DockJob::Fitting(TrainingGear) => Row::Guns,
         DockJob::Fitting(SuppressingFire | LongBaseRangefinders | PlungingFire) => Row::Guns,
         DockJob::Fitting(Turbines | Hardening | Pumps) => Row::Machinery,
@@ -376,7 +376,7 @@ fn price(
             }
         }
         None if job.fits(run) && run.points_after(job).is_none() => {
-            price_tag(cmd, tile, art, job.cost(), cards::Change::Cost.color());
+            price_tag(cmd, tile, art, run.price(job), cards::Change::Cost.color());
         }
         None => {}
     }

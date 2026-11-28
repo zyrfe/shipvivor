@@ -9,11 +9,12 @@
 //! Anything that wants to tell the captain something, such as a side task offered later
 //! on, sends it with [`Teletype::send`].
 use crate::{
+    minimap::ChartFace,
     mission_hud::{letter, ship_class},
     sound::Soundboard,
     state::{Campaign, Embarked, Encounter, Mode, PlayerHelm, Screen},
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::UiGlobalTransform};
 use shipvivor_acoustics::Sound;
 use shipvivor_campaign::{Fleet, Stage};
 use shipvivor_encounter::{Doctrine, EnemyClass, Sortie};
@@ -57,10 +58,10 @@ const TOP: f32 = 404.;
 const BOTTOM: f32 = 196.;
 const RIGHT: f32 = 18.;
 const MACHINE_HEIGHT: f32 = 28.;
-/// The window the machine stands at its own size in, and grows with past it: two and a
-/// half times on a 4K screen.
-const READ_WIDTH: f32 = 1536.;
-const READ_HEIGHT: f32 = 840.;
+/// The window the machine stands at its own size in, and grows with past it: near twice
+/// on a 4K screen. The chart over it is sized to its width, so it grows alike.
+const READ_WIDTH: f32 = 2048.;
+const READ_HEIGHT: f32 = 1120.;
 
 /// How urgently a message goes out, which sets its place in the queue and its bells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -867,12 +868,46 @@ pub fn draw(
 }
 const PI_2: f32 = std::f32::consts::FRAC_PI_2;
 
+/// The chart panel's padding and border across, either side of the chart's face.
+const CHART_FRAME: f32 = 18.;
+/// The gap between the chart panel and the machine under it.
+const UNDER_CHART: f32 = 14.;
+
+/// The chart over the machine: square and just as wide, with the machine standing under
+/// it, wherever its lines of instruments end. With no chart up, the machine stands where
+/// the chart's foot would be.
+pub fn dock(
+    mut machine: Query<(&Machine, &mut Node), Without<ChartFace>>,
+    mut face: Query<(&mut Node, &ChildOf), With<ChartFace>>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform)>,
+) {
+    let Ok((&Machine(k), mut root)) = machine.single_mut() else {
+        return;
+    };
+    let mut top = TOP;
+    for (mut node, parent) in &mut face {
+        let side = px((PAPER_WIDTH + 20.) * k - CHART_FRAME);
+        if node.width != side {
+            node.width = side;
+            node.height = side;
+        }
+        if let Ok((panel, at)) = panels.get(parent.parent()) {
+            let foot = (at.translation.y + 0.5 * panel.size().y) * panel.inverse_scale_factor();
+            top = foot + UNDER_CHART;
+        }
+    }
+    let top = px(top);
+    if root.top != top {
+        root.top = top;
+    }
+}
+
 pub struct TeletypePlugin;
 impl Plugin for TeletypePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Teletype>()
             .add_observer(embark)
-            .add_systems(Update, (listen, print, draw).chain());
+            .add_systems(Update, (listen, print, draw, dock).chain());
     }
 }
 

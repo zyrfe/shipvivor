@@ -17,6 +17,7 @@ use bevy::{
     prelude::*,
 };
 pub(crate) use icons::Emblem;
+use icons::Rim;
 use shipvivor_compass::{direction, heading};
 use shipvivor_encounter::{Battery, Battle, Hull, SIGHT_LIMIT};
 
@@ -41,6 +42,15 @@ const TAG_GAP: f32 = 3.;
 const PIP: f32 = 30.;
 const TAG: f32 = 24.;
 const ARROW: f32 = 14.;
+/// Side of a chip worn beside a badge over a ship, and how far it tucks under the rim.
+const CHIP: f32 = 15.;
+const CHIP_TUCK: f32 = 3.;
+/// The gunsight chip in the targeting triangle's colour, and the torpedo chip in the
+/// colours of the spread's fan: green when the tubes that bear are loaded, amber while
+/// they load.
+const SIGHT_TINT: Color = Color::srgb(0.81, 0.92, 0.89);
+const TUBES_READY: Color = Color::srgb(0.18, 1., 0.52);
+const TUBES_LOADING: Color = Color::srgb(0.92, 0.64, 0.22);
 /// HUD margin kept clear around pinned pips.
 const INSET: Vec2 = Vec2::new(24., 30.);
 /// Two threats of a kind whose ranges differ by less than this share of the nearer
@@ -63,6 +73,9 @@ pub struct PipLayer;
 pub struct Badge {
     emblem: Entity,
     arrow: Entity,
+    /// The gunsight chip on its left and the torpedo chip on its right.
+    sight: Entity,
+    torpedo: Entity,
 }
 #[derive(Component)]
 pub struct OnRing;
@@ -72,6 +85,8 @@ pub struct OverShip;
 pub struct BadgeEmblem;
 #[derive(Component)]
 pub struct BadgeArrow;
+#[derive(Component)]
+pub struct BadgeChip;
 /// What the target is, over her badge while the scope is in.
 #[derive(Component)]
 pub struct QuarryName {
@@ -82,10 +97,18 @@ pub struct QuarryName {
 pub struct BadgeArt {
     disc: Handle<Image>,
     gold_disc: Handle<Image>,
+    slate_disc: Handle<Image>,
     arrow: Handle<Image>,
     emblems: Vec<(Emblem, Handle<Image>)>,
 }
 impl BadgeArt {
+    fn disc(&self, rim: Rim) -> &Handle<Image> {
+        match rim {
+            Rim::Coral => &self.disc,
+            Rim::Gold => &self.gold_disc,
+            Rim::Slate => &self.slate_disc,
+        }
+    }
     pub(crate) fn emblem(&self, kind: Emblem) -> &Handle<Image> {
         &self.emblems.iter().find(|(k, _)| *k == kind).unwrap().1
     }
@@ -106,6 +129,8 @@ struct Threat {
     at: Vec2,
     emblem: Emblem,
     heading: Option<f32>,
+    /// Coral if it can reach her now, slate for a ship whose guns can't yet bear.
+    rim: Rim,
     /// Seconds since a round from this source was last seen in the air.
     quiet: Option<f32>,
 }
@@ -170,14 +195,17 @@ pub fn setup(
         NoFrustumCulling,
     ));
     let art = BadgeArt {
-        disc: images.add(icons::disc(false)),
-        gold_disc: images.add(icons::disc(true)),
+        disc: images.add(icons::disc(Rim::Coral)),
+        gold_disc: images.add(icons::disc(Rim::Gold)),
+        slate_disc: images.add(icons::disc(Rim::Slate)),
         arrow: images.add(icons::arrow()),
         emblems: Emblem::ALL
             .into_iter()
             .map(|kind| (kind, images.add(icons::emblem(kind))))
             .collect(),
     };
+    let sight_chip = images.add(icons::sight());
+    let torpedo_chip = images.add(icons::torpedo());
     let layer = cmd
         .spawn((
             PipLayer,
@@ -223,8 +251,27 @@ pub fn setup(
                 UiTransform::default(),
             ))
             .id();
+        let [sight, torpedo] = [&sight_chip, &torpedo_chip].map(|image| {
+            cmd.spawn((
+                BadgeChip,
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(CHIP),
+                    height: px(CHIP),
+                    display: Display::None,
+                    ..default()
+                },
+                ImageNode::new(image.clone()),
+            ))
+            .id()
+        });
         let mut badge = cmd.spawn((
-            Badge { emblem, arrow },
+            Badge {
+                emblem,
+                arrow,
+                sight,
+                torpedo,
+            },
             Node {
                 position_type: PositionType::Absolute,
                 display: Display::None,
@@ -235,7 +282,7 @@ pub fn setup(
             ZIndex(0),
             ChildOf(layer),
         ));
-        badge.add_children(&[emblem, arrow]);
+        badge.add_children(&[emblem, arrow, sight, torpedo]);
         if ring {
             badge.insert(OnRing);
         } else {
@@ -356,6 +403,12 @@ fn threats(battle: &Battle, player: Vec2, log: &mut FireLog) -> Vec<Threat> {
                 at: r.body.pos,
                 emblem: Emblem::of(r.class),
                 heading: Some(r.body.heading),
+                // Coral while her guns can reach her, or have just fired on her.
+                rim: if quiet.is_some() || r.bears_on(player) {
+                    Rim::Coral
+                } else {
+                    Rim::Slate
+                },
                 quiet,
             });
         }
@@ -369,6 +422,7 @@ fn threats(battle: &Battle, player: Vec2, log: &mut FireLog) -> Vec<Threat> {
                     at,
                     emblem: Emblem::battery(turret),
                     heading: Some(turret.heading),
+                    rim: battery_rim(turret, at, player, quiet),
                     quiet,
                 });
             }
@@ -379,6 +433,7 @@ fn threats(battle: &Battle, player: Vec2, log: &mut FireLog) -> Vec<Threat> {
             at: plane.body.pos,
             emblem: Emblem::Plane,
             heading: Some(plane.body.heading),
+            rim: Rim::Coral,
             quiet: quiet(Source::Aircraft(plane.body.id)),
         });
     }
@@ -389,6 +444,7 @@ fn threats(battle: &Battle, player: Vec2, log: &mut FireLog) -> Vec<Threat> {
                 at: plane.body.pos,
                 emblem: Emblem::Plane,
                 heading: Some(plane.body.heading),
+                rim: Rim::Coral,
                 quiet,
             });
         }
@@ -400,6 +456,7 @@ fn threats(battle: &Battle, player: Vec2, log: &mut FireLog) -> Vec<Threat> {
                 at: plane.body.pos,
                 emblem: Emblem::Plane,
                 heading: Some(plane.body.heading),
+                rim: Rim::Coral,
                 quiet: quiet(Source::Aircraft(plane.body.id)),
             });
         }
@@ -410,11 +467,26 @@ fn threats(battle: &Battle, player: Vec2, log: &mut FireLog) -> Vec<Threat> {
                 at: origin,
                 emblem: Emblem::Unknown,
                 heading: None,
+                rim: Rim::Coral,
                 quiet: Some(now - at),
             });
         }
     }
     out
+}
+
+/// A harbour gun's rim: coral while she lies within its reach or it has just fired.
+fn battery_rim(
+    turret: &shipvivor_encounter::ShoreTurret,
+    at: Vec2,
+    player: Vec2,
+    quiet: Option<f32>,
+) -> Rim {
+    if quiet.is_some() || at.distance_squared(player) <= turret.reach().powi(2) {
+        Rim::Coral
+    } else {
+        Rim::Slate
+    }
 }
 
 /// Every enemy torpedo in sight, turned along its run. One that will pass within
@@ -427,6 +499,7 @@ fn torpedo_threats(battle: &Battle, player: Vec2, way: Vec2, reach: f32) -> Vec<
             at: fish.body.pos,
             emblem: Emblem::Torpedo,
             heading: Some(fish.body.heading),
+            rim: Rim::Coral,
             quiet: fish.closing(player, way, reach).map(|_| 0.),
         })
         .collect()
@@ -513,6 +586,11 @@ struct Look {
     pop: f32,
     /// The way to the flagship on screen, while this enemy is firing.
     inward: Option<Vec2>,
+    rim: Rim,
+    /// Her main battery reaches this ship.
+    sight: bool,
+    /// A set of her tubes bears on this ship within its run: loaded, or loading.
+    torpedo: Option<bool>,
 }
 impl Look {
     fn turn(view: &ShipView, emblem: Emblem, heading: Option<f32>) -> Rot2 {
@@ -552,7 +630,26 @@ type Arrows<'w, 's> = Query<
     (With<BadgeArrow>, Without<Badge>, Without<BadgeEmblem>),
 >;
 
-type LayerOnly = (With<PipLayer>, Without<Badge>, Without<BadgeArrow>);
+type Chips<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Node, &'static mut ImageNode),
+    (
+        With<BadgeChip>,
+        Without<Badge>,
+        Without<BadgeEmblem>,
+        Without<BadgeArrow>,
+        Without<PipLayer>,
+        Without<QuarryName>,
+    ),
+>;
+
+type LayerOnly = (
+    With<PipLayer>,
+    Without<Badge>,
+    Without<BadgeArrow>,
+    Without<BadgeChip>,
+);
 type RingOnly = (With<OnRing>, Without<OverShip>);
 type TagsOnly = (With<OverShip>, Without<OnRing>);
 
@@ -564,6 +661,7 @@ fn dress<'a, F: bevy::ecs::query::QueryFilter>(
     art: &BadgeArt,
     emblems: &mut Emblems,
     arrows: &mut Arrows,
+    chips: &mut Chips,
 ) {
     let mut looks = looks.into_iter().enumerate();
     for (badge, mut node, mut disc, mut transform, mut z) in badges.iter_mut() {
@@ -573,7 +671,7 @@ fn dress<'a, F: bevy::ecs::query::QueryFilter>(
         };
         z.set_if_neq(ZIndex(-(rank as i32)));
         let gold = look.emblem.gold();
-        let face = if gold { &art.gold_disc } else { &art.disc };
+        let face = art.disc(look.rim);
         if disc.image != *face {
             disc.image = face.clone();
         }
@@ -610,6 +708,36 @@ fn dress<'a, F: bevy::ecs::query::QueryFilter>(
                 None => arrow.display = Display::None,
             }
         }
+        // Each chip sits level with the badge's middle, tucked under its rim: the
+        // gunsight to the left and the torpedo to the right.
+        let top = (look.side - CHIP) * 0.5;
+        let tints = [
+            (
+                badge.sight,
+                -CHIP + CHIP_TUCK,
+                look.sight.then_some(SIGHT_TINT),
+            ),
+            (
+                badge.torpedo,
+                look.side - CHIP_TUCK,
+                look.torpedo
+                    .map(|loaded| if loaded { TUBES_READY } else { TUBES_LOADING }),
+            ),
+        ];
+        for (chip, left, tint) in tints {
+            let Ok((mut node, mut image)) = chips.get_mut(chip) else {
+                continue;
+            };
+            match tint {
+                Some(tint) => {
+                    node.left = px(left);
+                    node.top = px(top);
+                    node.display = Display::Flex;
+                    image.color = tint.with_alpha(look.alpha);
+                }
+                None => node.display = Display::None,
+            }
+        }
     }
 }
 
@@ -628,12 +756,12 @@ pub fn update(
     mut meshes: ResMut<Assets<Mesh>>,
     ring: Single<(&Mesh3d, &mut Transform, &mut Visibility), With<Ring>>,
     mut layer: Single<&mut Node, LayerOnly>,
-    mut parts: (Badges<RingOnly>, Emblems, Arrows),
+    mut parts: (Badges<RingOnly>, Emblems, Arrows, Chips),
     mut log: Local<FireLog>,
     mut built: Local<f32>,
 ) {
     let (run, helm, battle, view) = navigation;
-    let (pips, emblems, arrows) = &mut parts;
+    let (pips, emblems, arrows, chips) = &mut parts;
     let (mesh, mut pose, mut shown) = ring.into_inner();
     let sailing = run.screen() == Screen::Sailing;
     shown.set_if_neq(if sailing {
@@ -699,10 +827,17 @@ pub fn update(
                 inward: threat
                     .quiet
                     .map(|_| (hub - centre).normalize_or(Vec2::NEG_Y)),
+                rim: if threat.emblem.gold() {
+                    Rim::Gold
+                } else {
+                    threat.rim
+                },
+                sight: false,
+                torpedo: None,
             }
         })
         .collect();
-    dress(pips, &looks, &art, emblems, arrows);
+    dress(pips, &looks, &art, emblems, arrows, chips);
 }
 
 /// An emblem over each enemy ship in view, in the place above her mast where the
@@ -743,15 +878,17 @@ pub fn tag_ships(
     window: Single<&Window>,
     scale: Res<UiScale>,
     art: Res<BadgeArt>,
-    mut parts: (Badges<TagsOnly>, Emblems, Arrows),
+    mut parts: (Badges<TagsOnly>, Emblems, Arrows, Chips),
     mut naming: (Names, Query<(&mut Text, &mut TextColor)>),
 ) {
     use crate::camera::Quarry;
     let (run, helm, battle, view) = navigation;
     let (sea, kit) = scenery;
-    let (tags, emblems, arrows) = &mut parts;
+    let (tags, emblems, arrows, chips) = &mut parts;
     let size = window.size() / scale.0;
     let ship = helm.position;
+    let reach = crate::minimap::main_reach(&run, &battle);
+    let in_reach = |at: Vec2| at.distance_squared(ship) <= reach * reach;
     let mut looks = Vec::new();
     let quarry = (view.zoom >= NAME_ZOOM)
         .then(|| view.quarry(&battle))
@@ -796,6 +933,15 @@ pub fn tag_ships(
                 alpha: Look::alpha(r.body.pos.distance(ship)),
                 pop: 0.,
                 inward: None,
+                rim: if emblem.gold() {
+                    Rim::Gold
+                } else if r.bears_on(ship) {
+                    Rim::Coral
+                } else {
+                    Rim::Slate
+                },
+                sight: in_reach(r.body.pos),
+                torpedo: crate::fire_control::torpedo_bears(&battle, &helm, r),
             });
         }
         for (index, port) in battle.ports().iter().enumerate() {
@@ -833,11 +979,14 @@ pub fn tag_ships(
                     alpha: Look::alpha(at.distance(ship)),
                     pop: 0.,
                     inward: None,
+                    rim: battery_rim(turret, at, ship, None),
+                    sight: in_reach(at),
+                    torpedo: None,
                 });
             }
         }
     }
-    dress(tags, &looks, &art, emblems, arrows);
+    dress(tags, &looks, &art, emblems, arrows, chips);
     let (names, texts) = &mut naming;
     for (name, mut node) in names.iter_mut() {
         let Some((centre, words)) = &named else {
@@ -984,6 +1133,7 @@ mod tests {
             at,
             emblem,
             heading: None,
+            rim: Rim::Coral,
             quiet,
         }
     }

@@ -287,6 +287,8 @@ impl Plan {
 
     /// Make an order on the planned ship and keep it, if the yard can.
     fn make(&mut self, run: &mut Run, order: Order) -> bool {
+        // Priced on the ship as it stands before the job, with any barbette it brings.
+        let cost = run.price(order.job);
         if !run.refit_in_dock(order.job) {
             return false;
         }
@@ -301,10 +303,7 @@ impl Plan {
             }
             _ => {}
         }
-        self.orders.push(Order {
-            cost: order.job.cost(),
-            ..order
-        });
+        self.orders.push(Order { cost, ..order });
         true
     }
 

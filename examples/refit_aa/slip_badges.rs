@@ -1,0 +1,1 @@
+/Users/tadman/znep/shipvivor/src/slip_badges.rs

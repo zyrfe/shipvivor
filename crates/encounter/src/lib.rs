@@ -166,8 +166,9 @@ impl EffectKind {
             // A heavy gun's flash hangs on in a cloud of its smoke.
             Self::Muzzle(Battery::Heavy) => 0.6,
             Self::Muzzle(_) => 0.18,
-            Self::Wreck(class) if class.is_flagship() => 7.,
-            Self::Wreck(_) => 3.2,
+            // Long enough to watch her go down by the head, roll over or part.
+            Self::Wreck(class) if class.is_flagship() => 10.,
+            Self::Wreck(_) => 7.,
             Self::MountLost(_) => 1.2,
             Self::Demolition { dock: true } => 3.6,
             Self::Demolition { dock: false } => 2.2,
@@ -1371,12 +1372,8 @@ impl Battle {
             self.wing_guns.clear();
             return;
         };
-        let stations = mounts::wing_berths(
-            layout,
-            self.secondaries,
-            self.gunhouses,
-            &self.main_mounts,
-        );
+        let stations =
+            mounts::wing_berths(layout, self.secondaries, self.gunhouses, &self.main_mounts);
         self.wing_guns.truncate(stations.len());
         for (gun, &station) in self.wing_guns.iter_mut().zip(&stations) {
             gun.place(station);
@@ -1888,9 +1885,8 @@ impl Battle {
                 // With nothing in its arc the crew stands easy, and takes a moment of its
                 // own to open fire when something comes into it.
                 if gun.reload == 0. {
-                    gun.reload = reload
-                        * mounts::STAND_EASY
-                        * projectile::luck(self.serial, index as u64);
+                    gun.reload =
+                        reload * mounts::STAND_EASY * projectile::luck(self.serial, index as u64);
                 }
                 continue;
             };
@@ -1954,6 +1950,8 @@ impl Battle {
             }
             events.cargo += r.founder_cargo();
             events.regent_sunk |= r.class == EnemyClass::Regent;
+            // The rest of the salvo that sank her may yet break her back.
+            projectile::aftershock(&self.shots, &mut r);
             let wreck = body(&mut self.serial, r.body.pos, r.body.heading);
             self.effects.push(Effect {
                 body: wreck,

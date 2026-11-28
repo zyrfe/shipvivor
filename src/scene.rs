@@ -517,11 +517,19 @@ pub fn place_wing_guns(
     mut guns: Query<(&WingPosition, &mut Transform, &mut Visibility)>,
     mut barrels: Query<
         (&WingBarrel, &mut Visibility),
-        (Without<WingPosition>, Without<WingHouse>, Without<WingCasemate>),
+        (
+            Without<WingPosition>,
+            Without<WingHouse>,
+            Without<WingCasemate>,
+        ),
     >,
     mut houses: Query<
         (&WingHouse, &mut Transform, &mut Visibility),
-        (Without<WingPosition>, Without<WingBarrel>, Without<WingCasemate>),
+        (
+            Without<WingPosition>,
+            Without<WingBarrel>,
+            Without<WingCasemate>,
+        ),
     >,
     mut footings: Query<
         (&WingFooting, &mut Transform, &mut Visibility),
@@ -534,7 +542,11 @@ pub fn place_wing_guns(
     >,
     mut casemates: Query<
         (&WingCasemate, &mut Visibility),
-        (Without<WingPosition>, Without<WingBarrel>, Without<WingHouse>),
+        (
+            Without<WingPosition>,
+            Without<WingBarrel>,
+            Without<WingHouse>,
+        ),
     >,
     mut casemate_guns: Query<
         (&CasemateGun, &mut Transform),
@@ -560,7 +572,10 @@ pub fn place_wing_guns(
     let yard = matches!(run.screen(), crate::state::Screen::Drydock(_));
     let design = run.display_design();
     let (deck, gunhouses) = if yard {
-        (run.display_fittings().secondaries(), run.display_fittings().gunhouses())
+        (
+            run.display_fittings().secondaries(),
+            run.display_fittings().gunhouses(),
+        )
     } else {
         (battle.secondaries(), battle.gunhouses())
     };
@@ -570,8 +585,7 @@ pub fn place_wing_guns(
     if yard {
         let layout = design.wing_layout(gunhouses.per_side);
         let deck_guns = &layout.deck[..(2 * deck.per_side).min(layout.deck.len())];
-        let houses =
-            &layout.gunhouses[..(2 * gunhouses.per_side).min(layout.gunhouses.len())];
+        let houses = &layout.gunhouses[..(2 * gunhouses.per_side).min(layout.gunhouses.len())];
         slots.extend(
             deck_guns
                 .iter()

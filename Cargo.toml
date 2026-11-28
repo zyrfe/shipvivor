@@ -38,6 +38,8 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 ] }
 # Encodes dev captures. Bevy's own `png` feature would rebuild most of Bevy.
 png = "0.18"
+# Draws the chart in vector, anti-aliased, at the size it shows on screen.
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 # The in-game MCP server's JSON-RPC.
 serde_json = { version = "1", optional = true }
 

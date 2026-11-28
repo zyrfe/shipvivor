@@ -3,6 +3,8 @@
 mod armor_fx;
 #[path = "foreshore.rs"]
 mod foreshore;
+#[path = "foundering.rs"]
+mod foundering;
 #[path = "harbour_models.rs"]
 mod harbour_models;
 #[path = "harbour_signals.rs"]
@@ -68,6 +70,9 @@ enum Shape {
     /// A torpedo boat's bow wave either side and the wash under her stern, at speed.
     Wash(u8),
     Ship(EnemyClass),
+    /// One half of a ship broken in two, parted at one of the breaks `foundering`
+    /// draws: the fore half if set.
+    Half(EnemyClass, u8, bool),
     /// The lip of one of a ship's funnels, which her smoke streams from.
     Stack(EnemyClass, u8),
     /// One of a ship's turrets, and the barrels in it.
@@ -327,6 +332,7 @@ pub fn setup(
             ..default()
         })
     };
+    cmd.insert_resource(foundering::Halves::default());
     cmd.insert_resource(Kit {
         spotter: meshes.add(spotter_model::plane()),
         attack_plane: meshes.add(spotter_model::raider()),
@@ -439,6 +445,11 @@ const GLOW_FLOOR: (f32, f32) = (0.003, 14.);
 const GHOST_SECONDS: f32 = 0.3;
 const GHOST: f32 = 0.16;
 const GHOST_FLOOR: f32 = 0.0006;
+/// A secondary round's spark and trail at a quarter of a main round's show: the glow
+/// at half the radius (a quarter of the screen it covers) and the trail at a quarter of
+/// the length, so a ship heavy with secondaries doesn't fill the view with sparks.
+const SECONDARY_GLOW: f32 = 0.5;
+const SECONDARY_GHOST: f32 = 0.25;
 
 /// The air station's strafer is the attack plane's airframe at this share of its size,
 /// 5 m across. A harrier is drawn at the second share, a little over 3 m across.
@@ -828,7 +839,7 @@ fn clear_lens(wanted: &mut HashMap<Actor, Transform>, lens: &Transform, projecti
         }
     }
 }
-fn create(cmd: &mut Commands, kit: &Kit, key: Actor, xf: Transform) {
+fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor, xf: Transform) {
     let root = cmd.spawn((key, xf, Visibility::default())).id();
     let mut part =
         |mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, position: Vec3, scale: Vec3| {
@@ -960,6 +971,29 @@ fn create(cmd: &mut Commands, kit: &Kit, key: Actor, xf: Transform) {
                 for (hoist, scale) in crate::fleet_models::ensigns(class) {
                     let at = Transform::from_translation(hoist).with_scale(Vec3::splat(scale));
                     kit.signals.spawn_flag(cmd, root, Side::Enemy, at);
+                }
+            }
+        }
+        Shape::Half(class, station, fore) => {
+            let p = class.profile();
+            if let Some(meshes) = halves.get(class, station) {
+                let (hull, deck) = if fore { (0, 2) } else { (1, 3) };
+                part(
+                    &meshes[hull],
+                    &kit.hull_paint,
+                    Vec3::ZERO,
+                    v(p.hull.radius / 2.75, p.deck / 1.55, p.hull.bow / 16.),
+                );
+                part(&meshes[deck], &kit.gunmetal, Vec3::ZERO, Vec3::ONE);
+            }
+            let (at, size) = foundering::torn_face(class, station, fore);
+            part(&kit.ball, &kit.dark, at, size);
+            if !crate::fleet_models::colours_aloft(class) {
+                for (hoist, scale) in crate::fleet_models::ensigns(class) {
+                    if foundering::flies_from(class, station, fore, hoist) {
+                        let at = Transform::from_translation(hoist).with_scale(Vec3::splat(scale));
+                        kit.signals.spawn_flag(cmd, root, Side::Enemy, at);
+                    }
                 }
             }
         }
@@ -1246,9 +1280,12 @@ fn draw_factories(
         }
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub fn sync(
     mut cmd: Commands,
     kit: Res<Kit>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut halves: ResMut<foundering::Halves>,
     run: Res<Campaign>,
     battle: Res<Encounter>,
     helm: Res<PlayerHelm>,
@@ -1635,6 +1672,15 @@ pub fn sync(
                     to_eye.length() * eye.1,
                 )
             });
+            let lesser = matches!(
+                s.battery,
+                Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft
+            );
+            let (glow, ghost) = if lesser {
+                (SECONDARY_GLOW, SECONDARY_GHOST)
+            } else {
+                (1., 1.)
+            };
             let floor = GLOW_FLOOR.0 * (1. + s.calibre() / GLOW_FLOOR.1);
             // The glow stands just clear of the shell on the eye's side, so a round
             // coming straight in doesn't hide its own spark.
@@ -1642,12 +1688,12 @@ pub fn sync(
                 Actor(s.body.id, Shape::ShotGlow(hostile)),
                 Transform::from_translation(base + toward * s.diameter * 2.5)
                     .with_rotation(facing)
-                    .with_scale(Vec3::splat((s.diameter * GLOW).max(view * floor))),
+                    .with_scale(Vec3::splat(glow * (s.diameter * GLOW).max(view * floor))),
             );
             let lengths = crate::ordnance::GHOST_LENGTHS;
             let mut head = base;
             for i in 0..lengths {
-                let tail = s.wake(GHOST_SECONDS, (i + 1) as f32 / lengths as f32);
+                let tail = s.wake(GHOST_SECONDS * ghost, (i + 1) as f32 / lengths as f32);
                 let run = head.distance(tail);
                 // Each length keeps its own least width, so the near end of a trail
                 // running away from the eye is no fatter than the far end.
@@ -1695,50 +1741,7 @@ pub fn sync(
                     battery,
                 } => armor_fx::draw(e, outcome, bore, battery, &mut wanted),
                 EffectKind::Wreck(class) => {
-                    let p = class.profile();
-                    let mut xf = pose(&e.body, -age * age * 0.68);
-                    xf.rotate_local_z(age * 0.42);
-                    xf.rotate_local_x(age * 0.12);
-                    // She goes down as the fight left her.
-                    if let Some(r) = battle.sinking(e.body.id) {
-                        draw_vessel(
-                            r,
-                            e.body.id,
-                            xf,
-                            battle.at_sea(),
-                            run.elapsed,
-                            &kit,
-                            &mut wanted,
-                        );
-                    } else {
-                        wanted.insert(Actor(e.body.id, Shape::Ship(class)), xf);
-                        if kit.fleet[&class].upperworks.is_some() {
-                            wanted.insert(Actor(e.body.id, Shape::Upperworks(class, 0)), xf);
-                        }
-                    }
-                    if class.is_flagship() {
-                        for (i, offset) in [-22., 15., -7., 26., 0.].into_iter().enumerate() {
-                            let t = (age - i as f32 * 0.43) / 1.3;
-                            if (0.0..1.).contains(&t) {
-                                let point = xf.transform_point(Vec3::new(0., p.deck, -offset));
-                                let size = 0.2 + 7. * (std::f32::consts::PI * t).sin();
-                                wanted.insert(
-                                    Actor(e.body.id, Shape::Blast(i as u8)),
-                                    Transform::from_translation(point + Vec3::Y * t * 5.)
-                                        .with_scale(Vec3::splat(size)),
-                                );
-                            }
-                        }
-                    }
-                    if age < 1.3 {
-                        for i in 0..4 {
-                            let a = i as f32 * 1.7 + e.body.heading;
-                            let mut shard = pose(&e.body, 2. + 10. * age - 9. * age * age);
-                            shard.translation += Vec3::new(a.cos(), 0., a.sin()) * age * 7.;
-                            shard.rotate_local_x(age * 4.);
-                            wanted.insert(Actor(e.body.id, Shape::Debris(i)), shard);
-                        }
-                    }
+                    foundering::draw(e, class, &battle, run.elapsed, &kit, &mut wanted);
                 }
                 EffectKind::Crunch => {
                     // White water thrown up between the hulls, and plating torn loose.
@@ -2005,6 +2008,9 @@ pub fn sync(
         }
     }
     for (key, xf) in wanted {
-        create(&mut cmd, &kit, key, xf);
+        if let Shape::Half(class, station, _) = key.1 {
+            halves.ensure(&mut meshes, &kit, class, station);
+        }
+        create(&mut cmd, &kit, &halves, key, xf);
     }
 }

@@ -633,6 +633,15 @@ impl DockJob {
     pub fn fits(self, run: &Run) -> bool {
         run.projected_design(self).is_some()
     }
+    /// A job that rearranges what stands along her centreline, after which the yard
+    /// raises any turret it leaves in a second row. Raising and lowering a turret by
+    /// hand is left as ordered.
+    pub fn reshapes(self) -> bool {
+        matches!(
+            self,
+            Self::Insert { .. } | Self::Replace { .. } | Self::Move { .. }
+        )
+    }
     /// A legal exchange that leaves the ship with more main turrets than she has now.
     pub fn adds_turret(self, run: &Run) -> bool {
         matches!(self, Self::Replace { .. })
@@ -695,20 +704,42 @@ impl Run {
         if self.exercise {
             return Some(self.points);
         }
-        self.points.checked_sub(job.cost())
+        self.points.checked_sub(self.price(job))
+    }
+
+    /// The yard points this job costs her as she stands: its own price, and the barbette
+    /// under any turret it leaves in a second row, which the yard raises with it (see
+    /// [`Design::superfire`]).
+    pub fn price(&self, job: DockJob) -> u16 {
+        let raised = if job.reshapes() {
+            self.trial_design(job)
+                .map_or(0, |mut design| design.superfire())
+        } else {
+            0
+        };
+        job.cost() + BARBETTE * u16::from(raised)
     }
 
     /// This job buys an empty bay with so few points to spare that no turret can follow it
     /// onto the bay.
+    /// The turret is priced as it would stand there, with any barbette that raises it.
     pub fn leaves_bay_empty(&self, job: DockJob) -> bool {
-        matches!(
-            job,
-            DockJob::Insert {
-                module: DockModule::Reserve,
-                ..
-            }
-        ) && !self.exercise
-            && self.points_after(job).is_some_and(|left| left < EXCHANGE)
+        let DockJob::Insert {
+            at,
+            module: DockModule::Reserve,
+        } = job
+        else {
+            return false;
+        };
+        if self.exercise || self.points_after(job).is_none() {
+            return false;
+        }
+        let mut after = self.clone();
+        let turret = DockJob::Replace {
+            at,
+            with: DeckModule::CentreBattery,
+        };
+        after.refit_in_dock(job) && after.points_after(turret).is_none()
     }
 
     /// Sail from the yard once every level-up hand owed is taken: for the chart after
@@ -763,8 +794,18 @@ impl Run {
         })
     }
 
-    /// A legal trial plan, independent of the points left to pay for it.
+    /// A legal trial plan, independent of the points left to pay for it, with any
+    /// turret the job leaves in a second row raised to fire over the one beyond it.
     pub fn projected_design(&self, job: DockJob) -> Option<Design> {
+        let mut design = self.trial_design(job)?;
+        if job.reshapes() {
+            design.superfire();
+        }
+        Some(design)
+    }
+
+    /// The job made on her as she stands, before the yard raises any turret for it.
+    fn trial_design(&self, job: DockJob) -> Option<Design> {
         let mut design = self.ship.design().as_ref().clone();
         match job {
             DockJob::Insert { at, module } => {
@@ -912,6 +953,7 @@ impl Run {
             return false;
         }
         let fit = self.projected_fittings(job);
+        let price = self.price(job);
         let applied = match job {
             DockJob::Insert { at, module } => self.ship.insert_module(at, module.build()),
             DockJob::Move { from, to } => self.ship.move_module(from, to),
@@ -932,12 +974,23 @@ impl Run {
         if applied.is_err() {
             return false;
         }
+        // The yard raises any turret the job left in a second row, as it priced it.
+        if job.reshapes() {
+            let mut raised = self.ship.design().as_ref().clone();
+            if raised.superfire() > 0 {
+                for (at, module) in raised.modules().iter().enumerate() {
+                    if module.gunhouse != self.ship.design().modules()[at].gunhouse {
+                        let _ = self.ship.rearm(at, module.gunhouse);
+                    }
+                }
+            }
+        }
         self.fittings = fit;
         self.refit_protection();
         if !self.exercise {
-            self.points -= job.cost();
+            self.points -= price;
         }
-        self.spent = self.spent.saturating_add(job.cost());
+        self.spent = self.spent.saturating_add(price);
         true
     }
 }
@@ -1557,51 +1610,54 @@ mod tests {
         // Two centre turrets side by side.
         lengthen(&mut run);
         let reserve = reserve_bay(&run);
-        assert!(run.refit_in_dock(DockJob::Replace {
+        let add = DockJob::Replace {
             at: reserve,
-            with: DeckModule::CentreBattery
-        }));
+            with: DeckModule::CentreBattery,
+        };
+        // The yard raises the turret in the second row with it, and charges the barbette.
+        assert_eq!(run.price(add), add.cost() + BARBETTE);
+        let left = run.points();
+        assert!(run.refit_in_dock(add));
+        assert_eq!(run.points(), left - add.cost() - BARBETTE);
+        let station = |run: &Run, at: usize| {
+            (run.ship.design().gun_stations().into_iter())
+                .find(|g| g.berth.module == at)
+                .unwrap()
+        };
         let guns = run.ship.design().gun_stations();
         let pair = guns
             .windows(2)
             .find(|w| w[1].berth.module == w[0].berth.module + 1)
             .map(|w| (w[0], w[1]));
-        let Some((low, high)) = pair else {
+        let Some((a, b)) = pair else {
             panic!("two turrets side by side");
         };
-        // Each masks the other across the forty degrees beside its end.
+        let (low, high) = if a.gunhouse.tier < b.gunhouse.tier {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        assert_eq!(
+            (low.gunhouse.tier, high.gunhouse.tier, high.lift()),
+            (0, 1, shipvivor_shipyard::BARBETTE)
+        );
         let blind = |g: &shipvivor_shipyard::GunStation| {
             (0..360)
                 .filter(|d| !g.bears((*d as f32).to_radians()))
                 .count()
         };
-        let before = blind(&high);
+        // Lowered by hand, which is free, the lower turret masks it again, and the
+        // yard leaves it as ordered.
         let at = high.berth.module;
-        assert!(run.overlooked(at) && run.overlooked(low.berth.module));
+        let left = run.points();
+        assert!(run.refit_in_dock(DockJob::Barbette { at, from: 1, to: 0 }));
+        assert_eq!(run.points(), left);
+        assert!(blind(&station(&run, at)) > blind(&high), "masked again");
+        assert!(run.overlooked(at));
         let raise = DockJob::Barbette { at, from: 0, to: 1 };
         assert!(run.section_jobs(at).contains(&raise));
         assert!(run.refit_in_dock(raise));
-        let raised = run
-            .ship
-            .design()
-            .gun_stations()
-            .into_iter()
-            .find(|g| g.berth.module == at)
-            .unwrap();
-        assert_eq!(
-            (raised.gunhouse.tier, raised.lift()),
-            (1, shipvivor_shipyard::BARBETTE)
-        );
-        assert!(blind(&raised) < before, "it fires over the lower turret");
-        // A second step stands it over the funnels beyond that turret too, and none
-        // goes higher.
-        assert!(run.overlooked(at));
-        assert!(run.refit_in_dock(DockJob::Barbette { at, from: 1, to: 2 }));
-        assert!(!run.overlooked(at));
-        // Lowering it again is free.
-        let left = run.points();
-        assert!(run.refit_in_dock(DockJob::Barbette { at, from: 2, to: 0 }));
-        assert_eq!(run.points(), left);
+        assert_eq!(blind(&station(&run, at)), blind(&high));
     }
 
     #[test]
@@ -1635,6 +1691,38 @@ mod tests {
         assert!(over(&run), "two steps fire over the funnels");
         // Only the bridge masks it now, and no barbette clears a bridge.
         assert!(!run.overlooked(at));
+    }
+
+    #[test]
+    fn a_turret_added_behind_the_destroyers_fore_turret_fires_over_it() {
+        use crate::StartingHull;
+        // Bow, fore turret over her auxiliary engine, bridge: a centre turret spliced
+        // in between the fore turret and the bridge is a second row.
+        let mut run = docked(40).with_hull(StartingHull::HeavyDestroyer);
+        run.points = 40;
+        let add = DockJob::Insert {
+            at: 2,
+            module: DockModule::Turret,
+        };
+        assert_eq!(run.price(add), add.cost() + BARBETTE);
+        assert!(run.refit_in_dock(add));
+        let modules = run.ship.design().modules();
+        assert!(modules[1].fit.contains(&Component::Engine));
+        assert!(modules[3].fit.contains(&Component::Director));
+        assert_eq!((modules[1].gunhouse.tier, modules[2].gunhouse.tier), (0, 1));
+        // One step clears the fore turret: the auxiliary engine under it has no
+        // funnels, so the turret bears from dead ahead round to the bridge's shadow.
+        let second = (run.ship.design().gun_stations().into_iter())
+            .find(|g| g.berth.module == 2)
+            .unwrap();
+        for deg in [0_f32, 32., -32., 120., -120.] {
+            assert!(second.bears(deg.to_radians()), "{deg}");
+        }
+        assert!(
+            !second.bears(180_f32.to_radians()),
+            "the bridge masks astern"
+        );
+        assert!(!run.overlooked(2));
     }
 
     #[test]
@@ -1672,17 +1760,7 @@ mod tests {
                 .unwrap()
         };
         let ahead = |g: &shipvivor_shipyard::GunStation| g.bears(0.);
-        assert!(
-            !ahead(&station(&run)),
-            "the forward turret masks dead ahead"
-        );
-        let raise = DockJob::Barbette {
-            at: 3,
-            from: 0,
-            to: 1,
-        };
-        assert!(run.overlooked(3) && run.section_jobs(3).contains(&raise));
-        assert!(run.refit_in_dock(raise));
+        assert_eq!(station(&run).gunhouse.tier, 1, "raised by the yard");
         assert!(ahead(&station(&run)), "it fires over the forward turret");
         // Only the bridge masks it now, and no barbette clears a bridge.
         assert!(!run.overlooked(3));
@@ -1752,7 +1830,7 @@ mod tests {
     }
 
     #[test]
-    fn five_points_buy_a_reserve_bay_and_a_centre_turret_to_stand_on_it() {
+    fn seven_points_buy_a_reserve_bay_and_a_raised_centre_turret_to_stand_on_it() {
         let mut run = Run::default();
         // The raider star, the drydock star and the one yard that earned it, past the
         // clock.
@@ -1771,10 +1849,12 @@ mod tests {
             at: run.default_gap(),
             module: DockModule::Reserve,
         };
-        // A point fewer and the bay would sail empty.
-        run.points = 4;
+        // A turret on the bay stands ahead of the after turret, raised to fire over it,
+        // so the bay and its turret come to seven points. A point fewer and the bay
+        // would sail empty.
+        run.points = 6;
         assert!(run.leaves_bay_empty(bay));
-        run.points = 5;
+        run.points = 7;
         assert!(!run.leaves_bay_empty(bay) && run.refit_in_dock(bay));
         let at = run.turret_bay().unwrap();
         assert_eq!(run.module_name(at), DeckModule::Reserve.name());
@@ -1788,6 +1868,7 @@ mod tests {
         assert!(run.depart(run.moderate_passage()));
         assert_eq!(run.ship.design().gun_stations().len(), 3);
         assert!(run.ship.design().gun_stations().iter().all(|g| !g.paired()));
+        assert_eq!(run.ship.design().modules()[at].gunhouse.tier, 1);
     }
 
     #[test]
@@ -2037,14 +2118,16 @@ mod tests {
         assert!(run.refit_in_dock(turrets));
         let four = run.fittings.gunhouses();
         assert_eq!((four.per_side, four.bore, four.barrels), (1, 4, 2));
-        // A gunhouse takes the deck edge two deck guns would, and the deck guns stay.
+        // A gunhouse takes the deck edge two deck guns would, where a turret has not
+        // already kept them off it, and the deck guns aboard stay.
         assert_eq!(run.fittings.secondaries(), deck);
-        assert!(run.wing_room() < room, "{} of {room}", run.wing_room());
+        assert!(run.wing_room() <= room, "{} of {room}", run.wing_room());
         // It hits harder and reaches farther than any deck gun, and loads more slowly.
         assert!(four.damage > deck.damage && four.range > deck.range);
         assert!(four.reload > deck.reload);
         assert!(run.refit_in_dock(turrets));
         assert_eq!(run.fittings.gunhouses().per_side, 2);
+        assert!(run.wing_room() < room, "{} of {room}", run.wing_room());
         // Six-inch on a heavy battleship's hull, which wants 50 m.
         let insert = |run: &mut Run, module| {
             let at = run.default_gap();
@@ -2151,15 +2234,21 @@ mod tests {
     fn a_full_deck_waits_for_a_longer_hull_before_mounting_more_secondaries() {
         let mut run = docked(40);
         let more = DockJob::Fitting(Card::MoreSecondaries);
-        // Her stock hull has room for five a side, three more than she is built with: the
-        // forward turret keeps its beams clear.
-        assert_eq!(run.wing_room(), 5);
-        assert_eq!(run.ranks(Card::MoreSecondaries), Some((0, 3)));
-        for _ in 0..3 {
+        // Her stock hull has room for six a side, four more than she is built with: the
+        // pair the forward turret crowds off its beams is lowered into casemates.
+        assert_eq!(run.wing_room(), 6);
+        let lowered = |run: &Run| {
+            (run.ship.design().wing_stations().iter())
+                .filter(|w| w.emplacement == shipvivor_shipyard::Emplacement::Casemate)
+                .count()
+        };
+        assert_eq!(lowered(&run), 2);
+        assert_eq!(run.ranks(Card::MoreSecondaries), Some((0, 4)));
+        for _ in 0..4 {
             assert!(run.refit_in_dock(more));
         }
-        assert_eq!(run.fittings.secondaries().per_side, 5);
-        assert_eq!(run.ranks(Card::MoreSecondaries), Some((3, 3)));
+        assert_eq!(run.fittings.secondaries().per_side, 6);
+        assert_eq!(run.ranks(Card::MoreSecondaries), Some((4, 4)));
         // Her deck is full: what she wants is a longer hull, and no hand deals the card.
         assert!(!more.fits(&run));
         assert_eq!(run.refusal(more), Some(Refusal::Length(35)));
@@ -2169,10 +2258,10 @@ mod tests {
         }
         // An empty bay has room for two more a side.
         lengthen(&mut run);
-        assert_eq!(run.wing_room(), 7);
-        assert_eq!(run.ranks(Card::MoreSecondaries), Some((3, 5)));
+        assert_eq!(run.wing_room(), 8);
+        assert_eq!(run.ranks(Card::MoreSecondaries), Some((4, 6)));
         assert_eq!(run.refusal(more), None);
         assert!(run.refit_in_dock(more) && run.refit_in_dock(more));
-        assert_eq!(run.fittings.secondaries().per_side, 7);
+        assert_eq!(run.fittings.secondaries().per_side, 8);
     }
 }

@@ -7,6 +7,7 @@
 //! the captain's mark and the view's models of her all follow her. The view keys a ship's
 //! models by her class and barrels as well, so a ship rebuilt or regunned is redrawn.
 use super::{Battle, EnemyClass, Raider, Vec2, Weight, body};
+use shipvivor_shipyard::Founder;
 
 impl Battle {
     /// Place a ship of `class` at `pos`, heading `heading` (radians, the chart's
@@ -123,6 +124,24 @@ impl Battle {
             r.ship.strike_hull(aft, points / STRIKES as f32);
         }
         Ok(r.ship.integrity())
+    }
+
+    /// Sink ship `id` on the next step of the battle, going down `how` (a break is
+    /// put amidships). Without a way she takes overwhelming damage along her length,
+    /// which breaks her where it lands hardest.
+    pub fn dev_sink(&mut self, id: u64, how: Option<Founder>) -> Result<(), String> {
+        let r = self.dev_ship_mut(id)?;
+        match how {
+            Some(Founder::Broken { .. }) => {
+                let aft = 0.5 * r.ship.design().length();
+                r.ship.scuttle(Founder::Broken { aft });
+            }
+            Some(how) => r.ship.scuttle(how),
+            None => {
+                self.dev_damage(id, 1e6)?;
+            }
+        }
+        Ok(())
     }
 
     fn dev_ship(&self, id: u64) -> Result<&Raider, String> {

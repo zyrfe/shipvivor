@@ -9,6 +9,7 @@ use shipvivor_campaign::{Card, Fleet};
 use shipvivor_encounter::EnemyClass;
 #[derive(Resource)]
 pub struct Insignia {
+    pub refit_plates: Handle<Image>,
     pub chart_paper: Handle<Image>,
     pub display_face: Handle<Font>,
     pub star: Handle<Image>,
@@ -162,6 +163,9 @@ pub fn setup(
     let chart_paper = images.add(crate::surfaces::painted_image(include_bytes!(
         "ui/passage-chart.png"
     )));
+    let refit_plates = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/refit-plates.png"
+    )));
     let mut stamp = |rows: [&str; 12]| {
         let mut data = Vec::with_capacity(12 * 12 * 4);
         for row in rows {
@@ -191,6 +195,7 @@ pub fn setup(
         images.add(img)
     };
     commands.insert_resource(Insignia {
+        refit_plates,
         chart_paper,
         display_face: fonts.add(Font::from_bytes(
             include_bytes!("ui/fonts/FiraSans-Bold-Latin.ttf").to_vec(),

@@ -1,9 +1,12 @@
 //! Fitting cards for the refit: each card is a face of data (category, rank, before and
-//! after stats) drawn as a framed card that deals in, lifts and glows under the cursor.
+//! after stats) on an illustrated equipment plate.
+mod frame;
+pub use frame::{Frame, FramePlugin};
+
 use crate::{insignia::Insignia, ui::Action};
 use bevy::{
     prelude::*,
-    ui::{RelativeCursorPosition, UiGlobalTransform},
+    ui::{ComputedStackIndex, RelativeCursorPosition, UiGlobalTransform},
     window::{CursorGrabMode, CursorOptions},
 };
 use shipvivor_campaign::{CALIBRES, Card, Fittings, LOADER_GAIN, Rarity, Run, limits};
@@ -15,13 +18,13 @@ use shipvivor_shipyard::{
 use std::borrow::Cow;
 
 const KNOTS_PER_MPS: f32 = 1.94384;
-const WIDTH: f32 = 268.;
-/// The most ranks a card shows as diamonds.
-const MOST_DIAMONDS: u16 = 12;
-const HEIGHT: f32 = 380.;
+const WIDTH: f32 = 320.;
 /// Seconds between one card landing and the next.
-const STAGGER: f32 = 0.09;
-const DEAL: f32 = 0.38;
+const STAGGER: f32 = 0.045;
+const DEAL: f32 = 0.22;
+const ROLL: f32 = 0.22;
+const FADE: f32 = 0.15;
+const FINISH: f32 = ROLL + 0.05;
 /// How far under the cards a fresh hand leaves the pointer, in UI pixels.
 const PARK_GAP: f32 = 24.;
 
@@ -51,18 +54,12 @@ impl Kind {
             Self::Torpedoes => "TORPEDOES",
         }
     }
-    fn color(self) -> Color {
-        match self {
-            Self::Ammunition => Color::srgb_u8(255, 176, 74),
-            Self::Gunnery => Color::srgb_u8(240, 104, 88),
-            Self::Machinery => Color::srgb_u8(88, 204, 214),
-            Self::Protection => Color::srgb_u8(200, 208, 218),
-            Self::DeckGuns => Color::srgb_u8(132, 224, 120),
-            Self::Secondaries => Color::srgb_u8(92, 200, 170),
-            Self::AntiAir => Color::srgb_u8(150, 158, 255),
-            Self::StrikeCraft => Color::srgb_u8(236, 150, 226),
-            Self::Torpedoes => Color::srgb_u8(234, 222, 96),
-        }
+    // Plates are packed left to right on a three-column sheet.
+    fn plate(self) -> Rect {
+        let index = self as u8;
+        let x = f32::from(index % 3) * 512.;
+        let y = f32::from(index / 3) * (1024. / 3.);
+        Rect::new(x + 2., y + 66., x + 510., y + 320.)
     }
 }
 
@@ -325,10 +322,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
     // The most ranks of a card that wants room which her deck or her plane sections
     // have room for.
     let room = |most: u16| {
-        Some(
-            shipvivor_campaign::deck_ranks(card, design, &now)
-                .map_or(most, |room| most.min(room)),
-        )
+        Some(shipvivor_campaign::deck_ranks(card, design, &now).map_or(most, |room| most.min(room)))
     };
     match card {
         // [`face`] dresses a legendary card as its ordinary one.
@@ -447,7 +441,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             name: "More Deck Guns",
             rank: (now.wing_mounts, room(limits::WING_MOUNTS)),
             stats: vec![stat("Guns a side", wing.per_side, wing_next.per_side, Gain)],
-            flavour: "Another gun each beam, out along the deck edge from the bridge, or in a casemate in a big hull's side. A longer hull has room for more.",
+            flavour: "Mounts another gun on each beam. Longer hulls have room for more.",
         },
         Card::HeavySecondaries => Face {
             kind: Kind::DeckGuns,
@@ -456,7 +450,12 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             stats: {
                 let mut stats = vec![stat("Damage", wing.damage, wing_next.damage, Gain)];
                 if wing_next.bore > wing.bore {
-                    stats.push(stat("Bore", bore_inches(wing.bore), bore_inches(wing_next.bore), Gain));
+                    stats.push(stat(
+                        "Bore",
+                        bore_inches(wing.bore),
+                        bore_inches(wing_next.bore),
+                        Gain,
+                    ));
                 }
                 stats
             },
@@ -512,7 +511,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
                     stat("Plate", share(a.plating), share(b.plating), Gain),
                     stat("Stops", inches(a.thickness), inches(b.thickness), Gain),
                 ],
-                flavour: "Thicker side plate wears more slowly, and turns aside smaller guns until it is battered thin. A broader beam carries more of it.",
+                flavour: "Thicker side plating turns light shells aside and takes longer to wear through.",
             }
         }
         Card::Hardening => Face {
@@ -587,14 +586,9 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
                     ),
                     stat("Damage", "", houses_next.damage, Gain),
                     stat("Reach", "", metres(houses_next.range), Gain),
-                    stat(
-                        "Deck gun room",
-                        room(&houses),
-                        room(&houses_next),
-                        Cost,
-                    ),
+                    stat("Deck gun room", room(&houses), room(&houses_next), Cost),
                 ],
-                flavour: "A twin gunhouse each beam, laid and fired by its own crew: four-inch on a battleship's hull, six-inch on a heavy battleship's, eight-inch on an ultra heavy battleship's. Each takes the deck edge two deck guns would.",
+                flavour: "An independent twin mount on each beam. Each uses two deck-gun positions.",
             }
         }
         Card::MoreLaunchers => Face {
@@ -704,7 +698,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
                     line("Close in", 0.5 * at),
                     line("Far out", 1.5 * at),
                 ],
-                flavour: "Every hit sends her gun crews diving for cover. They hold fire, and load nothing, until they pick themselves up. Farther out, where the fall of shot is hard to read, they keep their heads down longer.",
+                flavour: "Hits interrupt enemy fire and reloads. Crews stay under cover longer at range.",
             }
         }
         Card::LongBaseRangefinders => {
@@ -760,7 +754,7 @@ fn gunnery_of(f: Fittings) -> FireControl {
 #[derive(Component)]
 pub struct Dealt {
     slot: usize,
-    color: Color,
+    side: f32,
     age: f32,
     lift: f32,
 }
@@ -770,7 +764,7 @@ impl Dealt {
         ((self.age - self.slot as f32 * STAGGER) / DEAL).clamp(0., 1.)
     }
     /// A card takes a click only once it has landed, not while it sweeps in under the pointer.
-    pub(crate) fn landed(&self) -> bool {
+    fn landed(&self) -> bool {
         self.progress() >= 1.
     }
 }
@@ -782,6 +776,21 @@ pub struct Hand {
     /// Where the pointer goes, as measured last frame, in physical pixels.
     settling: Option<Vec2>,
     parked: bool,
+    hovered: Option<Entity>,
+    selected: Option<Selection>,
+}
+
+#[derive(Component)]
+pub struct HandHeading;
+
+#[derive(Component)]
+pub struct InstallCaption(Card);
+
+struct Selection {
+    card: Card,
+    start: UiTransform,
+    elapsed: f32,
+    opacity: f32,
 }
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -792,9 +801,6 @@ fn navy() -> Color {
 }
 fn ink() -> Color {
     Color::srgb_u8(236, 240, 226)
-}
-fn pale() -> Color {
-    Color::srgb_u8(152, 182, 182)
 }
 
 fn text(
@@ -813,8 +819,7 @@ fn text(
     .id()
 }
 
-/// The gems in a card's corner: one for a common card up to five for a legendary one, in
-/// the colours games have long used for them: grey-white, green, blue, purple, orange.
+/// Rarity marks beside the grade in a card’s footer.
 #[derive(Component)]
 pub struct Gem;
 impl Gem {
@@ -824,393 +829,619 @@ impl Gem {
     pub(crate) fn color(rarity: Rarity) -> Color {
         match rarity {
             Rarity::Common => Color::srgb_u8(196, 204, 208),
-            Rarity::Uncommon => Color::srgb_u8(64, 214, 92),
-            Rarity::Rare => Color::srgb_u8(64, 148, 255),
-            Rarity::Epic => Color::srgb_u8(184, 96, 255),
-            Rarity::Legendary => Color::srgb_u8(255, 140, 26),
+            Rarity::Uncommon => Color::srgb_u8(159, 201, 154),
+            Rarity::Rare => Color::srgb_u8(152, 192, 230),
+            Rarity::Epic => Color::srgb_u8(199, 169, 228),
+            Rarity::Legendary => Color::srgb_u8(245, 189, 100),
         }
     }
 }
 
-/// Lay the hand on offer in a row under `parent`.
-pub fn hand(cmd: &mut Commands, parent: Entity, run: &Run, art: &Insignia) {
-    let (now, design) = (run.fittings, run.ship.design());
-    let row = cmd
-        .spawn((
-            Hand::default(),
-            Node {
-                width: percent(100),
-                justify_content: JustifyContent::Center,
-                column_gap: px(16),
-                padding: UiRect::vertical(px(10)),
-                ..default()
-            },
-            ChildOf(parent),
-        ))
-        .id();
-    for (slot, card) in run.offers().into_iter().enumerate() {
-        let rarity = now.rarity(card);
-        spawn_card(cmd, row, slot, face(card, now, design), card, rarity, art);
+/// The card table sits directly over the paused sea.
+pub fn hand(
+    cmd: &mut Commands,
+    parent: Entity,
+    run: &Run,
+    art: &Insignia,
+    frames: &mut Assets<Frame>,
+) {
+    cmd.entity(parent)
+        .insert(BackgroundGradient::from(LinearGradient::to_bottom(vec![
+            ColorStop::auto(Color::srgba_u8(8, 20, 26, 210)),
+            ColorStop::auto(Color::srgba_u8(9, 22, 28, 239)),
+        ])));
+    let table = group(
+        cmd,
+        parent,
+        Node {
+            width: px(WIDTH * 3. + 28.),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+    let brass = Color::srgb_u8(232, 193, 128);
+    let masthead = group(
+        cmd,
+        table,
+        Node {
+            justify_content: JustifyContent::SpaceBetween,
+            padding: UiRect::bottom(px(9)),
+            border: UiRect::bottom(px(1)),
+            ..default()
+        },
+    );
+    cmd.entity(masthead)
+        .insert((HandHeading, BorderColor::all(brass.with_alpha(0.55))));
+    text(
+        cmd,
+        masthead,
+        run.stage.mission().name.to_uppercase(),
+        14.,
+        brass,
+    );
+    text(cmd, masthead, format!("LEVEL {:02}", run.level), 14., brass);
+    let header = group(
+        cmd,
+        table,
+        Node {
+            align_items: AlignItems::Baseline,
+            justify_content: JustifyContent::SpaceBetween,
+            margin: UiRect::vertical(px(12)),
+            ..default()
+        },
+    );
+    cmd.entity(header).insert(HandHeading);
+    let title = if run.perk() == shipvivor_campaign::Perk::FreeFitting && run.elapsed == 0. {
+        "Dockyard fitting"
+    } else {
+        "Field refit"
+    };
+    display(cmd, header, title, 48., ink(), art);
+    text(
+        cmd,
+        header,
+        "Choose one fitting to keep for this run.",
+        16.,
+        ink(),
+    );
+    let row = group(
+        cmd,
+        table,
+        Node {
+            justify_content: JustifyContent::Center,
+            padding: UiRect::vertical(px(37)),
+            ..default()
+        },
+    );
+    cmd.entity(row).insert(Hand::default());
+    let offers = run.offers();
+    let middle = (offers.len() as f32 - 1.) * 0.5;
+    for (slot, card) in offers.into_iter().enumerate() {
+        let face = face(card, run.fittings, run.ship.design());
+        let dealt = Dealt {
+            slot,
+            side: slot as f32 - middle,
+            age: 0.,
+            lift: 0.,
+        };
+        let frame = frames.add(Frame {
+            rim: Color::srgb_u8(157, 137, 98).to_linear(),
+        });
+        spawn_card(
+            cmd,
+            row,
+            dealt,
+            face,
+            card,
+            run.fittings.rarity(card),
+            art,
+            frame,
+        );
     }
+}
+
+fn group(cmd: &mut Commands, parent: Entity, node: Node) -> Entity {
+    cmd.spawn((node, ChildOf(parent))).id()
+}
+
+fn display(
+    cmd: &mut Commands,
+    parent: Entity,
+    words: &str,
+    size: f32,
+    color: Color,
+    art: &Insignia,
+) -> Entity {
+    let label = text(cmd, parent, words, size, color);
+    cmd.entity(label).insert(TextFont {
+        font: art.display_face.clone().into(),
+        font_size: size.into(),
+        ..default()
+    });
+    label
 }
 
 fn spawn_card(
     cmd: &mut Commands,
     row: Entity,
-    slot: usize,
+    dealt: Dealt,
     face: Face,
     card: Card,
     rarity: Option<Rarity>,
     art: &Insignia,
+    frame: Handle<Frame>,
 ) {
-    let tint = face.kind.color();
-    // An epic or legendary card wears its rarity's colour round its edge and in its glow.
-    let edge = rarity
-        .filter(|&r| r >= Rarity::Epic)
-        .map_or(tint, Gem::color);
-    let root = cmd
-        .spawn((
-            Action::Card(card),
-            RelativeCursorPosition::default(),
-            Dealt {
-                slot,
-                color: edge,
-                age: 0.,
-                lift: 0.,
-            },
-            Node {
-                width: px(WIDTH),
-                height: px(HEIGHT),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                border: UiRect::all(px(2)),
-                border_radius: BorderRadius::all(px(12)),
-                ..default()
-            },
-            BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                ColorStop::auto(mix(navy(), tint, 0.22)),
-                ColorStop::percent(navy(), 46),
-                ColorStop::auto(Color::srgb_u8(8, 18, 26)),
-            ])),
-            BorderColor::all(edge),
-            BoxShadow::new(edge.with_alpha(0.25), px(0), px(6), px(0), px(16)),
-            UiTransform::from_translation(Val2::px(0., 90.)),
-            Visibility::Hidden,
-            ChildOf(row),
-        ))
-        .id();
-
-    // Header: the key that picks this card, and its category.
-    let header = cmd
-        .spawn((
-            Node {
-                width: percent(100),
-                justify_content: JustifyContent::SpaceBetween,
-                align_items: AlignItems::Center,
-                padding: UiRect::new(px(10), px(12), px(10), px(6)),
-                ..default()
-            },
-            ChildOf(root),
-        ))
-        .id();
-    let key = cmd
-        .spawn((
-            Node {
-                width: px(26),
-                height: px(26),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border: UiRect::all(px(2)),
-                border_radius: BorderRadius::MAX,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(8, 18, 26)),
-            BorderColor::all(tint),
-            ChildOf(header),
-        ))
-        .id();
-    text(cmd, key, (slot + 1).to_string(), 14., ink());
-    text(cmd, header, face.kind.label(), 12., tint);
-
-    // The art window: the stencil on a glow of the category colour.
-    let window = cmd
-        .spawn((
-            Node {
-                width: px(WIDTH - 28.),
-                height: px(128),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(8)),
-                ..default()
-            },
-            BackgroundGradient::from(RadialGradient::new(
-                UiPosition::CENTER,
-                RadialGradientShape::FarthestCorner,
-                vec![
-                    ColorStop::auto(tint.with_alpha(0.55)),
-                    ColorStop::percent(tint.with_alpha(0.12), 60),
-                    ColorStop::auto(Color::srgba_u8(4, 12, 18, 0)),
-                ],
-            )),
-            BackgroundColor(Color::srgb_u8(10, 22, 30)),
-            BorderColor::all(tint.with_alpha(0.45)),
-            ChildOf(root),
-        ))
-        .id();
-    cmd.spawn((
-        ImageNode {
-            image: art.fitting(card),
-            color: ink(),
-            ..default()
-        },
+    let slot = dealt.slot;
+    let print = Color::srgb_u8(28, 43, 45);
+    let muted = Color::srgb_u8(71, 83, 81);
+    let paper = Color::srgb_u8(235, 229, 211);
+    let root = group(
+        cmd,
+        row,
         Node {
-            width: px(84),
-            height: px(84),
+            width: px(WIDTH),
+            min_height: px(452),
+            flex_direction: FlexDirection::Column,
+            border_radius: BorderRadius::all(px(5)),
+            padding: UiRect::all(px(6)),
             ..default()
         },
-        ChildOf(window),
+    );
+    cmd.entity(root).insert((
+        Action::Card(card),
+        RelativeCursorPosition::default(),
+        ZIndex(slot as i32),
+        dealt,
+        MaterialNode(frame),
+        BoxShadow::new(Color::BLACK.with_alpha(0.42), px(0), px(5), px(0), px(12)),
+        Visibility::Hidden,
     ));
+
+    let plate = group(
+        cmd,
+        root,
+        Node {
+            width: percent(100),
+            height: px(158),
+            flex_shrink: 0.,
+            align_items: AlignItems::FlexEnd,
+            ..default()
+        },
+    );
+    cmd.entity(plate).insert(ImageNode {
+        image: art.refit_plates.clone(),
+        rect: Some(face.kind.plate()),
+        image_mode: NodeImageMode::Stretch,
+        ..default()
+    });
+    let tab = group(
+        cmd,
+        plate,
+        Node {
+            padding: UiRect::axes(px(11), px(5)),
+            align_items: AlignItems::Center,
+            column_gap: px(7),
+            ..default()
+        },
+    );
+    cmd.entity(tab).insert(BackgroundColor(navy()));
+    cmd.spawn((
+        ImageNode::new(art.fitting(card)),
+        Node {
+            width: px(16),
+            height: px(16),
+            ..default()
+        },
+        ChildOf(tab),
+    ));
+    text(cmd, tab, face.kind.label(), 12., ink());
+
+    let body = group(
+        cmd,
+        root,
+        Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.,
+            padding: UiRect::new(px(15), px(26), px(14), px(14)),
+            ..default()
+        },
+    );
+    cmd.entity(body).insert(BackgroundColor(paper));
+    let (owned, cap) = face.rank;
+    let rank = owned.saturating_add(card.legend().map_or(1, |(_, ranks)| ranks));
+    let mut rank = cap.map_or_else(
+        || format!("RANK {rank}"),
+        |cap| format!("RANK {} / {cap}", rank.min(cap)),
+    );
     if face.unlocks(card) {
-        let ribbon = cmd
-            .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    top: px(8),
-                    right: px(8),
-                    padding: UiRect::axes(px(6), px(2)),
-                    border_radius: BorderRadius::all(px(3)),
-                    ..default()
-                },
-                BackgroundColor(Change::New.color()),
-                ChildOf(window),
-            ))
-            .id();
-        text(cmd, ribbon, "NEW", 11., Color::srgb_u8(30, 24, 8));
+        rank.push_str("    NEW FITTING");
     }
-    if let Some(rarity) = rarity {
-        rarity_gems(cmd, window, rarity);
-    }
-
-    // Name and rank.
-    let name = text(cmd, root, face.name, 21., ink());
-    cmd.entity(name).insert(Node {
-        margin: UiRect::top(px(10)),
+    text(cmd, body, rank, 12., muted);
+    display(cmd, body, face.name, 26., print, art);
+    let note = text(cmd, body, face.flavour, 14., muted);
+    cmd.entity(note).insert(Node {
+        margin: UiRect::new(px(0), px(0), px(5), px(14)),
         ..default()
     });
-    let ranks = cmd
-        .spawn((
-            Node {
-                column_gap: px(6),
-                align_items: AlignItems::Center,
-                margin: UiRect::vertical(px(6)),
-                height: px(16),
-                ..default()
-            },
-            ChildOf(root),
-        ))
-        .id();
-    match face.rank {
-        // More ranks than diamonds fit across the card are counted in words.
-        (owned, Some(most)) if most > MOST_DIAMONDS => {
-            let words = format!("RANK {} OF {most}", (owned + 1).min(most));
-            text(cmd, ranks, words, 12., tint);
-        }
-        (owned, Some(most)) => {
-            for i in 0..most {
-                let (fill, glow) = if i < owned {
-                    (tint, None)
-                } else if i == owned {
-                    (ink(), Some(tint))
-                } else {
-                    (Color::srgb_u8(40, 60, 66), None)
-                };
-                let mut pip = cmd.spawn((
-                    Node {
-                        width: px(9),
-                        height: px(9),
-                        ..default()
-                    },
-                    BackgroundColor(fill),
-                    UiTransform::from_rotation(Rot2::degrees(45.)),
-                    ChildOf(ranks),
-                ));
-                if let Some(glow) = glow {
-                    pip.insert(BoxShadow::new(glow, px(0), px(0), px(1), px(6)));
-                }
-            }
-        }
-        (owned, None) => {
-            text(cmd, ranks, format!("RANK {}", owned + 1), 12., tint);
-        }
-    }
-    cmd.spawn((
+
+    let stats = group(
+        cmd,
+        body,
         Node {
-            width: px(WIDTH - 40.),
-            height: px(1),
-            margin: UiRect::bottom(px(8)),
+            flex_direction: FlexDirection::Column,
+            margin: UiRect::top(Val::Auto),
             ..default()
         },
-        BackgroundColor(tint.with_alpha(0.35)),
-        ChildOf(root),
-    ));
-
-    // What changes, before and after, centred in the room left above the flavour line.
-    let stats = cmd
-        .spawn((
-            Node {
-                width: percent(100),
-                flex_grow: 1.,
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                // Four figures close up so the art window keeps its height.
-                row_gap: px(if face.stats.len() >= 4 { 2 } else { 7 }),
-                padding: UiRect::horizontal(px(16)),
-                ..default()
-            },
-            ChildOf(root),
-        ))
-        .id();
-    // A card that changes one thing shows it large.
-    let hero = face.stats.len() == 1;
+    );
     for s in &face.stats {
-        let line = cmd
-            .spawn((
-                Node {
-                    width: percent(100),
-                    flex_direction: if hero {
-                        FlexDirection::Column
-                    } else {
-                        FlexDirection::Row
-                    },
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: if hero {
-                        AlignItems::Center
-                    } else {
-                        AlignItems::Baseline
-                    },
-                    row_gap: px(4),
-                    ..default()
-                },
-                ChildOf(stats),
-            ))
-            .id();
-        let label = text(cmd, line, s.label.to_uppercase(), 12., pale());
-        cmd.entity(label).insert(TextLayout::no_wrap());
-        let (small, large) = if hero { (17., 26.) } else { (13., 15.) };
-        let value = text(cmd, line, "", large, s.change.color());
-        cmd.entity(value).insert(TextLayout::no_wrap());
+        let line = group(
+            cmd,
+            stats,
+            Node {
+                border: UiRect::top(px(1)),
+                flex_wrap: FlexWrap::Wrap,
+                padding: UiRect::vertical(px(3)),
+                align_items: AlignItems::Baseline,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: px(6),
+                ..default()
+            },
+        );
+        cmd.entity(line)
+            .insert(BorderColor::all(Color::srgb_u8(181, 184, 170)));
+        text(cmd, line, s.label.as_ref(), 14., print);
+        let values = group(
+            cmd,
+            line,
+            Node {
+                align_items: AlignItems::Baseline,
+                column_gap: px(5),
+                flex_shrink: 0.,
+                margin: UiRect::left(Val::Auto),
+                justify_content: JustifyContent::FlexEnd,
+                ..default()
+            },
+        );
         if !s.before.is_empty() {
-            cmd.spawn((
-                TextSpan::new(format!("{}  ", s.before)),
-                TextFont::from_font_size(small),
-                TextColor(pale()),
-                ChildOf(value),
-            ));
-            cmd.spawn((
-                TextSpan::new("> "),
-                TextFont::from_font_size(small),
-                TextColor(tint),
-                ChildOf(value),
-            ));
+            text(cmd, values, format!("{}  >", s.before), 13., muted);
         }
-        cmd.spawn((
-            TextSpan::new(s.after.clone()),
-            TextFont::from_font_size(large),
-            TextColor(s.change.color()),
-            ChildOf(value),
-        ));
+        let change = match s.change {
+            Change::Gain => Color::srgb_u8(28, 93, 80),
+            Change::Cost => Color::srgb_u8(148, 57, 43),
+            Change::New => Color::srgb_u8(119, 81, 31),
+        };
+        display(cmd, values, &s.after, 17., change, art);
     }
-    let flavour = text(cmd, root, face.flavour, 12., pale().with_alpha(0.8));
-    cmd.entity(flavour).insert((
-        TextLayout::justify(Justify::Center),
+
+    let foot = group(
+        cmd,
+        root,
         Node {
-            max_width: px(WIDTH - 36.),
-            margin: UiRect::bottom(px(14)),
+            padding: UiRect::new(px(12), px(29), px(4), px(4)),
+            border: UiRect::top(px(2)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
             ..default()
         },
+    );
+    cmd.entity(foot).insert((
+        BackgroundColor(navy()),
+        BorderColor::all(Color::srgb_u8(177, 153, 103)),
     ));
+    let grade = group(
+        cmd,
+        foot,
+        Node {
+            align_items: AlignItems::Center,
+            column_gap: px(3),
+            ..default()
+        },
+    );
+    if let Some(rarity) = rarity {
+        let color = Gem::color(rarity);
+        for _ in 0..Gem::count(rarity) {
+            cmd.spawn((
+                Gem,
+                Node {
+                    width: px(3),
+                    height: px(10),
+                    ..default()
+                },
+                BackgroundColor(color),
+                ChildOf(grade),
+            ));
+        }
+        let label = text(cmd, grade, rarity.name().to_uppercase(), 12., color);
+        cmd.entity(label).insert(Node {
+            margin: UiRect::left(px(4)),
+            ..default()
+        });
+    }
+    let install = display(cmd, foot, "Install", 15., ink(), art);
+    cmd.entity(install).insert((
+        InstallCaption(card),
+        Node {
+            padding: UiRect::axes(px(7), px(3)),
+            border: UiRect::all(px(1)),
+            border_radius: BorderRadius::all(px(2)),
+            ..default()
+        },
+        BackgroundColor(Color::NONE),
+        BorderColor::all(Color::NONE),
+    ));
+
+    let key = group(
+        cmd,
+        plate,
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(8),
+            left: px(8),
+            width: px(26),
+            height: px(29),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border: UiRect::all(px(1)),
+            ..default()
+        },
+    );
+    cmd.entity(key).insert((
+        BackgroundColor(navy()),
+        BorderColor::all(Color::srgb_u8(219, 192, 137)),
+    ));
+    display(cmd, key, &(slot + 1).to_string(), 18., ink(), art);
 }
 
-/// How rare the card is, as gems in the art window's top left corner with the rarity
-/// named beside them.
-fn rarity_gems(cmd: &mut Commands, window: Entity, rarity: Rarity) {
-    let row = cmd
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: px(9),
-                left: px(9),
-                column_gap: px(4),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            ChildOf(window),
-        ))
-        .id();
-    let color = Gem::color(rarity);
-    for _ in 0..Gem::count(rarity) {
-        let mut gem = cmd.spawn((
-            Gem,
-            Node {
-                width: px(10),
-                height: px(10),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::MAX,
-                ..default()
-            },
-            BackgroundColor(color),
-            BorderColor::all(mix(color, navy(), 0.55)),
-            ChildOf(row),
-        ));
-        if rarity >= Rarity::Rare {
-            gem.insert(BoxShadow::new(color, px(0), px(0), px(1), px(5)));
+/// Resolve the visible card at an overlap. The same hit drives the lift and the click.
+/// Keep the campaign in Refit until the chosen card has reached the middle.
+pub fn choose(
+    In(action): In<Option<Action>>,
+    time: Res<Time>,
+    run: Res<crate::state::Campaign>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut hands: Query<&mut Hand>,
+    mut captions: Query<(
+        &InstallCaption,
+        &mut Text,
+        &mut TextColor,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+    cards: Query<(
+        Entity,
+        &Dealt,
+        &Action,
+        &RelativeCursorPosition,
+        &ComputedStackIndex,
+        &UiTransform,
+    )>,
+) -> Option<Action> {
+    if run.screen() != crate::state::Screen::Refit {
+        return action;
+    }
+    let Ok(mut hand) = hands.single_mut() else {
+        return action;
+    };
+    if let Some(selection) = &mut hand.selected {
+        let previous = selection.elapsed;
+        selection.elapsed += time.delta_secs();
+        return (previous < FINISH && selection.elapsed >= FINISH)
+            .then_some(Action::Card(selection.card));
+    }
+    let hit = cards
+        .iter()
+        .filter(|(_, _, _, cursor, _, _)| cursor.cursor_over())
+        .max_by_key(|(_, _, _, _, stack, _)| stack.0)
+        .filter(|(_, dealt, ..)| dealt.landed());
+    // When the card lifts off a stationary pointer at its lower edge, keep it up
+    // until the pointer leaves the little space under it or enters another card.
+    hand.hovered = hit.map(|(entity, ..)| entity).or_else(|| {
+        let entity = hand.hovered?;
+        let (_, _, _, cursor, _, _) = cards.get(entity).ok()?;
+        let point = cursor.normalized?;
+        (point.x.abs() < 0.51 && (0.49..0.57).contains(&point.y)).then_some(entity)
+    });
+    let picked = if mouse.just_pressed(MouseButton::Left) {
+        hit.map(|(_, _, action, ..)| *action).or(action)
+    } else {
+        action
+    };
+    let focus = picked.or_else(|| {
+        hand.hovered
+            .and_then(|entity| cards.get(entity).ok())
+            .map(|(_, _, action, ..)| *action)
+    });
+    for (caption, mut label, mut text, mut fill, mut border) in &mut captions {
+        let lit = focus == Some(Action::Card(caption.0));
+        text.set_if_neq(TextColor(if lit {
+            Color::srgb_u8(255, 233, 168)
+        } else {
+            ink()
+        }));
+        fill.set_if_neq(BackgroundColor(if lit {
+            Color::srgb_u8(82, 60, 27)
+        } else {
+            Color::NONE
+        }));
+        border.set_if_neq(BorderColor::all(if lit {
+            Color::srgb_u8(235, 192, 111)
+        } else {
+            Color::NONE
+        }));
+        if picked == Some(Action::Card(caption.0)) {
+            label.0 = "Selected".into();
         }
     }
-    let label = text(cmd, row, rarity.name().to_uppercase(), 10., color);
-    cmd.entity(label).insert(Node {
-        margin: UiRect::left(px(3)),
-        ..default()
+    let Some(Action::Card(card)) = picked else {
+        return picked;
+    };
+    let start = cards
+        .iter()
+        .find(|(_, _, action, ..)| **action == Action::Card(card))
+        .map_or(UiTransform::IDENTITY, |(.., pose)| *pose);
+    hand.selected = Some(Selection {
+        card,
+        start,
+        elapsed: 0.,
+        opacity: 1.,
     });
+    None
 }
 
-/// Deal the hand in one card after another, then lift and brighten whichever is pointed at.
 pub fn animate(
     time: Res<Time>,
+    window: Single<&Window>,
+    mut frames: ResMut<Assets<Frame>>,
+    hands: Query<(&Hand, &ComputedNode, &UiGlobalTransform)>,
     mut cards: Query<(
+        Entity,
         &mut Dealt,
-        &RelativeCursorPosition,
+        &Action,
         &mut UiTransform,
-        &mut BoxShadow,
-        &mut BorderColor,
+        &MaterialNode<Frame>,
         &mut Visibility,
+        &mut ZIndex,
     )>,
 ) {
-    let dt = time.delta_secs().min(0.05);
-    for (mut card, cursor, mut pose, mut shadow, mut border, mut shown) in &mut cards {
+    let Ok((hand, row, place)) = hands.single() else {
+        return;
+    };
+    let dt = time.delta_secs();
+    for (entity, mut card, action, mut pose, frame, mut shown, mut layer) in &mut cards {
+        let side = card.side;
+        if let Some(selection) = &hand.selected {
+            if *action == Action::Card(selection.card) {
+                *shown = Visibility::Inherited;
+                layer.0 = 20;
+                let t = (selection.elapsed / ROLL).min(1.);
+                let ease = 1. - (1. - t).powi(3);
+                let arc = (std::f32::consts::PI * t).sin();
+                let start = selection.start;
+                let Val2 {
+                    x: Val::Px(x),
+                    y: Val::Px(y),
+                } = start.translation
+                else {
+                    continue;
+                };
+                let center_y = (window.physical_height() as f32 * 0.5 - place.translation.y)
+                    * row.inverse_scale_factor();
+                pose.translation = Val2::px(
+                    x.lerp(-side * WIDTH, ease),
+                    y.lerp(center_y, ease) - 12. * arc,
+                );
+                let roll = if side == 0. { 1. } else { -side };
+                pose.rotation =
+                    Rot2::degrees(start.rotation.as_degrees() * (1. - ease) + roll * 8. * arc);
+                pose.scale = start.scale.lerp(Vec2::splat(1.045), ease);
+                tint_frame(&mut frames, frame, Color::srgb_u8(250, 218, 157));
+            } else {
+                let opacity = (1. - selection.elapsed / FADE).max(0.);
+                if let Some(mat) = frames.get(frame)
+                    && mat.rim.alpha != opacity
+                {
+                    frames.get_mut(frame).unwrap().rim.alpha = opacity;
+                }
+            }
+            continue;
+        }
         card.age += dt;
         let t = card.progress();
         if t > 0. {
             shown.set_if_neq(Visibility::Inherited);
         }
-        let landed = 1. - (1. - t).powi(3);
-        let wanted = if cursor.cursor_over() && t >= 1. {
-            1.
-        } else {
-            0.
-        };
-        card.lift += (wanted - card.lift) * (dt * 14.).min(1.);
+        let hover = hand.hovered == Some(entity);
+        let wanted = if hover { 1. } else { 0. };
+        card.lift += (wanted - card.lift) * (1. - (-24. * dt).exp());
         let lift = card.lift;
-        pose.translation = Val2::px(0., (1. - landed) * 90. - 12. * lift);
-        pose.scale = Vec2::splat((0.9 + 0.1 * landed) * (1. + 0.04 * lift));
-        pose.rotation = Rot2::degrees((1. - landed) * (card.slot as f32 - 1.) * 6.);
-        if let Some(glow) = shadow.0.first_mut() {
-            glow.color = card.color.with_alpha(0.22 + 0.5 * lift);
-            glow.blur_radius = px(16. + 18. * lift);
-            glow.y_offset = px(6. + 8. * lift);
+        let deal = (1. - t).powi(3);
+        pose.translation = Val2::px(
+            -side * (6. + 62. * deal),
+            side.abs() * 19. + 25. * deal - 25. * lift,
+        );
+        pose.rotation = Rot2::degrees(side * (6.5 + 4. * deal) * (1. - 0.76 * lift));
+        pose.scale = Vec2::splat(1. + 0.025 * lift);
+        layer.0 = if hover { 10 } else { card.slot as i32 };
+        tint_frame(
+            &mut frames,
+            frame,
+            mix(
+                Color::srgb_u8(157, 137, 98),
+                Color::srgb_u8(250, 218, 157),
+                lift,
+            ),
+        );
+    }
+}
+
+fn tint_frame(frames: &mut Assets<Frame>, frame: &MaterialNode<Frame>, color: Color) {
+    let rim = color.to_linear();
+    if let Some(mat) = frames.get(frame)
+        && mat.rim != rim
+    {
+        frames.get_mut(frame).unwrap().rim = rim;
+    }
+}
+
+/// Bevy draws UI descendants individually. Attenuate all their inks, including
+/// the artwork and shadow, by the same fraction of the previous frame's opacity.
+pub fn fade(
+    mut hands: Query<&mut Hand>,
+    cards: Query<(Entity, &Action), With<Dealt>>,
+    headings: Query<Entity, With<HandHeading>>,
+    children: Query<&Children>,
+    mut paint: Query<(
+        Option<&mut BackgroundColor>,
+        Option<&mut BorderColor>,
+        Option<&mut TextColor>,
+        Option<&mut ImageNode>,
+        Option<&mut BoxShadow>,
+    )>,
+) {
+    let Ok(mut hand) = hands.single_mut() else {
+        return;
+    };
+    let Some(selection) = &mut hand.selected else {
+        return;
+    };
+    let opacity = (1. - selection.elapsed / FADE).max(0.);
+    if opacity >= selection.opacity {
+        return;
+    }
+    let factor = opacity / selection.opacity;
+    selection.opacity = opacity;
+    let dim = |color: &mut Color| {
+        color.set_alpha(color.alpha() * factor);
+    };
+    let discarded = cards
+        .iter()
+        .filter_map(|(id, action)| (*action != Action::Card(selection.card)).then_some(id));
+    for root in discarded.chain(headings.iter()) {
+        for entity in std::iter::once(root).chain(children.iter_descendants(root)) {
+            let Ok((bg, border, text, image, shadow)) = paint.get_mut(entity) else {
+                continue;
+            };
+            if let Some(mut bg) = bg {
+                dim(&mut bg.0);
+            }
+            if let Some(mut border) = border {
+                dim(&mut border.top);
+                dim(&mut border.right);
+                dim(&mut border.bottom);
+                dim(&mut border.left);
+            }
+            if let Some(mut text) = text {
+                dim(&mut text.0);
+            }
+            if let Some(mut image) = image {
+                dim(&mut image.color);
+            }
+            if let Some(mut shadow) = shadow {
+                for layer in &mut shadow.0 {
+                    dim(&mut layer.color);
+                }
+            }
         }
-        *border = BorderColor::all(mix(card.color, Color::WHITE, 0.4 * lift));
     }
 }
 

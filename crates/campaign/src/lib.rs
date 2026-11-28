@@ -1092,7 +1092,11 @@ impl Fittings {
     pub fn secondaries(&self) -> Secondaries {
         let stock = Secondaries::STOCK;
         let heavy = self.wing_shells.min(limits::WING_SHELLS);
-        let built = if self.one_inch_deck_guns { 1. } else { stock.bore };
+        let built = if self.one_inch_deck_guns {
+            1.
+        } else {
+            stock.bore
+        };
         Secondaries {
             per_side: (stock.per_side + usize::from(self.wing_mounts))
                 .min(Secondaries::MOST_PER_SIDE),
@@ -3141,20 +3145,24 @@ mod tests {
         };
         let loader = DockJob::Fitting(Card::Loader);
         assert_eq!((run.points(), run.points_after(bay)), (0, Some(0)));
+        // Spliced in ahead of the after turret, the new one is raised to fire over it,
+        // and the barbette is paid for with it.
+        let priced = run.price(bay);
+        assert!(priced > bay.cost());
         assert!(plan.order(&mut run, bay, None));
         assert!(plan.order(&mut run, loader, None));
-        assert_eq!((run.points(), run.spent()), (0, bay.cost() + loader.cost()));
+        assert_eq!((run.points(), run.spent()), (0, priced + loader.cost()));
         assert_eq!(run.main_turrets(), 3);
         // Taking an order back takes its price off the count.
         plan.undo(&mut run, 1);
-        assert_eq!(run.spent(), bay.cost());
+        assert_eq!(run.spent(), priced);
         // Work the hull has no room for is still turned down.
         let missiles = DockJob::Insert {
             at: run.default_gap(),
             module: DockModule::Missiles,
         };
         assert!(!plan.order(&mut run, missiles, None));
-        assert_eq!(run.spent(), bay.cost());
+        assert_eq!(run.spent(), priced);
 
         // She sails straight into her sea, and clearing it brings her back to the yard.
         assert!(run.leave_dock());
@@ -3173,7 +3181,7 @@ mod tests {
         run.clear();
         run.restage(Stage::LanternBay, Grade::Tough, 8, 1);
         assert_eq!((run.grade, run.level, run.seed), (Grade::Moderate, 1, 8));
-        assert_eq!((run.main_turrets(), run.spent()), (3, bay.cost()));
+        assert_eq!((run.main_turrets(), run.spent()), (3, priced));
         assert!(!run.under_air_cover());
         run.restage(Stage::CrownDeep, Grade::Tough, 8, 42);
         assert!(run.under_air_cover());

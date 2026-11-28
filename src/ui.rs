@@ -159,17 +159,12 @@ pub fn intent(
     mouse: Res<ButtonInput<MouseButton>>,
     run: Res<Campaign>,
     pointer: Res<crate::dockyard::Pointer>,
-    buttons: Query<(
-        &Action,
-        &RelativeCursorPosition,
-        Option<&crate::cards::Dealt>,
-    )>,
+    buttons: Query<(&Action, &RelativeCursorPosition), Without<crate::cards::Dealt>>,
 ) -> Option<Action> {
-    // A fitting card still dealing in can sweep under the pointer. It is not a choice yet.
     if mouse.just_pressed(MouseButton::Left) {
         let hovered: Vec<Action> = buttons
             .iter()
-            .filter(|(_, p, card)| p.cursor_over() && card.is_none_or(|c| c.landed()))
+            .filter(|(_, p)| p.cursor_over())
             .map(|(action, ..)| *action)
             .collect();
         // A passage card's punishing switch sits inside the card, and wins the click.
@@ -375,6 +370,10 @@ pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiSc
             .min(window.height() / 1150.)
             .max(bridge_scale)
             .min(1.6)
+    } else if screen == Screen::Refit {
+        (window.width() / 1070.)
+            .min(window.height() / 746.)
+            .clamp(0.1, 1.75)
     } else if screen == Screen::Exercise {
         // Test mode's list of seas stands twelve to a round at its tallest: it shrinks
         // to fit a small window whole and grows on a large one, as the yard does.
@@ -641,8 +640,9 @@ pub fn rebuild_screen(
     captain: Res<crate::captain::CaptainArt>,
     chart: Res<crate::minimap::ChartImage>,
     plans: (Local<crate::gunnery::DeckPlan>, ResMut<Assets<Image>>),
+    mut frames: ResMut<Assets<crate::cards::Frame>>,
     mut cmd: Commands,
-    patrol: (Res<Campaign>, Res<Encounter>),
+    patrol: (Res<Campaign>, Res<Encounter>, Res<crate::streak::Streak>),
     old: Query<Entity, With<ScreenRoot>>,
     mut last: Local<Option<ScreenKey>>,
     ask: (
@@ -651,7 +651,7 @@ pub fn rebuild_screen(
     ),
     timeline: Res<crate::rewind::Timeline>,
 ) {
-    let (run, battle) = patrol;
+    let (run, battle, streak) = patrol;
     // A test sortie is no round of a run: nothing is asked of it.
     let ask = feedback::asking(&ask.0, ask.1.as_deref()) && !run.is_exercise();
     let key = (
@@ -709,8 +709,12 @@ pub fn rebuild_screen(
         );
         return;
     }
+    if run.screen() == Screen::Refit {
+        crate::cards::hand(&mut cmd, root, &run, &art, &mut frames);
+        return;
+    }
     if run.screen() == Screen::Secured {
-        crate::mission_hud::clearance(&mut cmd, root, &battle, &run);
+        crate::mission_hud::clearance(&mut cmd, root, &battle, &run, &streak);
         return;
     }
     if let Screen::Drydock(reason) = run.screen() {
@@ -759,13 +763,7 @@ pub fn rebuild_screen(
     cmd.entity(root)
         .insert(BackgroundColor(Color::srgba_u8(6, 18, 26, 145)));
     let nautical = shows_chart_table(run.screen());
-    let width = if nautical {
-        CHART_TABLE_WIDTH
-    } else if run.screen() == Screen::Refit {
-        900.
-    } else {
-        560.
-    };
+    let width = if nautical { CHART_TABLE_WIDTH } else { 560. };
     let panel = menu_panel(&mut cmd, root, width);
     let panel = if nautical {
         passage_chart::table(&mut cmd, panel, &run, &art)
@@ -817,31 +815,6 @@ pub fn rebuild_screen(
                 "",
                 false,
             );
-        }
-        Screen::Refit => {
-            text(
-                &mut cmd,
-                panel,
-                if run.perk() == Perk::FreeFitting && run.elapsed == 0. {
-                    format!(
-                        "{}   /   DOCKYARD FITTING",
-                        run.stage.mission().name.to_uppercase()
-                    )
-                } else {
-                    format!("LEVEL {}   /   FIELD REFIT", run.level)
-                },
-                14.,
-                brass(),
-            );
-            text(&mut cmd, panel, "Choose a fitting", 36., ink());
-            text(
-                &mut cmd,
-                panel,
-                "Select one card. Your fittings stay aboard for the run.",
-                16.,
-                pale(),
-            );
-            crate::cards::hand(&mut cmd, panel, &run, &art);
         }
         Screen::Chart => {
             text(&mut cmd, panel, "Choose your passage", 26., ink());
@@ -997,13 +970,14 @@ pub fn rebuild_screen(
                 &mut cmd,
                 panel,
                 format!(
-                    "{}   /   {}\n{} raiders sunk   /   {} stores recovered this leg\nRun    Ship hits {}    Sunk {}",
+                    "{}   /   {}\n{} raiders sunk   /   {} stores recovered this leg\nRun    Ship hits {}    Sunk {}\n{}",
                     run.stage.mission().name,
                     tally,
                     run.objectives.kills,
                     run.objectives.crates,
                     run.hits,
-                    run.sunk
+                    run.sunk,
+                    streak.report(&run)
                 ),
                 17.,
                 pale(),
@@ -1237,6 +1211,7 @@ fn hud(
         text(cmd, panel, "CHART    NORTH UP", 14., ink());
         cmd.spawn((
             ImageNode::new(chart),
+            crate::minimap::ChartFace,
             Node {
                 width: px(crate::minimap::SHOWN),
                 height: px(crate::minimap::SHOWN),
@@ -1251,18 +1226,6 @@ fn hud(
             12.,
             pale(),
         );
-        let target = text(cmd, panel, "", 13., brass());
-        cmd.entity(target).insert(Instrument::Target);
-        let spotted = text(cmd, panel, "", 12., ink());
-        cmd.entity(spotted).insert(Instrument::Spotting);
-        if run.under_air_cover() {
-            let raid = text(cmd, panel, "", 13., brass());
-            cmd.entity(raid).insert(Instrument::AirRaid);
-        }
-        if !run.stage.is_opening() {
-            let report = text(cmd, panel, "", 13., brass());
-            cmd.entity(report).insert(Instrument::Flagship);
-        }
         let key = cmd
             .spawn((
                 Node {
@@ -1280,6 +1243,33 @@ fn hud(
         ] {
             text(cmd, key, s, 12., c);
         }
+        // The readouts come and go as she looks about, so they stand in a block as tall
+        // as the most they can print: the panel keeps one height, and the teletype
+        // docked under it holds still.
+        let readouts = cmd.spawn(ChildOf(panel)).id();
+        let mut reserved = 0.;
+        let mut readout = |cmd: &mut Commands, size: f32, color: Color, lines: f32| {
+            reserved += lines * size * 1.2 + 4.;
+            text(cmd, readouts, "", size, color)
+        };
+        let target = readout(cmd, 13., brass(), 1.);
+        cmd.entity(target).insert(Instrument::Target);
+        // A drydock's reading runs to four lines.
+        let spotted = readout(cmd, 12., ink(), 4.);
+        cmd.entity(spotted).insert(Instrument::Spotting);
+        if run.under_air_cover() {
+            let raid = readout(cmd, 13., brass(), 1.);
+            cmd.entity(raid).insert(Instrument::AirRaid);
+        }
+        if !run.stage.is_opening() {
+            let report = readout(cmd, 13., brass(), 3.);
+            cmd.entity(report).insert(Instrument::Flagship);
+        }
+        cmd.entity(readouts).insert(Node {
+            height: px(reserved - 4.),
+            overflow: Overflow::clip(),
+            ..column(4.)
+        });
     }
     // Centred by the full-viewport HUD root. The corner panels are absolutely positioned.
     let sight = cmd

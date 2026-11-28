@@ -25,7 +25,9 @@ pub use design::{
     Protection, SORTIE_SECONDS, Sheet, Slot, StrikeCraft, Torpedoes, TubeAim, TubeMount,
 };
 pub use repair::{DRAINED, Mend, PARTY_PUMP, PUMP, Task};
-pub use ship::{BREACH, Compartment, INFLOW, Loss, Panel, Reach, Ship, Side, State, Struck};
+pub use ship::{
+    BREACH, Compartment, Founder, INFLOW, Loss, Panel, Reach, SNAP, Ship, Side, State, Struck,
+};
 pub use shipvivor_artillery::ArmorGrade;
 pub use shipvivor_artillery::TurretLayout;
 

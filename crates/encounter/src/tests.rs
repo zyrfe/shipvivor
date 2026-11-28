@@ -2584,8 +2584,8 @@ fn a_spread_hits_the_first_ship_once_and_land_stops_it() {
 #[test]
 fn fitted_secondaries_add_guns_fire_faster_and_hit_harder() {
     // She is built with a pair amidships and a pair on the bow, and her stock hull has
-    // room for five a side, the forward turret's beams kept clear. More than that wait
-    // for a longer hull.
+    // room for six a side, the pair the forward turret crowds off the deck lowered into
+    // casemates under its swing. More than that wait for a longer hull.
     let stock = battle();
     assert_eq!(stock.wing_guns().len(), 4);
     let mut b = battle();
@@ -2594,14 +2594,16 @@ fn fitted_secondaries_add_guns_fire_faster_and_hit_harder() {
         ..Secondaries::STOCK
     };
     b.fit_secondaries(full);
-    assert_eq!(shipvivor_shipyard::Design::breakwater().wing_room(), 5);
-    assert_eq!(b.wing_guns().len(), 10);
+    assert_eq!(shipvivor_shipyard::Design::breakwater().wing_room(), 6);
+    assert_eq!(b.wing_guns().len(), 12);
     let at = |i: usize| (b.wing_guns()[i].deck_x(), b.wing_guns()[i].deck_fore());
     assert_eq!(at(0), (-2.18, 0.));
     assert_eq!(at(3), (1.35, 10.6));
     assert_eq!(at(5), (2.18, 3.8));
     // Then abaft the machinery, clear of the forward turret.
     assert!(at(6).1 < 0. && at(7).0 > 0. && at(9).1 < 0.);
+    // Last, the pair lowered into casemates beside the forward turret.
+    assert!(at(11).1 > 3.8 && at(11).1 < 10.6);
     b.fit_secondaries(Secondaries::STOCK);
     assert_eq!(b.wing_guns().len(), 4);
 
@@ -2644,9 +2646,9 @@ fn fitted_secondaries_add_guns_fire_faster_and_hit_harder() {
     }
     let (one, hurt) = engage(Secondaries::STOCK);
     assert!(one >= 3 && hurt > 0., "{one} rounds, {hurt} hull");
-    // Four of her five a side stand on the beam, all but the bow gun.
-    let (four, _) = engage(full);
-    assert_eq!(four, 4 * one, "every station on the beam joins in");
+    // Five of her six a side stand on the beam, all but the bow gun.
+    let (five, _) = engage(full);
+    assert_eq!(five, 5 * one, "every station on the beam joins in");
     let (quick, _) = engage(Secondaries {
         reload: Secondaries::STOCK.reload / 2.,
         ..Secondaries::STOCK
@@ -4307,11 +4309,11 @@ fn a_row_of_secondaries_fires_ragged_and_never_through_the_gun_beside_it() {
         })
         .unwrap();
     assert_eq!(bears(&b, quarter), [aftermost]);
-    // On the beam, every gun of that side but the bow gun.
-    assert_eq!(bears(&b, Vec2::X * 120.), [1, 5, 7, 9]);
+    // On the beam, every gun of that side but the bow gun, the casemate too.
+    assert_eq!(bears(&b, Vec2::X * 120.), [1, 5, 7, 9, 11]);
 
-    // A cruiser off the starboard beam: four guns bear, and each fires in its own time
-    // rather than all four together, at the rate they fired before.
+    // A cruiser off the starboard beam: five guns bear, and each fires in its own time
+    // rather than all five together, at the rate they fired before.
     b.raiders.clear();
     b.next_wave = 1000.;
     b.spawn(
@@ -4334,7 +4336,7 @@ fn a_row_of_secondaries_fires_ragged_and_never_through_the_gun_beside_it() {
         }
     }
     let rounds: usize = volleys.iter().sum();
-    assert!((20..=29).contains(&rounds), "{rounds} rounds");
+    assert!((25..=36).contains(&rounds), "{rounds} rounds");
     assert!(volleys.iter().all(|&guns| guns <= 2), "{volleys:?}");
     assert!(volleys.len() * 5 >= rounds * 4, "{volleys:?}");
 }
@@ -4649,4 +4651,105 @@ fn plunging_fire_hits_harder_only_beyond_its_range() {
     assert!(lost(0, long) > 0., "the round struck her");
     assert_eq!(lost(3, short), lost(0, short));
     assert!(lost(3, long) > lost(0, long));
+}
+
+#[test]
+fn she_bears_on_her_exactly_where_her_guns_would_open_fire() {
+    let mut b = battle();
+    b.raiders.clear();
+    let class = EnemyClass::Battleship;
+    b.spawn(class, Vec2::ZERO, Vec2::NEG_Y);
+    let reach = class.reach();
+    // Rounds of any kind she fires at `mark` over twenty seconds.
+    let fired = |b: &mut Battle, mark: Vec2| {
+        b.shots.clear();
+        let r = &mut b.raiders[0];
+        for _ in 0..60 * 20 {
+            r.fire_guns(
+                1. / 60.,
+                mark,
+                Vec2::ZERO,
+                &mut b.shots,
+                &mut b.effects,
+                &mut b.serial,
+            );
+        }
+        b.shots.len()
+    };
+    let beam_in = Vec2::X * (reach - 20.);
+    // Her lookouts haven't found her yet.
+    assert!(!b.raiders[0].bears_on(beam_in));
+    b.raiders[0].has_contact = true;
+    // Long fire past her true range still bears, and fires.
+    assert!(reach - 20. > class.profile().range());
+    assert!(b.raiders[0].bears_on(beam_in));
+    assert!(fired(&mut b, beam_in) > 0);
+    let beam_out = Vec2::X * (reach + 40.);
+    assert!(!b.raiders[0].bears_on(beam_out));
+    assert_eq!(fired(&mut b, beam_out), 0);
+    // With every main gun and secondary knocked out she bears on nothing.
+    let r = &mut b.raiders[0];
+    for index in 0..r.guns.len() {
+        r.hit_gun(index, 1000.);
+    }
+    for gun in &mut r.secondaries {
+        gun.strength = 0;
+    }
+    assert!(!r.bears_on(beam_in));
+    assert!(!r.bears_on(Vec2::X * 60.));
+}
+
+#[test]
+fn the_rest_of_the_salvo_that_sank_her_breaks_her_back_on_its_way_in() {
+    use shipvivor_shipyard::Founder;
+    let orders = Orders {
+        aim: Aim::Hold,
+        player: Vec2::ZERO,
+        heading: 0.,
+        speed: 0.,
+        hull: Hull::CRUISER,
+        shell: super::MainShell::STOCK,
+        reload: 6.4,
+    };
+    let founder = |heavy: Option<u16>| {
+        let mut b = battle();
+        b.raiders.clear();
+        b.salvage.clear();
+        let pos = Vec2::new(-230., 75.);
+        let facing = shipvivor_compass::direction(0.73);
+        b.spawn(EnemyClass::Destroyer, pos, pos + facing);
+        let side = facing.perp();
+        // Rounds on their way into her middle from 60 metres off her beam.
+        if let Some(damage) = heavy {
+            for i in 0..3 {
+                let eye = (pos + side * 60. + facing * (0.4 * i as f32)).extend(4.).xzy();
+                let middle = pos.extend(1.).xzy();
+                fire(
+                    &mut b.shots,
+                    &mut b.effects,
+                    &mut b.serial,
+                    eye,
+                    middle,
+                    Battery::Main,
+                    damage,
+                );
+            }
+        }
+        // Her middle three modules gone: she founders, the sea spread along her.
+        let r = &mut b.raiders[0];
+        for module in 1..=3 {
+            let (fore, end) = r.ship.design().span(module);
+            let left = r.ship.compartments()[module].structure();
+            r.ship.strike_hull(0.5 * (fore + end), left);
+        }
+        assert!(!b.raiders[0].afloat());
+        assert_eq!(b.step(0.02, &orders).sunk, 1);
+        let (_, wreck) = b.sunk.last().unwrap();
+        wreck.vessel().founder()
+    };
+    assert!(matches!(founder(None), Some(Founder::Capsized(_))));
+    assert!(matches!(
+        founder(Some(10)),
+        Some(Founder::Broken { .. })
+    ));
 }

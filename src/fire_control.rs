@@ -42,7 +42,14 @@ impl Fans {
     }
     /// A fan of `reach` metres. Its dead water by the tubes and its rim are those of
     /// the stock fan, `scale` times over.
-    fn push(&mut self, at: Vec2, bearing: f32, half_arc: f32, (reach, scale): (f32, f32), look: (Color, f32)) {
+    fn push(
+        &mut self,
+        at: Vec2,
+        bearing: f32,
+        half_arc: f32,
+        (reach, scale): (f32, f32),
+        look: (Color, f32),
+    ) {
         let i = self.count as usize;
         if i >= FANS {
             return;
@@ -70,6 +77,21 @@ fn lead_point(target: &Raider, player: Vec2, speed: f32) -> Vec3 {
         at = target.body.pos + target.motion() * (player.distance(at) / speed);
     }
     at.extend(target.class.profile().deck * 0.7).xzy()
+}
+
+/// Whether a set of her tubes bears on `target` with her within its run: a spread laid
+/// on where the ship will be, as the suggested lead is, must fit a sector of a set in
+/// service and reach her. Then whether that set is loaded.
+pub(crate) fn torpedo_bears(
+    battle: &shipvivor_encounter::Battle,
+    helm: &shipvivor_navigation::Helm,
+    target: &Raider,
+) -> Option<bool> {
+    let mark = lead_point(target, helm.position, TORPEDO_SPEED).xz();
+    let bearing = heading(mark - helm.position);
+    let set = battle.tubes_for_aim(helm.heading, bearing)?;
+    let at = battle.tube_origin(set, helm.position, helm.heading, bearing);
+    (mark.distance(at) <= battle.torpedo_range()).then(|| battle.tube_sets()[set].loaded())
 }
 
 /// Lay out the fans of the tubes for the sea to paint while she lays her torpedoes.

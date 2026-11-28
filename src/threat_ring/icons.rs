@@ -16,9 +16,13 @@ const SIDE: u32 = (UNITS * SCALE) as u32;
 const REACH: f32 = 19.5;
 const RIM: (f32, f32) = (20., 23.5);
 const ARROW_SIDE: u32 = (32. * SCALE) as u32;
+/// A chip beside a badge is drawn on a 20-unit square, its disc this far round.
+const CHIP_SIDE: u32 = (20. * SCALE) as u32;
+const CHIP_RADIUS: f32 = 9.6;
 
 const WHITE: [u8; 3] = [255, 255, 255];
 const CORAL: [u8; 3] = [255, 111, 93];
+const SLATE: [u8; 3] = [124, 146, 152];
 const GOLD: [u8; 3] = [255, 200, 94];
 const INK: [u8; 3] = [21, 38, 44];
 
@@ -252,12 +256,59 @@ pub(super) fn emblem(kind: Emblem) -> Image {
     })
 }
 
+/// The colour of a badge's rim: coral for a gun that can reach her now, gold for cargo
+/// and flagships, and slate for an armed ship whose guns can't yet bear on her.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rim {
+    Coral,
+    Gold,
+    Slate,
+}
+
 /// A dark disc an emblem reads against over sky, sea and land alike, with a coloured rim.
-pub(super) fn disc(gold: bool) -> Image {
+pub(super) fn disc(rim: Rim) -> Image {
+    let colour = match rim {
+        Rim::Coral => CORAL,
+        Rim::Gold => GOLD,
+        Rim::Slate => SLATE,
+    };
     raster(SIDE, |p| match p.length() / SCALE {
         r if r > RIM.1 => Vec4::ZERO,
-        r if r > RIM.0 => rgba(if gold { GOLD } else { CORAL }, 1.),
+        r if r > RIM.0 => rgba(colour, 1.),
         _ => rgba(INK, 0.9),
+    })
+}
+
+/// A small dark disc with a white mark in it, worn beside a ship's badge. The HUD tints
+/// the mark; the dark of the disc stays dark under any tint.
+fn chip(mark: impl Fn(Vec2) -> bool) -> Image {
+    raster(CHIP_SIDE, |p| {
+        let p = p / SCALE;
+        match p.length() {
+            r if r > CHIP_RADIUS => Vec4::ZERO,
+            _ if mark(p) => rgba(WHITE, 1.),
+            _ => rgba(INK, 0.9),
+        }
+    })
+}
+
+/// A gunsight: her main battery reaches the ship it rides beside.
+pub(super) fn sight() -> Image {
+    chip(|p| {
+        let ring = (4.6..=6.2).contains(&p.length());
+        let tick = |a: f32, b: f32| a.abs() <= 0.8 && (2.2..=8.4).contains(&b.abs());
+        ring || tick(p.x, p.y) || tick(p.y, p.x)
+    })
+}
+
+/// A torpedo, nose to the right: a set of her tubes bears on the ship and she lies
+/// within its run.
+pub(super) fn torpedo() -> Image {
+    chip(|p| {
+        let body = p.y.abs() <= 1.7 && (-5.5..=4.).contains(&p.x);
+        let nose = p.distance(Vec2::new(4., 0.)) <= 1.7;
+        let fins = (-7.6..=-5.5).contains(&p.x) && p.y.abs() <= 3.6;
+        body || nose || fins
     })
 }
 
@@ -338,6 +389,38 @@ mod tests {
             let aft = ink.iter().filter(|p| p.y > bottom - third).count();
             assert!(fore < aft, "{kind:?}: bow not up ({fore} fore, {aft} aft)");
         }
+    }
+
+    #[test]
+    fn each_chip_is_a_white_mark_on_a_dark_disc_and_the_two_differ() {
+        let marks = [sight(), torpedo()].map(|image| {
+            let data = image.data.unwrap();
+            let white = (0..CHIP_SIDE * CHIP_SIDE)
+                .filter(|i| data[*i as usize * 4..][..4] == [255, 255, 255, 255])
+                .collect::<Vec<_>>();
+            let dark = (0..CHIP_SIDE * CHIP_SIDE)
+                .filter(|i| data[*i as usize * 4..][..3] == INK)
+                .count();
+            // Clear in the corners, so the chip is round.
+            assert_eq!(data[3], 0);
+            assert!(white.len() > 40 && dark > white.len(), "{} {dark}", white.len());
+            white
+        });
+        assert_ne!(marks[0], marks[1]);
+    }
+
+    #[test]
+    fn a_rim_takes_its_own_colour() {
+        let at_rim = |rim| {
+            let data = disc(rim).data.unwrap();
+            // Along the middle row, just inside the rim's outer edge.
+            let x = (SIDE as f32 / 2. + (RIM.0 + RIM.1) / 2. * SCALE) as u32;
+            let i = ((SIDE / 2 * SIDE + x) * 4) as usize;
+            [data[i], data[i + 1], data[i + 2]]
+        };
+        assert_eq!(at_rim(Rim::Coral), CORAL);
+        assert_eq!(at_rim(Rim::Gold), GOLD);
+        assert_eq!(at_rim(Rim::Slate), SLATE);
     }
 
     #[test]

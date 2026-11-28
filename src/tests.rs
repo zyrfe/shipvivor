@@ -1,5 +1,6 @@
 use super::*;
 use shipvivor_campaign::{LegEnd, Stage};
+use shipvivor_encounter::Aim;
 use ui::{Instrument, instruments};
 
 #[test]
@@ -16,6 +17,7 @@ fn fixed_step_navigation_reaches_the_next_gate_in_the_hud() {
         .init_resource::<PlayerHelm>()
         .init_resource::<TrialCourse>()
         .init_resource::<sound::Chain>()
+        .init_resource::<crate::streak::Streak>()
         .add_systems(FixedUpdate, advance_ship)
         .add_systems(Update, instruments);
 
@@ -305,11 +307,23 @@ fn start_in_narrows(world: &mut World) {
 }
 
 fn press(world: &mut World, key: KeyCode) {
+    let refit = world.resource::<Campaign>().screen() == Screen::Refit
+        && matches!(key, KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3);
+    if refit {
+        world.run_schedule(Update);
+    }
     world.resource_mut::<ButtonInput<KeyCode>>().press(key);
     world.run_schedule(PreUpdate);
     let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
     keys.release(key);
     keys.clear();
+    if refit {
+        // Input is locked while the selected card rolls into place.
+        let clock = *world.resource::<Time>();
+        world.resource_mut::<Time>().advance_by(std::time::Duration::from_millis(300));
+        world.run_schedule(PreUpdate);
+        world.insert_resource(clock);
+    }
     world.run_schedule(Update);
 }
 
@@ -1803,6 +1817,86 @@ fn the_clock_ticks_through_its_last_minute_and_a_base_wrecked_hushes_it() {
 }
 
 #[test]
+fn the_upper_card_at_an_overlap_finishes_its_roll_before_another_hand_is_dealt() {
+    use bevy::ui::{ComputedStackIndex, RelativeCursorPosition};
+    use std::time::Duration;
+
+    let mut app = headless_game();
+    let w = app.world_mut();
+    start_in_narrows(w);
+    w.resource_mut::<Campaign>().experience = 70;
+    w.run_schedule(FixedUpdate);
+    w.resource_mut::<Time>()
+        .advance_by(Duration::from_millis(400));
+    w.run_schedule(Update);
+    let offers = w.resource::<Campaign>().offers();
+    let before = w.resource::<Campaign>().fittings;
+    let mut losing = None;
+    for (entity, action, mut cursor, mut layer) in w
+        .query_filtered::<(
+            Entity,
+            &ui::Action,
+            &mut RelativeCursorPosition,
+            &mut ComputedStackIndex,
+        ), With<cards::Dealt>>()
+        .iter_mut(w)
+    {
+        cursor.cursor_over = *action != ui::Action::Card(offers[2]);
+        layer.0 = u32::from(*action == ui::Action::Card(offers[1]));
+        if *action == ui::Action::Card(offers[0]) {
+            losing = Some(entity);
+        }
+    }
+    w.run_schedule(PreUpdate);
+    let highlighted: Vec<_> = w
+        .query_filtered::<(Entity, &BackgroundColor), With<cards::InstallCaption>>()
+        .iter(w)
+        .filter(|(_, fill)| !fill.0.is_fully_transparent())
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(highlighted.len(), 1);
+    let mut owner = highlighted[0];
+    while let Some(parent) = w.get::<ChildOf>(owner) {
+        owner = parent.parent();
+        if w.get::<ui::Action>(owner).is_some() {
+            break;
+        }
+    }
+    assert_eq!(
+        w.get::<ui::Action>(owner),
+        Some(&ui::Action::Card(offers[1]))
+    );
+    w.resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    w.run_schedule(PreUpdate);
+    w.resource_mut::<ButtonInput<MouseButton>>().reset_all();
+    w.resource_mut::<Time>()
+        .advance_by(Duration::from_millis(75));
+    w.resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Digit3);
+    w.run_schedule(PreUpdate);
+    w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+    w.run_schedule(Update);
+    assert_eq!(w.resource::<Campaign>().fittings, before);
+    let frame = w
+        .get::<MaterialNode<cards::Frame>>(losing.unwrap())
+        .unwrap();
+    let alpha = w
+        .resource::<Assets<cards::Frame>>()
+        .get(frame)
+        .unwrap()
+        .rim
+        .alpha;
+    assert!((alpha - 0.5).abs() < 0.01);
+    w.resource_mut::<Time>()
+        .advance_by(Duration::from_millis(205));
+    w.run_schedule(PreUpdate);
+    w.run_schedule(Update);
+    assert_eq!(w.resource::<Campaign>().fittings, before.with(offers[1]));
+    assert_eq!(w.resource::<Campaign>().fittings_remaining(), 1);
+}
+
+#[test]
 fn choosing_a_fitting_sounds_two_notes_while_the_battle_is_still_held() {
     use shipvivor_acoustics::{SAMPLE_RATE, Sound};
     let mut app = headless_game();
@@ -2325,7 +2419,8 @@ fn holding_t_lays_the_tubes_letting_go_fires_once_and_a_larger_bore_resizes_the_
     // Holding T lays the tubes: she looks abeam and the sea paints the sectors.
     let abeam = w.resource::<PlayerHelm>().heading + std::f32::consts::FRAC_PI_2;
     w.resource_mut::<ShipView>().bearing = abeam;
-    w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyT);
+    w.resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyT);
     w.run_schedule(PreUpdate);
     w.resource_mut::<ButtonInput<KeyCode>>().clear();
     for _ in 0..12 {
@@ -2342,7 +2437,8 @@ fn holding_t_lays_the_tubes_letting_go_fires_once_and_a_larger_bore_resizes_the_
             .any(|t| t.contains("Starboard tubes"))
     );
     // Letting it go fires the spread, once, and she is back on her guns.
-    w.resource_mut::<ButtonInput<KeyCode>>().release(KeyCode::KeyT);
+    w.resource_mut::<ButtonInput<KeyCode>>()
+        .release(KeyCode::KeyT);
     w.run_schedule(PreUpdate);
     assert!(!w.resource::<Guns>().torpedo_mode);
     for _ in 0..12 {

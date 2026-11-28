@@ -244,6 +244,7 @@ pub fn spawn(cmd: &mut Commands, root: Entity, stage: Stage) {
             BackgroundColor(plate()),
         ));
     }
+    crate::streak::spawn(cmd, header);
     let notice = text(cmd, header, "", 15., sea_glass());
     cmd.entity(notice).insert((
         Reading::Notice,
@@ -257,7 +258,13 @@ pub fn spawn(cmd: &mut Commands, root: Entity, stage: Stage) {
     ));
 }
 
-pub fn clearance(cmd: &mut Commands, root: Entity, battle: &Encounter, run: &Campaign) {
+pub fn clearance(
+    cmd: &mut Commands,
+    root: Entity,
+    battle: &Encounter,
+    run: &Campaign,
+    streak: &crate::streak::Streak,
+) {
     let panel = cmd
         .spawn((
             Node {
@@ -291,6 +298,7 @@ pub fn clearance(cmd: &mut Commands, root: Entity, battle: &Encounter, run: &Cam
         16.,
         chalk(),
     );
+    text(cmd, panel, &streak.report(run), 13., brass());
     // Every patrol, the last included, ends in a yard.
     text(cmd, panel, "Drydock   [Enter]", 12., dim());
 }

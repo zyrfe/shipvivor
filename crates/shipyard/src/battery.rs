@@ -1,5 +1,5 @@
 //! Breakwater's authored deck geometry, shared by the dock preview and main battery.
-use crate::{Berth, Component, Design, Frame, Gunhouse};
+use crate::{Berth, Component, Design, Frame, Gunhouse, MOST_TIER};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// Breakwater's deck edge as built, in metres to starboard and aft of her helm datum:
@@ -85,11 +85,14 @@ impl Design {
     /// funnels until it stands above [`FUNNEL_TIER`], and a centreline or double turret
     /// only when it stands as high. A wing gallery leaves the centreline clear.
     pub fn masking(&self, at: usize, tier: u8) -> [Option<usize>; 2] {
+        // Only the machinery space carries funnels. An auxiliary engine, such as the one
+        // under the heavy destroyer's fore turret, has none to mask a turret with.
+        let machinery = self.machinery();
         let blocks = |&i: &usize| {
             let module = &self.modules()[i];
             let has = |kind: Component| module.fit.contains(&kind);
             has(Component::Director)
-                || (has(Component::Engine) && FUNNEL_TIER >= tier)
+                || (machinery == Some(i) && FUNNEL_TIER >= tier)
                 // A wing gallery leaves the centreline clear. A double pair fills it.
                 || (module.frame != Frame::BatteryGallery
                     && has(Component::MainGun)
@@ -99,6 +102,44 @@ impl Design {
             (0..at).rev().find(blocks),
             (at + 1..self.modules().len()).find(blocks),
         ]
+    }
+
+    /// Raise every centreline turret in a second row just high enough to fire over the
+    /// turret beyond it, toward the end of the ship it faces: ahead of the bridge
+    /// toward the bow, abaft it toward the stern. The outer turrets are seen to first,
+    /// so a third row stands higher again. Wing and double turrets stand off the
+    /// centreline and are never raised. Returns the barbette steps added.
+    pub fn superfire(&mut self) -> u8 {
+        let len = self.modules().len();
+        let bridge = (self.modules().iter())
+            .position(|m| m.fit.contains(&Component::Director))
+            .unwrap_or(len / 2);
+        let outer_first = (0..bridge).chain((bridge + 1..len).rev());
+        let mut steps = 0;
+        for at in outer_first.collect::<Vec<_>>() {
+            let module = &self.modules()[at];
+            if module.frame.abreast() || !module.fit.contains(&Component::MainGun) {
+                continue;
+            }
+            let house = module.gunhouse;
+            let outward = usize::from(at > bridge);
+            let turret_in_way = |design: &Self, tier: u8| {
+                design.masking(at, tier)[outward].is_some_and(|i| {
+                    let fit = &design.modules()[i].fit;
+                    fit.contains(&Component::MainGun) && !fit.contains(&Component::Director)
+                })
+            };
+            if !turret_in_way(self, house.tier) {
+                continue;
+            }
+            let Some(tier) = (house.tier + 1..=MOST_TIER).find(|&t| !turret_in_way(self, t)) else {
+                continue;
+            };
+            if self.rearm(at, Gunhouse { tier, ..house }).is_ok() {
+                steps += tier - house.tier;
+            }
+        }
+        steps
     }
 
     /// Main mounts in compartment order, with a port mount before its starboard mate.
@@ -378,9 +419,11 @@ impl Design {
         };
         // Starboard guns: metres out at the stock beam, forward of the datum, and arc.
         // A pair she was built with that a turret crowds is pushed toward the stem if it
-        // stands forward of the bridge, and otherwise given up for open deck.
+        // stands forward of the bridge, and otherwise lowered into a casemate in her side,
+        // below the turret's swing.
         let bridge = BUILT[2].fore - moved;
         let mut guns: Vec<(f32, f32, (f32, f32))> = Vec::new();
+        let mut lowered: Vec<f32> = Vec::new();
         for b in &BUILT {
             let fore = b.fore - if b.bridge { moved } else { 0. };
             if clear(b.abeam, fore) {
@@ -388,6 +431,7 @@ impl Design {
                 continue;
             }
             if b.bridge {
+                lowered.push(fore);
                 continue;
             }
             let (short, step) = STEM_ROOM;
@@ -397,8 +441,9 @@ impl Design {
                 .map(|f| (b.abeam.min(self.deck_edge(f) - WING_MARGIN), f))
                 .take_while(|&(abeam, _)| abeam >= WING_NARROWEST)
                 .find(|&(abeam, f)| clear(abeam, f));
-            if let Some((abeam, f)) = room {
-                guns.push((abeam, f, b.arc));
+            match room {
+                Some((abeam, f)) => guns.push((abeam, f, b.arc)),
+                None => lowered.push(fore),
             }
         }
         let last = self.modules().len().saturating_sub(1);
@@ -433,48 +478,89 @@ impl Design {
             .into_iter()
             .map(|(abeam, fore, arc)| (abeam, fore, arc, Emplacement::Deck))
             .collect();
+        // A casemate low in her side, under the deck edge at `fore`.
+        let casemate = |fore: f32| {
+            (
+                self.deck_edge(fore),
+                fore,
+                CASEMATE_ARC,
+                Emplacement::Casemate,
+            )
+        };
+        // A gun keeps its distance along the side from the guns standing as it does.
+        let spaced = |deck: &[(f32, f32, (f32, f32), Emplacement)], fore: f32, kind| {
+            (deck.iter())
+                .filter(|g| g.3 == kind)
+                .all(|g| (g.1 - fore).abs() >= WING_CLEARANCE)
+        };
+        for fore in lowered {
+            if spaced(&deck, fore, Emplacement::Casemate) {
+                deck.push(casemate(fore));
+            }
+        }
         // Casemates low in her side, which neither the deck guns nor the gunhouses above
         // stand in the way of.
         if beam >= CASEMATE_BEAM {
-            deck.extend(sections.iter().map(|&at| {
+            for &at in &sections {
                 let fore = middle(at);
-                (self.deck_edge(fore), fore, CASEMATE_ARC, Emplacement::Casemate)
-            }));
-        }
-        let mut open: Vec<(f32, f32)> = sections
-            .iter()
-            .filter(|&&at| !housed(at))
-            .flat_map(|&at| {
-                let (start, end) = self.span(at);
-                let count = ((end - start) / WING_PITCH).round().max(1.) as usize;
-                (0..count)
-                    .map(move |k| DATUM - start - (end - start) * (k as f32 + 0.5) / count as f32)
-            })
-            .filter_map(|fore| {
-                let abeam = WING_ABEAM.min(self.deck_edge(fore) - WING_MARGIN);
-                (abeam >= WING_NARROWEST && clear(abeam, fore)).then_some((abeam, fore))
-            })
-            .collect();
-        open.sort_by(|a, b| (a.1 - bridge).abs().total_cmp(&(b.1 - bridge).abs()));
-        for (abeam, fore) in open {
-            let room = deck
-                .iter()
-                .filter(|g| g.3 == Emplacement::Deck)
-                .all(|g| (g.1 - fore).abs() >= WING_CLEARANCE);
-            if room {
-                deck.push((abeam, fore, BEAM_ARC, Emplacement::Deck));
+                if spaced(&deck, fore, Emplacement::Casemate) {
+                    deck.push(casemate(fore));
+                }
             }
         }
-        deck.truncate(shipvivor_artillery::Secondaries::MOST_PER_SIDE);
-        let pairs = |(abeam, fore, (home, half_arc), emplacement): (f32, f32, (f32, f32), Emplacement)| {
-            [-1., 1.].map(|side| WingStation {
-                abeam: side * abeam * beam,
-                fore,
-                home: side * home,
-                arc: (-half_arc, half_arc),
-                emplacement,
+        // Two a side along each open section no gunhouse stands on, and along a gallery
+        // of turrets abreast. Where a main turret's swing crowds the deck edge, or the
+        // gallery's own turrets stand on it, the gun is lowered into a casemate under it.
+        let mut along: Vec<usize> = sections.iter().copied().filter(|&at| !housed(at)).collect();
+        along.extend((1..last).filter(|&at| self.modules()[at].frame.abreast()));
+        let mut open: Vec<(f32, f32, Emplacement)> = along
+            .into_iter()
+            .flat_map(|at| {
+                let (start, end) = self.span(at);
+                let count = ((end - start) / WING_PITCH).round().max(1.) as usize;
+                let abreast = self.modules()[at].frame.abreast();
+                (0..count).map(move |k| {
+                    let fore = DATUM - start - (end - start) * (k as f32 + 0.5) / count as f32;
+                    (fore, abreast)
+                })
             })
-        };
+            .filter_map(|(fore, abreast)| {
+                let abeam = WING_ABEAM.min(self.deck_edge(fore) - WING_MARGIN);
+                let kind = if abreast || !clear(abeam, fore) {
+                    Emplacement::Casemate
+                } else {
+                    Emplacement::Deck
+                };
+                (abeam >= WING_NARROWEST).then_some((abeam, fore, kind))
+            })
+            .collect();
+        // Guns on the open deck first, then those lowered into her side, each nearest the
+        // bridge first.
+        let lowered_last = |g: &(f32, f32, Emplacement)| g.2 != Emplacement::Deck;
+        open.sort_by(|a, b| {
+            (lowered_last(a).cmp(&lowered_last(b)))
+                .then((a.1 - bridge).abs().total_cmp(&(b.1 - bridge).abs()))
+        });
+        for (abeam, fore, kind) in open {
+            if !spaced(&deck, fore, kind) {
+                continue;
+            }
+            deck.push(match kind {
+                Emplacement::Deck => (abeam, fore, BEAM_ARC, kind),
+                _ => casemate(fore),
+            });
+        }
+        deck.truncate(shipvivor_artillery::Secondaries::MOST_PER_SIDE);
+        let pairs =
+            |(abeam, fore, (home, half_arc), emplacement): (f32, f32, (f32, f32), Emplacement)| {
+                [-1., 1.].map(|side| WingStation {
+                    abeam: side * abeam * beam,
+                    fore,
+                    home: side * home,
+                    arc: (-half_arc, half_arc),
+                    emplacement,
+                })
+            };
         WingLayout {
             deck: deck.into_iter().flat_map(pairs).collect(),
             gunhouses: gunhouses
@@ -617,8 +703,9 @@ mod wing_tests {
     #[test]
     fn a_longer_hull_has_deck_room_for_more_secondaries() {
         let stock = Design::breakwater();
-        // Five a side: the forward turret keeps its beams clear.
-        assert_eq!(stock.wing_room(), 5);
+        // Six a side: the pair the forward turret crowds off its beams is lowered into
+        // casemates under its swing.
+        assert_eq!(stock.wing_room(), 6);
         // The pairs she was built with come first, where they always stood.
         assert_eq!(
             starboard(&stock)[..3],
@@ -630,15 +717,24 @@ mod wing_tests {
             long.insert(at, Module::new(Frame::Straight, [])).unwrap();
         }
         // Two a side on each empty bay.
-        assert_eq!(long.wing_room(), 5 + 2 * 6);
-        let guns = starboard(&long);
-        for (i, &(abeam, fore)) in guns.iter().enumerate() {
-            assert!(
-                abeam > 1. && abeam < long.deck_edge(fore),
-                "{i}: {abeam} at {fore}"
-            );
-            for &(_, other) in &guns[..i] {
-                assert!((other - fore).abs() >= 2., "{fore} beside {other}");
+        assert_eq!(long.wing_room(), 6 + 2 * 6);
+        // Each stands inside her deck edge, or in a casemate at it, clear of the guns
+        // standing as it does.
+        for kind in [Emplacement::Deck, Emplacement::Casemate] {
+            let guns: Vec<_> = (long.wing_stations().into_iter())
+                .filter(|s| s.abeam > 0. && s.emplacement == kind)
+                .map(|s| (s.abeam, s.fore))
+                .collect();
+            for (i, &(abeam, fore)) in guns.iter().enumerate() {
+                let edge = long.deck_edge(fore);
+                let inside = match kind {
+                    Emplacement::Deck => abeam > 1. && abeam < edge,
+                    _ => (abeam - edge).abs() < 1e-4,
+                };
+                assert!(inside, "{kind:?} {i}: {abeam} at {fore}");
+                for &(_, other) in &guns[..i] {
+                    assert!((other - fore).abs() >= 2., "{fore} beside {other}");
+                }
             }
         }
     }
@@ -674,9 +770,27 @@ mod wing_tests {
     #[test]
     fn galleries_catapults_and_racks_keep_their_deck_edge() {
         let stock = Design::breakwater();
+        let count = |d: &Design, kind| {
+            (d.wing_stations().iter())
+                .filter(|s| s.emplacement == kind)
+                .count()
+                / 2
+        };
+        // A gallery of turrets abreast keeps its deck edge, and takes a pair of
+        // casemates a side in her hull under its turrets.
         for module in [
             Module::new(Frame::BatteryGallery, [MainGun, MainGun]),
             Module::new(Frame::DoubleBattery, [MainGun, MainGun]),
+        ] {
+            let mut design = stock.clone();
+            design
+                .insert(Design::BREAKWATER_SPLICE, module.clone())
+                .unwrap();
+            let deck = Emplacement::Deck;
+            assert_eq!(count(&design, deck), count(&stock, deck), "{module:?}");
+            assert_eq!(design.wing_room(), stock.wing_room() + 2, "{module:?}");
+        }
+        for module in [
             Module::new(Frame::Straight, [Catapult]),
             Module::new(Frame::Straight, [MissileRack]),
         ] {
@@ -762,8 +876,12 @@ mod wing_tests {
         let turret = big.gun_stations()[0];
         let (abeam, fore) = forecastle(&big);
         assert!(fore > 10.6, "pushed forward: {fore}");
-        // Nothing stands beside the turret on its beams.
-        for (abeam, fore) in starboard(&big) {
+        // No deck gun stands beside the turret on its beams: any it crowds there are
+        // lowered into casemates under its swing.
+        let on_deck = (big.wing_stations().into_iter())
+            .filter(|s| s.abeam > 0. && s.emplacement == Emplacement::Deck)
+            .map(|s| (s.abeam, s.fore));
+        for (abeam, fore) in on_deck {
             assert!(
                 (abeam - turret.abeam).hypot(fore - turret.fore)
                     >= super::turret_room(turret.gunhouse),
@@ -802,16 +920,20 @@ mod wing_tests {
                 .filter(|s| s.emplacement == Emplacement::Casemate)
                 .count()
         };
-        // A narrow hull has no casemates.
-        assert_eq!(casemates(&long, 0), 0);
+        // A narrow hull has casemates only for the pair the forward turret crowds off
+        // its beams.
+        let crowded = casemates(&long, 0);
+        assert_eq!(crowded, 2);
         let mut broad = long.clone();
         broad.widen(9.5);
         let last = broad.modules().len() - 1;
         let open = (1..last).filter(|&at| broad.open_deck(at)).count();
-        // One a side under each open section, gunhouses or none.
-        assert_eq!(casemates(&broad, 0), 2 * open);
+        // Under each open section as well, gunhouses or none, where a lowered pair does
+        // not already stand too close beside it.
+        let all = casemates(&broad, 0);
+        assert!(all >= 2 * open && all <= 2 * open + crowded, "{all}");
         assert!(broad.gunhouse_room() >= 2);
-        assert_eq!(casemates(&broad, 2), 2 * open);
+        assert_eq!(casemates(&broad, 2), all);
         // Each gunhouse takes the deck edge from the deck guns, where a turret has not
         // already kept them off it.
         let most = broad.gunhouse_room();
@@ -821,9 +943,7 @@ mod wing_tests {
         assert!(broad.deck_gun_room(most) < broad.deck_gun_room(0));
         let layout = broad.wing_layout(2);
         assert_eq!(layout.gunhouses.len(), 4);
-        assert!(
-            (layout.gunhouses.iter()).all(|s| s.emplacement == Emplacement::Gunhouse)
-        );
+        assert!((layout.gunhouses.iter()).all(|s| s.emplacement == Emplacement::Gunhouse));
         // A casemate is cut in her side, at her deck edge, and covers its own beam.
         let casemate = (layout.deck.iter())
             .find(|s| s.emplacement == Emplacement::Casemate)

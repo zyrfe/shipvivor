@@ -36,6 +36,20 @@ pub const INFLOW: f32 = 0.15;
 pub(crate) const STRUCK_KEPT: usize = 16;
 /// The bays stand this far inside their module's bulkheads, fore and aft, in metres.
 const BAY_INSET: f32 = 0.6;
+/// Multiple of a module's structure that must be driven into it at once to snap her
+/// keel there if that sinks her: a broadside of guns far too heavy for her, or a
+/// magazine going up. A 14-inch round does it to a destroyer, and it takes six 16-inch
+/// rounds into one module of a battleship.
+pub const SNAP: f32 = 4.;
+/// Seconds over which the shock of a blow dies away. Rounds of one salvo land well
+/// inside it, and a slow fire never builds up enough to snap her.
+const SHOCK_HOLD: f32 = 0.8;
+/// Share of her half-length the water aboard must lie toward one end, on average, for
+/// her to go down by that end rather than over on her side.
+const TRIM: f32 = 0.25;
+/// Shares of her length from the bow inside which a break is kept, so each half of her
+/// still has some length to it.
+const BREAK_SPAN: (f32, f32) = (0.2, 0.8);
 /// Share of their module's beam the bays fill, about the centreline. The rest is
 /// side passages, sponsons and coal bunkers.
 const BAY_BEAM: f32 = 0.6;
@@ -94,6 +108,20 @@ pub enum Loss {
     Wrecked(usize),
     Detonated(usize),
     Foundered,
+}
+
+/// How she went down, from where the sea got into her and the blow that finished her.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Founder {
+    /// Her back broken `aft` metres behind the bow tip, by a blow far heavier than the
+    /// module there could take (see [`SNAP`]). The two halves go down apart.
+    Broken { aft: f32 },
+    /// Down by the head, the water in her fore part.
+    ByTheHead,
+    /// Down by the stern, the water in her after part.
+    ByTheStern,
+    /// Rolled over onto the side she was holed on, the water spread along her.
+    Capsized(Side),
 }
 
 /// What one blow into her side did, as her plating took it: what is heard aboard
@@ -188,6 +216,9 @@ pub struct Compartment {
     /// Strength left in each panel, in [`Panel::index`] order.
     pub(crate) plates: [f32; 4],
     pub(crate) plate_max: f32,
+    /// Damage driven into the module lately, overkill and all, dying away over
+    /// [`SHOCK_HOLD`]: what decides whether the blow that sinks her breaks her.
+    pub(crate) shock: f32,
 }
 impl Compartment {
     fn new(design: &Design, index: usize) -> Self {
@@ -215,6 +246,7 @@ impl Compartment {
             gear,
             plates: [plate; 4],
             plate_max: plate,
+            shock: 0.,
         }
     }
 
@@ -294,6 +326,11 @@ pub struct Ship {
     pub(crate) holds: Vec<Compartment>,
     pub(crate) party: Option<Task>,
     pub(crate) foundered: bool,
+    /// How she went down, once she has.
+    founder: Option<Founder>,
+    /// Damage through her plating to starboard less that to port: the side she lies
+    /// over to as she fills.
+    heel: f32,
     /// Seconds of reserve power left.
     charge: f32,
     /// Blows into her side not yet read from her log, the latest last.
@@ -317,6 +354,8 @@ impl Ship {
             holds,
             party: None,
             foundered: false,
+            founder: None,
+            heel: 0.,
             struck: Vec::new(),
         }
     }
@@ -443,6 +482,19 @@ impl Ship {
 
     pub fn afloat(&self) -> bool {
         !self.foundered
+    }
+
+    /// How she went down, or `None` while she is afloat.
+    pub fn founder(&self) -> Option<Founder> {
+        self.founder
+    }
+
+    /// Let the shock of past blows die away over `dt` seconds.
+    pub(crate) fn ease_shock(&mut self, dt: f32) {
+        let keep = (-dt / SHOCK_HOLD).exp();
+        for hold in &mut self.holds {
+            hold.shock *= keep;
+        }
     }
 
     /// Hull points left across the ship.
@@ -696,6 +748,7 @@ impl Ship {
         } else if damage > 0. {
             *plate = (*plate - damage).max(0.);
             struck.dealt = damage * (1. + (BARE - 1.) * (1. - left));
+            self.heel += struck.dealt * if abeam < 0. { -1. } else { 1. };
             struck.losses = self.strike_reaching(aft, struck.dealt, reach);
         }
         let losses = struck.losses.clone();
@@ -723,6 +776,9 @@ impl Ship {
             return losses;
         }
         let module = self.design.module_at(aft);
+        // The whole of the blow shakes her there, however little of it the module had
+        // left to take.
+        self.holds[module].shock += damage;
         if self.holds[module].wrecked {
             let sound = |i: &usize| !self.holds[*i].wrecked;
             let beside: Vec<usize> = (0..module)
@@ -811,6 +867,8 @@ impl Ship {
         let hold = &mut self.holds[module];
         hold.ceiling -= hold.structure * SCAR;
         hold.structure = 0.;
+        // A magazine going up breaks her back there, if it sinks her.
+        hold.shock = hold.shock.max(SNAP * hold.max);
         hold.wrecked = true;
         hold.water = 1.;
         hold.inrush = 0.;
@@ -844,8 +902,79 @@ impl Ship {
         // Module lengths are scaled, so allow for rounding in the comparison.
         if wrecked >= self.design.sinks_at * whole - 1e-3 {
             self.foundered = true;
+            self.founder = Some(self.manner());
             self.party = None;
             losses.push(Loss::Foundered);
+        }
+    }
+
+    /// How she goes down as she founders: broken where a blow far too heavy for her
+    /// has just fallen, else by whichever end the water lies in, else over on the side
+    /// that took the most through her plating.
+    fn manner(&self) -> Founder {
+        if let Some(broken) = self.snapped() {
+            return broken;
+        }
+        let length = self.design.length();
+        let (mut water, mut moment) = (0., 0.);
+        for (module, hold) in self.holds.iter().enumerate() {
+            let (fore, end) = self.design.span(module);
+            let volume = hold.water() * (end - fore);
+            water += volume;
+            moment += volume * (0.5 * (fore + end) - 0.5 * length);
+        }
+        let trim = if water > 0. {
+            moment / (water * 0.5 * length)
+        } else {
+            0.
+        };
+        if trim <= -TRIM {
+            Founder::ByTheHead
+        } else if trim >= TRIM {
+            Founder::ByTheStern
+        } else if self.heel < 0. {
+            Founder::Capsized(Side::Port)
+        } else {
+            Founder::Capsized(Side::Starboard)
+        }
+    }
+
+    /// Her back broken at the module most shaken, if any has taken [`SNAP`] times its
+    /// structure lately.
+    fn snapped(&self) -> Option<Founder> {
+        let (module, _) = (0..self.holds.len())
+            .map(|m| (m, self.holds[m].shock / self.holds[m].max))
+            .filter(|&(_, shock)| shock >= SNAP)
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let length = self.design.length();
+        let (fore, end) = self.design.span(module);
+        let (low, high) = BREAK_SPAN;
+        let aft = (0.5 * (fore + end)).clamp(low * length, high * length);
+        Some(Founder::Broken { aft })
+    }
+
+    /// Send her down at once, going down `how` whatever her damage: for the dev tools,
+    /// to watch each way a ship founders.
+    pub fn scuttle(&mut self, how: Founder) {
+        if !self.foundered {
+            self.foundered = true;
+            self.founder = Some(how);
+            self.party = None;
+        }
+    }
+
+    /// A blow still on its way as she founders, `aft` metres behind the bow tip: the
+    /// rest of the salvo that sank her. It does no more harm, but its shock counts
+    /// toward breaking her, so a broadside far too heavy for her snaps her though its
+    /// first rounds sank her.
+    pub fn shake(&mut self, aft: f32, damage: f32) {
+        if damage <= 0. {
+            return;
+        }
+        let module = self.design.module_at(aft);
+        self.holds[module].shock += damage;
+        if self.foundered && !matches!(self.founder, Some(Founder::Broken { .. })) {
+            self.founder = self.snapped().or(self.founder);
         }
     }
 }

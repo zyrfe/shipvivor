@@ -181,8 +181,8 @@ pub(super) fn list() -> Value {
         ),
         tool(
             "sink",
-            "Sink an enemy ship on the next step of the battle, with her wreck and credit.",
-            json!({ "id": id }),
+            "Sink an enemy ship on the next step of the battle, with her wreck and credit. `how` she goes down: broken in two amidships, by the bow or the stern, or rolled over to port or starboard. Without it she takes overwhelming damage, which breaks her.",
+            json!({ "id": id, "how": { "type": "string", "enum": ["broken", "bow", "stern", "port", "starboard"] } }),
             &["id"]
         ),
         tool(
@@ -257,7 +257,7 @@ pub(super) fn run(
         "replace" => replace(world, args),
         "reweigh" => reweigh(world, args),
         "damage" => damage(world, args, None),
-        "sink" => damage(world, args, Some(1e6)),
+        "sink" => sink(world, args),
         "player" => player(world, args),
         "timeline" => Ok(text(timeline(world))),
         "rewind" => rewind(world, args),
@@ -721,6 +721,27 @@ fn damage(world: &mut World, args: &Value, points: Option<f32>) -> Reply {
             left * 100.
         )
     }))
+}
+
+fn sink(world: &mut World, args: &Value) -> Reply {
+    use shipvivor_shipyard::{Founder, Side};
+    editable(world)?;
+    let id = id(args)?;
+    let how = match args.get("how").and_then(Value::as_str) {
+        None => None,
+        Some("broken") => Some(Founder::Broken { aft: 0. }),
+        Some("bow") => Some(Founder::ByTheHead),
+        Some("stern") => Some(Founder::ByTheStern),
+        Some("port") => Some(Founder::Capsized(Side::Port)),
+        Some("starboard") => Some(Founder::Capsized(Side::Starboard)),
+        Some(other) => return Err(format!("she can't go down {other:?}")),
+    };
+    world.resource_mut::<Encounter>().dev_sink(id, how)?;
+    let way = args.get("how").and_then(Value::as_str).unwrap_or("under");
+    note(world, format!("sank #{id} {way}"));
+    Ok(text(format!(
+        "#{id} is going down ({way}): she sinks on the next step of the battle."
+    )))
 }
 
 fn player(world: &mut World, args: &Value) -> Reply {
