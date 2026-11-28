@@ -33,7 +33,7 @@ pub(crate) use harbour_signals::{
 };
 pub(crate) use mainland::MainlandPlugin;
 use shipvivor_encounter::{
-    Airframe, Battery, Body, EffectKind, EnemyClass, FOOTING, FeatureKind, ISLAND_RADIUS,
+    Airframe, Battery, Body, EffectKind, EnemyClass, FOOTING, FeatureKind, LANDMARK_MODEL_RADIUS,
     IndustrialYard, Landmark, LandmarkKind, YardState,
 };
 use std::collections::HashMap;
@@ -55,7 +55,8 @@ enum Shape {
     Lighter(u8),
     PlateRigging,
     SuspendedPlate,
-    Factory(Harbour, u8, bool),
+    Factory(Harbour, u8, YardState),
+    Storehouse(u8, YardState),
     Industrial(IndustrialYard, IndustrialPart, u8),
     IndustrialRock(u8),
     Exhaust(u8),
@@ -110,6 +111,12 @@ enum Shape {
     ShotGhost(bool, u8),
     /// A light AA round: all tracer, no visible body.
     Tracer,
+    /// A close-in weapon system's round: a longer, hotter streak, so a burst reads as
+    /// one line of fire from the mount to its aircraft.
+    CiwsTracer,
+    /// A piece of an aircraft sawn apart by close-in fire: its fore body, its tail, or
+    /// its starboard wing.
+    Shred(u8),
     /// Dark smoke from a flak burst or a burning aircraft.
     FlakPuff(u8),
     Flash,
@@ -153,6 +160,9 @@ fn dock_key(id: u64, dock: usize) -> u64 {
 pub struct Kit {
     spotter: Handle<Mesh>,
     attack_plane: Handle<Mesh>,
+    /// The attack plane's pieces once it has been sawn apart, each with the point it
+    /// tumbles about.
+    shred: [(Handle<Mesh>, Vec3); 3],
     hangars: [Handle<Mesh>; 2],
     propeller: Handle<Mesh>,
     hull: Handle<Mesh>,
@@ -170,7 +180,8 @@ pub struct Kit {
     shore_battery: [Handle<Mesh>; 5],
     gun_platform: Handle<Mesh>,
     yards: HashMap<(Harbour, YardState), Handle<Mesh>>,
-    factories: HashMap<(Harbour, bool), Handle<Mesh>>,
+    stores: HashMap<YardState, Handle<Mesh>>,
+    factories: HashMap<(Harbour, YardState), Handle<Mesh>>,
     industry: HashMap<(IndustrialYard, IndustrialPart), Handle<Mesh>>,
     industrial_rock: Handle<Mesh>,
     conveyor: Handle<Mesh>,
@@ -299,11 +310,9 @@ pub fn setup(
                 (harbour, state),
                 meshes.add(harbour_models::dock(harbour, state)),
             );
-        }
-        for live in [false, true] {
             factories.insert(
-                (harbour, live),
-                meshes.add(harbour_models::factory(harbour, live)),
+                (harbour, state),
+                meshes.add(harbour_models::factory(harbour, state)),
             );
         }
     }
@@ -336,6 +345,7 @@ pub fn setup(
     cmd.insert_resource(Kit {
         spotter: meshes.add(spotter_model::plane()),
         attack_plane: meshes.add(spotter_model::raider()),
+        shred: spotter_model::raider_pieces().map(|(mesh, middle)| (meshes.add(mesh), middle)),
         hangars: [false, true].map(|live| meshes.add(harbour_models::hangar(live))),
         propeller: meshes.add(spotter_model::propeller()),
         hull: stock_hull.0.clone(),
@@ -354,6 +364,15 @@ pub fn setup(
         shore_battery: [0, 1, 2, 3, 4].map(|barrels| meshes.add(harbour_models::battery(barrels))),
         gun_platform: meshes.add(harbour_models::gun_platform()),
         yards,
+        stores: [
+            YardState::Working,
+            YardState::Damaged,
+            YardState::Burning,
+            YardState::Ruined,
+        ]
+        .map(|s| (s, meshes.add(harbour_models::storehouse(s))))
+        .into_iter()
+        .collect(),
         factories,
         industry: industrial_view::meshes(&mut meshes),
         industrial_rock: meshes.add(foreshore::industrial_rock()),
@@ -438,7 +457,7 @@ const TRACERS: [Color; 2] = [
 /// The glow in a shell's base, in shell widths across, and the least it is ever drawn:
 /// a share of the view's height in radius, and as much again for each of these inches
 /// of bore, so a far round is still a spark to follow and a heavy one a bigger spark.
-const GLOW: f32 = 1.6;
+const GLOW: f32 = 0.18;
 const GLOW_FLOOR: (f32, f32) = (0.003, 14.);
 /// A shell's ghost trail: the seconds of flight it hangs on, its radius at the head in
 /// shell widths, and the least that radius is drawn, as a share of the view's height.
@@ -543,6 +562,74 @@ fn draw_airfields(
 }
 
 /// The model a downed aircraft falls as, and its scale.
+/// An aircraft sawn apart by close-in fire, falling in pieces: the fore body dives,
+/// burning, along the path a downed aircraft takes, the tail tumbles away astern of it,
+/// and the starboard wing flutters off to the side. A floatplane has no pieces of its
+/// own and falls whole.
+fn shredded(
+    wanted: &mut HashMap<Actor, Transform>,
+    kit: &Kit,
+    e: &shipvivor_encounter::Effect,
+    age: f32,
+    frame: Airframe,
+) {
+    let (shape, scale) = downed_shape(frame);
+    let base = pose(&e.body, e.height).with_scale(Vec3::splat(scale));
+    if shape != Shape::AttackPlane {
+        let mut airframe = base;
+        airframe.rotate_local_x(-(0.12 + 0.75 * age).min(1.15));
+        wanted.insert(Actor(e.body.id, shape), airframe);
+        return;
+    }
+    let roll = if e.body.id.is_multiple_of(2) { 1. } else { -1. };
+    // Each piece: how far it has drifted from the whole, in the model's own units (a
+    // third of a metre each at an attack plane's scale), and how it has turned about
+    // its own middle.
+    let pieces = [
+        (Vec3::ZERO, pieces_turn(age, roll)),
+        (
+            Vec3::new(0., 4. * age - 20. * age * age, 16. * age),
+            Quat::from_rotation_x(6.5 * age) * Quat::from_rotation_y(roll * 2. * age),
+        ),
+        (
+            Vec3::new(18. * age, 6. * age - 24. * age * age, 4. * age),
+            Quat::from_rotation_z(-9. * age) * Quat::from_rotation_y(3.5 * age),
+        ),
+    ];
+    for (i, ((_, middle), (drift, turn))) in kit.shred.iter().zip(pieces).enumerate() {
+        let local = Mat4::from_translation(*middle + drift)
+            * Mat4::from_quat(turn)
+            * Mat4::from_translation(-*middle);
+        let piece = Transform::from_matrix(base.to_matrix() * local);
+        wanted.insert(Actor(e.body.id, Shape::Shred(i as u8)), piece);
+    }
+    // Fire where the tail was torn off, trailing black smoke.
+    let fore = Transform::from_matrix(
+        base.to_matrix()
+            * Mat4::from_translation(kit.shred[0].1)
+            * Mat4::from_quat(pieces_turn(age, roll))
+            * Mat4::from_translation(-kit.shred[0].1),
+    );
+    let tear = fore.transform_point(Vec3::new(0., 0.4, 2.));
+    let mut fire = Transform::from_translation(tear);
+    fire.scale = Vec3::splat(0.45 + 0.08 * (age * 23.).sin());
+    wanted.insert(Actor(e.body.id, Shape::Fire), fire);
+    let back = -e.body.forward();
+    for i in 0..5_u8 {
+        let k = f32::from(i) + 1.;
+        let behind = Vec3::new(back.x, 0., back.y) * (2.6 * k);
+        let lift = Vec3::Y * (0.5 + 0.7 * k * (0.3 + age));
+        let mut puff = Transform::from_translation(tear + behind + lift);
+        puff.scale = Vec3::splat((0.55 + 0.32 * k) * age.min(0.5) * 2.);
+        wanted.insert(Actor(e.body.id, Shape::FlakPuff(i)), puff);
+    }
+}
+
+/// How the fore body of a sawn-apart aircraft has turned `age` seconds into its fall.
+fn pieces_turn(age: f32, roll: f32) -> Quat {
+    Quat::from_rotation_x(-(0.2 + 1.1 * age).min(1.3)) * Quat::from_rotation_z(roll * (0.6 + 3.2 * age))
+}
+
 fn downed_shape(frame: Airframe) -> (Shape, f32) {
     match frame {
         Airframe::Spotter => (Shape::Spotter, spotter_model::ALOFT),
@@ -853,6 +940,12 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
     let v = Vec3::new;
     match key.1 {
         Shape::Spotter => part(&kit.spotter, &kit.gunmetal, Vec3::ZERO, Vec3::ONE),
+        Shape::Shred(piece) => part(
+            &kit.shred[usize::from(piece)].0,
+            &kit.gunmetal,
+            Vec3::ZERO,
+            Vec3::ONE,
+        ),
         Shape::AttackPlane | Shape::MooredPlane | Shape::MooredHarrier(_) => {
             part(&kit.attack_plane, &kit.gunmetal, Vec3::ZERO, Vec3::ONE);
             if key.1 != Shape::AttackPlane {
@@ -873,7 +966,7 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
                     part(
                         &kit.slipways[&harbour],
                         &kit.construction,
-                        Vec3::ZERO,
+                        Vec3::NEG_Z * shipvivor_encounter::QUAY_OFFSET,
                         Vec3::ONE,
                     );
                 }
@@ -897,8 +990,14 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
             kit.signals.spawn_funnel_smoke(cmd, root, mouth);
         }
         Shape::Conveyor => part(&kit.conveyor, &kit.construction, Vec3::ZERO, Vec3::ONE),
-        Shape::Factory(harbour, _, live) => part(
-            &kit.factories[&(harbour, live)],
+        Shape::Storehouse(_, state) => part(
+            &kit.stores[&state],
+            &kit.construction,
+            Vec3::ZERO,
+            Vec3::ONE,
+        ),
+        Shape::Factory(harbour, _, state) => part(
+            &kit.factories[&(harbour, state)],
             &kit.construction,
             Vec3::ZERO,
             Vec3::ONE,
@@ -1093,6 +1192,11 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
             part(&kit.ball, &kit.gold, v(0., 0., 1.1), v(0.075, 0.075, 2.2));
             part(&kit.ball, &kit.foam, v(0., 0., 0.15), v(0.09, 0.09, 0.3));
         }
+        // Long enough that the rounds of a burst, 32 m apart, run into a dashed line.
+        Shape::CiwsTracer => {
+            part(&kit.ball, &kit.gold, v(0., 0., 5.), v(0.14, 0.14, 10.));
+            part(&kit.ball, &kit.foam, v(0., 0., 1.), v(0.09, 0.09, 2.));
+        }
         Shape::FlakPuff(_) => {
             part(&kit.ball, &kit.flak, Vec3::ZERO, v(1., 0.86, 0.94));
             part(&kit.ball, &kit.flak, v(0.55, 0.3, -0.2), v(0.7, 0.62, 0.66));
@@ -1245,6 +1349,7 @@ fn draw_factories(
     port: &shipvivor_encounter::Port,
     harbour: Harbour,
     air_station: bool,
+    now: f32,
 ) {
     if harbour == Harbour::TwinMills && port.live_factories() == 2 {
         let (a, b) = (port.factory_position(0), port.factory_position(1));
@@ -1266,12 +1371,44 @@ fn draw_factories(
             foot.rotation = field_rotation(&field.field);
             foot.translation.y = airfield_models::LEVEL;
         }
+        let state = factory.state();
+        if matches!(state, YardState::Damaged | YardState::Burning) {
+            let t = (now * 0.65 + i as f32 * 0.31).fract();
+            let mut cloud = foot;
+            cloud.translation.y = port.factory_top(index) + 5. * t;
+            cloud.translation.x += 2.5 * t * t;
+            wanted.insert(
+                Actor(port.body.id, Shape::Soot(80 + i)),
+                cloud.with_scale(Vec3::splat(0.8 + 2.1 * (std::f32::consts::PI * t).sin())),
+            );
+            if state == YardState::Burning {
+                let flame = foot.mul_transform(Transform::from_xyz(
+                    1.,
+                    port.factory_top(index) - foot.translation.y - 1.,
+                    -1.,
+                ));
+                wanted.insert(
+                    Actor(port.body.id, Shape::GunFire(80 + i)),
+                    flame.with_scale(Vec3::splat(1.7)),
+                );
+            }
+        }
+        if port.is_storehouse(index) {
+            wanted.insert(Actor(port.body.id, Shape::Storehouse(i, state)), foot);
+            continue;
+        }
+        if port.industrial_yard().is_some() {
+            continue;
+        }
         if index == 0 && air_station {
+            if live {
+                foot.scale.y = (port.factory_top(index) - foot.translation.y) / 9.;
+            }
             wanted.insert(Actor(port.body.id, Shape::Hangar(live)), foot);
             continue;
         }
-        wanted.insert(Actor(port.body.id, Shape::Factory(harbour, i, live)), foot);
-        if live {
+        wanted.insert(Actor(port.body.id, Shape::Factory(harbour, i, state)), foot);
+        if state == YardState::Working {
             let chimney = foot.transform_point(harbour.chimney());
             wanted.insert(
                 Actor(port.body.id, Shape::Exhaust(i)),
@@ -1309,7 +1446,7 @@ pub fn sync(
             .iter()
             .filter(|l| l.kind != LandmarkKind::Mainland)
         {
-            let scale = island.radius / ISLAND_RADIUS;
+            let scale = island.radius / LANDMARK_MODEL_RADIUS;
             wanted.insert(
                 Actor(island.body.id, Shape::Coast(Coast::Landmark(island.kind))),
                 pose(&island.body, 0.).with_scale(Vec3::new(scale, 1., scale)),
@@ -1383,16 +1520,15 @@ pub fn sync(
             let harbour = if port.airfield().is_some() {
                 Harbour::Cannery
             } else {
-                Harbour::for_factories(port.factories().len())
+                Harbour::for_factories(port.works_count())
             };
             if let Some(kind) = port.industrial_yard() {
                 industrial_view::draw(&mut wanted, port, kind, battle.at_sea());
-            } else {
-                let air_station = battle
-                    .air_station()
-                    .is_some_and(|base| base.port == base_index);
-                draw_factories(&mut wanted, port, harbour, air_station);
             }
+            let air_station = battle
+                .air_station()
+                .is_some_and(|base| base.port == base_index);
+            draw_factories(&mut wanted, port, harbour, air_station, battle.at_sea());
             for (index, dock) in port.docks().iter().enumerate() {
                 let key = dock_key(port.body.id, index);
                 let yard = Body {
@@ -1645,25 +1781,34 @@ pub fn sync(
                 Battery::Main => Shape::MainShot,
                 Battery::Secondary => Shape::CloseShot,
                 Battery::AntiAir => Shape::Tracer,
+                Battery::Ciws => Shape::CiwsTracer,
                 Battery::Raider | Battery::EnemySecondary | Battery::Aircraft => Shape::EnemyShot,
                 Battery::Shore | Battery::Heavy => Shape::ShoreShell,
+                // The bombard shares the main shell's paint and has a stouter profile.
+                Battery::Bombard => Shape::MainShot,
             };
-            let size = if shape == Shape::Tracer {
+            let streak = matches!(shape, Shape::Tracer | Shape::CiwsTracer);
+            let size = if streak {
                 1.
             } else {
                 s.diameter / crate::ordnance::SHELL_MESH_DIAMETER
             };
+            let length = if s.battery == Battery::Bombard {
+                size * 0.67
+            } else {
+                size
+            };
             let xf = Transform::from_translation(s.position())
                 .looking_to(s.tangent(), Vec3::Y)
-                .with_scale(Vec3::splat(size));
+                .with_scale(Vec3::new(size, size, length));
             wanted.insert(Actor(s.body.id, shape), xf);
-            if shape == Shape::Tracer {
+            if streak {
                 continue;
             }
             // A shell is too small to follow far off, so its base glows and it leaves a
             // thin line hanging on its path. Neither is ever drawn under a few pixels.
             let hostile = matches!(shape, Shape::EnemyShot | Shape::ShoreShell);
-            let base = xf.translation - s.tangent() * s.diameter;
+            let base = xf.transform_point(Vec3::Z * crate::ordnance::SHELL_BASE_Z);
             let (facing, toward, view) = eye.map_or((Quat::IDENTITY, Vec3::ZERO, 0.), |eye| {
                 let to_eye = eye.0.translation - base;
                 (
@@ -1682,11 +1827,11 @@ pub fn sync(
                 (1., 1.)
             };
             let floor = GLOW_FLOOR.0 * (1. + s.calibre() / GLOW_FLOOR.1);
-            // The glow stands just clear of the shell on the eye's side, so a round
-            // coming straight in doesn't hide its own spark.
+            // Distant shots get a camera-facing spark. Up close it sits on the aft face.
+            let offset = (view * floor).min(s.diameter * 2.5);
             wanted.insert(
                 Actor(s.body.id, Shape::ShotGlow(hostile)),
-                Transform::from_translation(base + toward * s.diameter * 2.5)
+                Transform::from_translation(base + toward * offset)
                     .with_rotation(facing)
                     .with_scale(Vec3::splat(glow * (s.diameter * GLOW).max(view * floor))),
             );
@@ -1713,6 +1858,8 @@ pub fn sync(
         for e in battle.effects() {
             let age = e.age;
             match e.kind {
+                // Its flash and track are drawn by the railgun's own view.
+                EffectKind::Rail { .. } => {}
                 EffectKind::MountLost(class) => {
                     let t = age / e.kind.lifetime();
                     let mut xf = pose(&e.body, e.height + 12. * age - 14. * age * age);
@@ -1801,6 +1948,11 @@ pub fn sync(
                         wanted.insert(Actor(e.body.id, Shape::FlakPuff(i)), puff);
                     }
                 }
+                EffectKind::Shredded(frame) if e.height > 0. => {
+                    shredded(&mut wanted, &kit, e, age, frame);
+                }
+                // Its pieces went under where they struck the water.
+                EffectKind::Shredded(_) => {}
                 EffectKind::Downed(frame) => {
                     // Down on the water, the wreck lies over on a broken float, then
                     // settles by the nose and goes under.
@@ -1813,8 +1965,11 @@ pub fn sync(
                     wreck.rotate_local_x(-(0.15 + 0.5 * under));
                     wanted.insert(Actor(e.body.id, shape), wreck);
                 }
-                // The shore guns' flashes and smoke are drawn by `gunsmoke`.
-                EffectKind::Muzzle(Battery::Shore | Battery::Heavy) => {}
+                // The shore guns' flashes and smoke are drawn by `gunsmoke`, and a close-in
+                // weapon system's fire by its spinning barrels and its stream of tracer.
+                EffectKind::Muzzle(
+                    Battery::Shore | Battery::Heavy | Battery::Ciws | Battery::Bombard,
+                ) => {}
                 EffectKind::Muzzle(_) => {
                     let t = age / e.kind.lifetime();
                     let mut xf = pose(&e.body, e.height);
@@ -1901,7 +2056,10 @@ pub fn sync(
                         industrial_view::draw_tank_lid(&mut wanted, battle.ports(), e);
                     }
                 }
-                EffectKind::Demolition { .. } | EffectKind::Felled(_) | EffectKind::Toppled(_) => {
+                EffectKind::Demolition { .. }
+                | EffectKind::Felled(_)
+                | EffectKind::Toppled(_)
+                | EffectKind::Bombarded => {
                     // A hangar comes down nearly as hard as a dock, a tower lighter, and a
                     // tier of rock off a sea stack lighter still.
                     let size = match e.kind {
@@ -1910,6 +2068,8 @@ pub fn sync(
                         EffectKind::Felled(_) => 0.8,
                         EffectKind::Toppled(FeatureKind::Lighthouse) => 0.9,
                         EffectKind::Toppled(_) => 0.7,
+                        // A bombard shell throws rubble wider than a dock coming down.
+                        EffectKind::Bombarded => 1.9,
                         _ => 1.,
                     };
                     let t = age / e.kind.lifetime();
@@ -2012,5 +2172,18 @@ pub fn sync(
             halves.ensure(&mut meshes, &kit, class, station);
         }
         create(&mut cmd, &kit, &halves, key, xf);
+    }
+}
+
+impl Actor {
+    /// The id of the ship this actor draws the hull of, if it draws one.
+    pub(crate) fn hull_of(&self) -> Option<u64> {
+        matches!(self.1, Shape::Ship(_)).then_some(self.0)
+    }
+}
+impl Kit {
+    /// The mesh every enemy hull is drawn with, and the paint it wears.
+    pub(crate) fn hull_skin(&self) -> (&Handle<Mesh>, &Handle<StandardMaterial>) {
+        (&self.hull, &self.hull_paint)
     }
 }

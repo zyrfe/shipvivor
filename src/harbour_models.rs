@@ -518,23 +518,30 @@ fn supply_tracks(m: &mut Works, harbour: Harbour) {
     if harbour != Harbour::Foundry {
         return;
     }
+    let offset = shipvivor_encounter::QUAY_OFFSET;
     let east = [
-        (6., 17.),
-        (10.5, 16.9),
-        (14.4, 14.8),
-        (17.0, 11.5),
-        (17.25, 7.3),
-        (16.9, 2.7),
-        (15.4, -1.),
-        (12.2, -4.),
-        (11.0, -7.2),
-        (11., -10.1),
+        (12., 36.),
+        (22., 35.),
+        (32., 28.),
+        (35., 15.),
+        (33., -1.),
+        (31., -18.),
+        (20., -26.),
+        (11., -32.),
+        (11., -36.),
     ]
-    .map(Vec2::from);
+    .map(|(x, z)| Vec2::new(x, z + offset));
     m.supply_track(&east);
     m.plate_trolley(east[1], east[2]);
     let apron = harbour.slips()[1] - 4.76;
-    let west = [(-21.5, -3.6), (-19.6, -6.5), (-17.2, -8.6), (apron, -10.1)].map(Vec2::from);
+    let west = [
+        (-41., -17.6),
+        (-33., -19.),
+        (-26., -24.),
+        (apron, -32.),
+        (apron, -36.),
+    ]
+    .map(|(x, z)| Vec2::new(x, z + offset));
     m.supply_track(&west);
     m.plate_trolley(west[1], west[2]);
 }
@@ -568,6 +575,63 @@ pub(super) fn dock(harbour: Harbour, state: YardState) -> Mesh {
         }
         return m.finish();
     }
+    // Ribbed caisson and its lifting drums close the landward head of the slip.
+    let sill = if state == YardState::Burning {
+        0.85
+    } else {
+        2.8
+    };
+    m.slab(v(0., sill * 0.5, 5.04), v(8.8, sill, 0.52), MARINE_BLUE);
+    for x in [-3.8, -1.9, 0., 1.9, 3.8] {
+        m.slab(v(x, sill * 0.5, 4.69), v(0.23, sill, 0.26), STEEL);
+    }
+    for x in [-4.9, 4.9] {
+        let drum = v(x, sill + 0.15, 4.5);
+        m.tube(
+            drum - Vec3::X * 0.72,
+            drum + Vec3::X * 0.72,
+            0.53,
+            0.53,
+            OXIDE,
+        );
+        m.girder(drum, v(x.signum() * 3.1, sill * 0.65, 4.61), 0.14, IRON);
+    }
+    // Pump gallery along the starboard coping. Twin elbow pipes feed the sump,
+    // with a guarded service walk above the valve chests.
+    let gallery = if state == YardState::Burning {
+        1.1
+    } else {
+        2.9
+    };
+    m.slab(
+        v(5.65, gallery * 0.5, 1.2),
+        v(2.55, gallery, 6.7),
+        MARINE_BLUE,
+    );
+    m.slab(v(5.65, gallery, 1.2), v(2.69, 0.22, 6.88), STEEL);
+    for z in [-1.25, 1.2, 3.65] {
+        let elbow = v(4.18, gallery * 0.73, z);
+        m.tube(elbow, elbow + Vec3::X * 1.1, 0.32, 0.32, OXIDE);
+        m.tube(elbow - Vec3::Y * gallery, elbow, 0.32, 0.32, OXIDE);
+        m.stack(elbow - Vec3::Y * 0.44, 0.13, 0.46, 0.46, IRON);
+        if state == YardState::Working {
+            m.slab(v(5.65, gallery + 0.52, z), v(1.45, 0.86, 1.1), IRON);
+            for slat in [-0.36, 0., 0.36] {
+                m.slab(
+                    v(5.65 + slat, gallery + 0.96, z),
+                    v(0.18, 0.09, 0.86),
+                    STEEL,
+                );
+            }
+        }
+    }
+    if state != YardState::Burning {
+        m.rails(
+            v(6.88, gallery + 0.11, -2.),
+            v(6.88, gallery + 0.11, 4.45),
+            4,
+        );
+    }
     let hoist = flag_hoist(state);
     let top = hoist.y;
     m.girder(v(hoist.x, 0., hoist.z), hoist, 0.24, STRIPE);
@@ -589,6 +653,26 @@ pub(super) fn dock(harbour: Harbour, state: YardState) -> Mesh {
             _ => MARINE_BLUE,
         };
         let crown = v(-3.25, top - 1.3, 1.);
+        if state != YardState::Burning {
+            // The operator looks down the ways from a glazed cab on the crane leg.
+            let floor = crown + v(-0.65, -4.1, 0.8);
+            m.slab(floor, v(4.22, 0.32, 3.34), STEEL);
+            m.slab(floor + v(0., 0.77, 0.25), v(2.9, 1.45, 2.38), beam);
+            m.slab(floor + v(0., 1.93, 0.25), v(2.78, 0.88, 2.29), GLAZING);
+            m.slab(floor + v(0., 2.44, 0.25), v(3.27, 0.22, 2.70), TIN);
+            for x in [-1.36, 0., 1.36] {
+                m.slab(floor + v(x, 1.91, -0.92), v(0.12, 1., 0.12), IRON);
+            }
+            m.rails(floor + v(-2., 0.18, -1.55), floor + v(2., 0.18, -1.55), 3);
+            for z in [-0.95, 1.1] {
+                m.girder(
+                    floor + v(-1.9, -0.12, z),
+                    floor + v(0.2, -2.7, z),
+                    0.30,
+                    IRON,
+                );
+            }
+        }
         // A leaning timber derrick above the cannery slip.
         // At the twin mills a steel hammerhead overhangs the slip on just one side.
         for z in [-3.8, 4.2] {
@@ -615,8 +699,6 @@ pub(super) fn dock(harbour: Harbour, state: YardState) -> Mesh {
             m.girder(heel, tip, 1.05, beam);
             m.girder(crown - Vec3::Y * 3.5, tip, 0.47, beam);
             m.slab(heel - Vec3::Y * 0.78, v(1.85, 1.75, 2.28), CONCRETE);
-            m.slab(crown - Vec3::Y * 1.7, v(2.4, 1.7, 2.48), MARINE_BLUE);
-            m.slab(crown + v(0., -1.48, -1.26), v(1.85, 0.62, 0.12), WINDOW);
         }
         if working {
             let hook = tip - Vec3::Y * 4.6;
@@ -1318,24 +1400,111 @@ pub(super) fn hangar(live: bool) -> Mesh {
     w.finish()
 }
 
+/// A row of masonry stores with a reinforced concrete frame. Each roof bay can
+/// expose the stock and trusses behind the loading doors as its neighbours fall.
+pub(super) fn storehouse(state: YardState) -> Mesh {
+    let mut m = Works::default();
+    let v = Vec3::new;
+    if state == YardState::Ruined {
+        m.rubble(8.7, 3.9);
+        return m.finish();
+    }
+    let bays = match state {
+        YardState::Working => 4,
+        YardState::Damaged => 2,
+        _ => 0,
+    };
+    for bay in 0..4 {
+        let x = -6.45 + bay as f32 * 4.3;
+        let height = if bay < bays {
+            5.8
+        } else {
+            1.8 + 0.55 * bay as f32
+        };
+        for z in [-3.65, 3.65] {
+            m.slab(v(x, height / 2., z), v(4.28, height, 0.44), BRICK);
+            m.slab(
+                v(x - 1.86, height / 2., z),
+                v(0.58, height + 0.35, 0.72),
+                CONCRETE,
+            );
+            if bay < bays {
+                m.slab(v(x + 0.21, 1.85, z * 1.066), v(2.6, 3.7, 0.1), IRON);
+                m.slab(v(x + 0.21, 4.8, z * 1.066), v(2.6, 0.67, 0.1), WINDOW);
+            }
+        }
+        if bay < bays {
+            m.slab(v(x, height, 0.), v(4.36, 0.45, 7.98), CONCRETE);
+            let cap = if state == YardState::Working {
+                1.55
+            } else {
+                0.52
+            };
+            m.slab(v(x, 6.02 + cap / 2., 0.), v(3.45, cap, 2.6), TIN);
+        } else {
+            m.girder(v(x - 1.9, height, -3.65), v(x + 1.4, 0.6, 2.7), 0.35, CHAR);
+        }
+        if bay == 0 || bay == 3 {
+            m.slab(
+                v(x + if bay == 0 { -2. } else { 2. }, height / 2., 0.),
+                v(0.34, height, 7.4),
+                BRICK,
+            );
+        }
+    }
+    m.finish()
+}
+
 /// The source of the plume is the open lip of the stack on each working building.
-pub(super) fn factory(harbour: Harbour, live: bool) -> Mesh {
+pub(super) fn factory(harbour: Harbour, state: YardState) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     let lip = harbour.chimney();
     m.pile_deck();
-    if !live {
+    if state == YardState::Ruined {
         m.rubble(3.9, 3.9);
         m.stack(v(lip.x, 0.17, lip.z), 1.05, 0.91, 0.82, CHAR);
         return m.finish();
     }
 
-    match harbour {
-        Harbour::Cannery => m.cannery(),
-        Harbour::TwinMills => m.tidal_mill(),
-        Harbour::Foundry => m.foundry_hall(),
+    if state == YardState::Burning {
+        // A roofless shell with the far corner standing and the near wall breached.
+        m.rubble(3.7, 3.5);
+        for (bay, height) in [4.3, 3.7, 1.2, 2.4].into_iter().enumerate() {
+            let z = -2.7 + bay as f32 * 1.8;
+            m.slab(v(-3.45, height * 0.5, z), v(0.48, height, 1.8), BRICK);
+            m.slab(
+                v(3.45, height * 0.32, -z),
+                v(0.47, height * 0.64, 1.8),
+                CHAR,
+            );
+        }
+        m.girder(v(-3.5, 3.5, -1.8), v(2., 0.85, -0.3), 0.28, IRON);
+        m.stack(v(lip.x, 0., lip.z), 3.8, 0.88, 0.7, BRICK);
+        return m.finish();
     }
-    m.chimney(harbour);
+    let damaged = state == YardState::Damaged;
+    match harbour {
+        Harbour::Cannery => m.cannery(damaged),
+        Harbour::TwinMills => m.tidal_mill(damaged),
+        Harbour::Foundry => m.foundry_hall(damaged),
+    }
+    if state == YardState::Working {
+        m.chimney(harbour);
+    } else {
+        m.stack(v(lip.x, 0., lip.z), 7.55, 0.85, 0.61, BRICK);
+        // Split masonry and blackened lintels on both gables.
+        for side in [-1., 1.] {
+            let z = side * 3.83;
+            for (x, y, nx, ny) in [
+                (-1.6, 3.6, -0.7, 2.8),
+                (-0.7, 2.8, -1., 2.3),
+                (-1., 2.3, 0.3, 1.),
+            ] {
+                m.girder(v(x, y, z), v(nx, ny, z), 0.21, CHAR);
+            }
+        }
+    }
     m.finish()
 }
 
@@ -1361,8 +1530,13 @@ mod tests {
                     "{state:?}: visible roof {top} m, target roof {roof} m"
                 );
             }
-            for (live, roof) in [(true, 12.2), (false, 4.5)] {
-                let top = factory(harbour, live).get_aabb().unwrap().max().y + 3.2;
+            for (state, roof) in [
+                (YardState::Working, 12.2),
+                (YardState::Damaged, 10.8),
+                (YardState::Burning, 7.6),
+                (YardState::Ruined, 4.5),
+            ] {
+                let top = factory(harbour, state).get_aabb().unwrap().max().y + 3.2;
                 assert!((top - roof).abs() < 0.5);
             }
         }

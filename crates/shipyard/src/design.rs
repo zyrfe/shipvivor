@@ -125,6 +125,8 @@ pub enum Component {
     Catapult,
     /// A trainable box launcher that fires guided missiles at the nearest enemy.
     MissileRack,
+    /// A squat, huge-bore howitzer that lobs its shells onto the works ashore on its own.
+    Bombard,
 }
 
 /// Missiles a rack fires together, the damage each does, how far they reach and the
@@ -187,10 +189,37 @@ impl Default for Torpedoes {
     }
 }
 
+/// How her heavy bombard is fitted out: the seconds it takes to load, the damage its
+/// shell does to the works it lands on, and how far it lobs one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bombardment {
+    pub reload: f32,
+    pub damage: u16,
+    pub reach: f32,
+}
+impl Bombardment {
+    /// A shell every 18 s that brings a stout drydock down in three, out to 720 m: she
+    /// must close the shore to use it.
+    pub const STOCK: Self = Self {
+        reload: 18.,
+        damage: 10,
+        reach: 720.,
+    };
+}
+impl Default for Bombardment {
+    fn default() -> Self {
+        Self::STOCK
+    }
+}
+
 impl Component {
     pub fn slot(self) -> Slot {
         match self {
-            Self::MainGun | Self::Director | Self::Catapult | Self::MissileRack => Slot::Centre,
+            Self::MainGun
+            | Self::Director
+            | Self::Catapult
+            | Self::MissileRack
+            | Self::Bombard => Slot::Centre,
             Self::CloseGun => Slot::Side,
             Self::TorpedoRack => Slot::Tubes,
             Self::Engine | Self::Magazine => Slot::Bay,
@@ -205,7 +234,11 @@ impl Component {
     pub fn weapon(self) -> bool {
         matches!(
             self,
-            Self::MainGun | Self::CloseGun | Self::TorpedoRack | Self::MissileRack
+            Self::MainGun
+                | Self::CloseGun
+                | Self::TorpedoRack
+                | Self::MissileRack
+                | Self::Bombard
         )
     }
 
@@ -219,6 +252,7 @@ impl Component {
             Self::Magazine => 0.3,
             Self::Catapult => 0.2,
             Self::MissileRack => 0.3,
+            Self::Bombard => 0.5,
         }
     }
 
@@ -237,6 +271,7 @@ impl Component {
             Self::Magazine => 0.6 * structure,
             Self::Catapult => 6. * strength,
             Self::MissileRack => 7. * strength,
+            Self::Bombard => 12. * strength,
         }
     }
 }
@@ -254,6 +289,9 @@ pub struct Gunhouse {
     /// How many barbette steps the turrets stand above the deck. A turret fires over a
     /// centreline turret that stands lower than itself.
     pub tier: u8,
+    /// Rebuilt as the light cruiser's railgun: one long rail in place of its barrels,
+    /// whose slug goes clean through whatever it strikes.
+    pub rail: bool,
 }
 impl Default for Gunhouse {
     /// A single four-inch gun on the deck.
@@ -262,6 +300,7 @@ impl Default for Gunhouse {
             barrels: TurretLayout::Single,
             bore: 4,
             tier: 0,
+            rail: false,
         }
     }
 }

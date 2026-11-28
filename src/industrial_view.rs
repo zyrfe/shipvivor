@@ -33,7 +33,7 @@ pub(super) fn draw(
     let hall = at(port.industrial_center(), 3.2);
     let collapse = port.industrial_collapse();
     let progress = (collapse.unwrap_or(0.) / 2.8).clamp(0., 1.);
-    let stage = (progress * 3.9) as u8;
+    let stage = port.industrial_stage();
     wanted.insert(key(IndustrialPart::Hall(stage), 0), hall);
     wanted.insert(key(IndustrialPart::Heat(stage), 0), hall);
     let machine = harbour_models::machine_pose(kind, progress, now);
@@ -51,7 +51,7 @@ pub(super) fn draw(
             Transform::from_translation(chimney),
         );
     }
-    for (i, factory) in port.factories().iter().enumerate() {
+    for (i, factory) in port.factories()[..port.works_count()].iter().enumerate() {
         let ruined = !factory.live();
         let part = if i == IndustrialYard::FUEL_TANK {
             IndustrialPart::Fuel(ruined)

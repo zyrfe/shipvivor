@@ -129,9 +129,9 @@ fn the_passage_chart_and_enemy_air_cover_follow_the_passages_actually_sailed() {
     for (lane, (&anchorage, key)) in offered.iter().zip(keys).enumerate() {
         let mut app = headless_game();
         let w = app.world_mut();
-        press(w, KeyCode::Enter);
+        press(w, KeyCode::KeyN);
         assert_eq!(w.resource::<Campaign>().screen(), Screen::Departure);
-        let mut pins = w.query_filtered::<(&ui::Action, &mut bevy::ui::RelativeCursorPosition), With<ui::passage_chart::ChartName>>();
+        let mut pins = w.query_filtered::<(&ui::Action, &mut bevy::ui::RelativeCursorPosition), With<ui::departure::Strip>>();
         assert_eq!(pins.iter(w).count(), offered.len());
         for (action, mut cursor) in pins.iter_mut(w) {
             cursor.cursor_over = *action == ui::Action::Depart(anchorage);
@@ -151,13 +151,18 @@ fn the_passage_chart_and_enemy_air_cover_follow_the_passages_actually_sailed() {
         );
         assert!(w.resource::<Encounter>().flagship().is_none());
         assert!(w.resource::<Encounter>().air_station().is_none());
+        // Paused, she sees the sea she is in, large, and none of the run's passages:
+        // those wait for the yard's chart table.
         press(w, KeyCode::Escape);
+        assert_eq!(
+            w.query_filtered::<(), With<crate::minimap::PauseChart>>()
+                .iter(w)
+                .count(),
+            1
+        );
         let mut labels = w.query::<&Text>();
-        for stage in [anchorage, Stage::CrownDeep]
-            .into_iter()
-            .chain(charted(TEST_SEED, 2).unwrap())
-        {
-            assert!(labels.iter(w).any(|label| label.0 == stage.mission().name));
+        for stage in charted(TEST_SEED, 2).unwrap() {
+            assert!(!labels.iter(w).any(|label| label.0 == stage.mission().name));
         }
         press(w, KeyCode::Escape);
         // Every leg but the last earns its three stars, and each yard charts the next
@@ -231,7 +236,8 @@ fn the_passage_chart_and_enemy_air_cover_follow_the_passages_actually_sailed() {
             });
             assert_eq!(raid, Some(shipvivor_encounter::AirRaid::Bomb));
         }
-        press(w, KeyCode::Escape);
+        // The passage chart under Tab names only the anchorage she sailed from.
+        press(w, KeyCode::Tab);
         let mut plotted = w.query_filtered::<&Text, With<ui::passage_chart::ChartName>>();
         for port in offered {
             assert_eq!(
@@ -239,6 +245,12 @@ fn the_passage_chart_and_enemy_air_cover_follow_the_passages_actually_sailed() {
                 port == anchorage
             );
         }
+        {
+            let mut run = w.resource_mut::<Campaign>();
+            run.chart_roll = None;
+            run.mode = Mode::Patrol;
+        }
+        press(w, KeyCode::Escape);
         press(w, KeyCode::KeyM);
         start_in_narrows(w);
         assert_eq!(w.resource::<Campaign>().passage(), None);
@@ -250,7 +262,7 @@ fn the_passage_chart_and_enemy_air_cover_follow_the_passages_actually_sailed() {
 fn the_departure_chart_waits_for_a_choice_on_new_and_replayed_runs() {
     let mut app = headless_game();
     let w = app.world_mut();
-    press(w, KeyCode::Enter);
+    press(w, KeyCode::KeyN);
     press(w, KeyCode::Enter);
     for _ in 0..60 {
         w.run_schedule(FixedUpdate);
@@ -260,7 +272,7 @@ fn the_departure_chart_waits_for_a_choice_on_new_and_replayed_runs() {
     assert_eq!(w.resource::<ChartSeeds>().peek(), TEST_SEED);
     press(w, KeyCode::Escape);
     assert_eq!(w.resource::<Campaign>().screen(), Screen::Title);
-    press(w, KeyCode::Enter);
+    press(w, KeyCode::KeyN);
     press(w, KeyCode::Digit3);
     let first = shipvivor_campaign::anchorages(TEST_SEED);
     assert_eq!(w.resource::<Campaign>().stage, first[2]);
@@ -283,7 +295,7 @@ fn the_departure_chart_waits_for_a_choice_on_new_and_replayed_runs() {
 /// seed's first chart doesn't offer them, so this clicks a pin for them, as the chart
 /// would for a seed that did.
 fn start_in_narrows(world: &mut World) {
-    press(world, KeyCode::Enter);
+    press(world, KeyCode::KeyN);
     assert_eq!(world.resource::<Campaign>().screen(), Screen::Departure);
     let pin = world
         .spawn((
@@ -366,7 +378,7 @@ fn open_charts_resize_with_the_window_and_stowing_restores_the_bridge_scale() {
     let w = app.world_mut();
     let mut windows = w.query::<&mut Window>();
     windows.single_mut(w).unwrap().resolution.set(1000., 650.);
-    press(w, KeyCode::Enter);
+    press(w, KeyCode::KeyN);
     let compact = w.resource::<UiScale>().0;
     windows.single_mut(w).unwrap().resolution.set(1920., 1080.);
     w.run_schedule(Update);
@@ -760,7 +772,7 @@ fn a_run_reaches_the_regent_through_the_helm_and_keeps_its_refits() {
         .map(|text| text.0.clone())
         .collect();
     for &card in &hand {
-        let name = cards::face(card, before, w.resource::<Campaign>().ship.design()).name;
+        let name = cards::face(card, before, w.resource::<Campaign>().ship.design(), w.resource::<Campaign>().hull.protection()).name;
         assert!(card_labels.iter().any(|text| text.contains(name)), "{name}");
     }
     let gems: usize = hand
@@ -979,13 +991,19 @@ pub(crate) fn shell_works(battle: &mut shipvivor_encounter::Battle, index: usize
                 at + 90. * Vec2::from_angle(turn).rotate(front)
             })
             .find(|&from| {
-                let eye = from.extend(8.).xzy();
-                let sight = battle.sight(eye, (mark - eye).normalize(), at);
-                battle.navigable_position(from, 12.).distance(from) < 0.01
-                    && match works {
+                let clear = |eye: Vec3| {
+                    let sight = battle.sight(eye, (mark - eye).normalize(), at);
+                    match works {
                         Works::Dock(j) => sight.yard == Some((index, j)),
                         Works::Factory(j) => sight.factory == Some((index, j)),
                     }
+                };
+                // Check from the forward gun as well as the bridge. A low round
+                // can hit rubble that the sight can see over.
+                let bow = from + (at - from).normalize() * 10.;
+                battle.navigable_position(from, 12.).distance(from) < 0.01
+                    && clear(from.extend(8.).xzy())
+                    && clear(bow.extend(2.14).xzy())
             })
     };
     let mut from =
@@ -1419,9 +1437,10 @@ fn chart_and_telegraph_follow_the_playable_sector() {
     w.resource_mut::<Campaign>().elapsed += 1.;
     w.run_schedule(Update);
     assert!(pixels(w) != before);
+    // Paused, the same chart stands large beside the orders.
     press(w, KeyCode::Escape);
     assert!(
-        !w.query::<&ImageNode>()
+        w.query_filtered::<&ImageNode, With<minimap::PauseChart>>()
             .iter(w)
             .any(|node| node.image == chart)
     );
@@ -3626,7 +3645,7 @@ fn pumps_come_in_a_hand_or_from_the_engine_bay_and_reach_the_ship() {
     // The card says how far the crew's pumps hold a holed module dry: down to 40% of its
     // structure on the stock pumps at her crew's pace, and 31% with half as much again.
     let run = w.resource::<Campaign>();
-    let face = cards::face(Card::Pumps, run.fittings, run.ship.design());
+    let face = cards::face(Card::Pumps, run.fittings, run.ship.design(), run.hull.protection());
     let figures: Vec<_> = face
         .stats
         .iter()
@@ -3716,6 +3735,42 @@ fn every_enemy_class_has_a_hull_model_and_a_gun_model() {
         assert!(guns[0] > 0, "{class:?} has no gun");
         assert!(guns.is_sorted_by(|a, b| a < b), "{class:?}: {guns:?}");
     }
+}
+
+#[test]
+fn radar_installs_the_matching_array_and_long_base_optics_raise_the_director() {
+    let mut app = headless_game();
+    let w = app.world_mut();
+    start_in_narrows(w);
+    let mut radars = w.query_filtered::<(Entity, &Visibility), With<scene::radar::Radar>>();
+    let mut tower = w.query_filtered::<&Visibility, With<scene::RangeTower>>();
+    let mut bar = w.query_filtered::<&Transform, With<scene::RangefinderBar>>();
+    let mut previous = Vec::new();
+    for rank in 0..=3 {
+        w.resource_mut::<Campaign>().fittings.radar = rank;
+        w.run_schedule(Update);
+        let visible: Vec<_> = radars
+            .iter(w)
+            .filter(|(_, shown)| **shown == Visibility::Inherited)
+            .map(|(entity, _)| entity)
+            .collect();
+        assert_eq!(visible.len(), [0, 1, 1, 2][usize::from(rank)]);
+        if rank == 2 {
+            assert_ne!(visible, previous, "air search replaces the smaller aerial");
+        } else if rank == 3 {
+            assert!(
+                visible.contains(&previous[0]),
+                "the fixed panels supplement air search"
+            );
+        }
+        previous = visible;
+    }
+    assert_eq!(*tower.single(w).unwrap(), Visibility::Hidden);
+    let compact = bar.single(w).unwrap().scale.x;
+    w.resource_mut::<Campaign>().fittings.rangefinders = 1;
+    w.run_schedule(Update);
+    assert_eq!(*tower.single(w).unwrap(), Visibility::Inherited);
+    assert!(bar.single(w).unwrap().scale.x > compact);
 }
 
 #[test]

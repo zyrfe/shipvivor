@@ -52,6 +52,8 @@ pub const MAX_LENGTH: f32 = 5. * ShipBeam::BROADEST.most_modules() as f32;
 /// Yard points to rebuild her hull as the next class up. It is the biggest job the yard
 /// does, and usually more than one leg pays for.
 pub const HULL_STEP: u16 = 12;
+/// Yard points for a rank of torpedo bulges, along her whole waterline.
+pub const BULGES_PRICE: u16 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeckModule {
@@ -125,6 +127,8 @@ impl DockModule {
             Self::Reserve | Self::Floatplane => 3,
             Self::Missiles | Self::EngineRoom => 4,
             Self::Turret => 5,
+            // A gun bigger than any turret's, on a section of its own.
+            Self::Bombard => 6,
         }
     }
     /// The most sections of this kind one hull carries. Turrets are counted by
@@ -135,6 +139,8 @@ impl DockModule {
                 MAX_SECTIONS_PER_KIND
             }
             Self::Turret => MAX_GUN_STATIONS,
+            // One howitzer does the work: a second would only crowd her deck.
+            Self::Bombard => 1,
         }
     }
     /// The lightest class of hull that has room for it. Missile magazines need a heavy
@@ -210,10 +216,19 @@ pub enum DockJob {
     Tubes {
         at: usize,
     },
+    /// Rebuild the light cruiser's bow turret, on module `at`, as a railgun: one long
+    /// rail whose slug goes clean through whatever it meets.
+    Railgun {
+        at: usize,
+    },
 }
 
 /// Yard points for a set of torpedo tubes.
 pub const TUBES_PRICE: u16 = 4;
+/// Yard points for the railgun: the dearest single job the yard does.
+pub const RAILGUN_PRICE: u16 = 16;
+/// The lightest hull that carries a railgun: its capacitors want a heavy cruiser's.
+pub const RAILGUN_BEAM: ShipBeam = ShipBeam::HeavyCruiser;
 /// The refits of her torpedoes, offered where her tubes stand and dealt only while she
 /// carries some.
 pub const TORPEDO_FITTINGS: [Card; 3] = [
@@ -225,7 +240,12 @@ pub const TORPEDO_FITTINGS: [Card; 3] = [
 impl Run {
     /// Work on the hull as a whole rather than on any one section of her.
     pub fn hull_jobs(&self) -> Vec<DockJob> {
-        vec![DockJob::WidenBeam, DockJob::Fitting(Card::Armor)]
+        let mut jobs = vec![DockJob::WidenBeam, DockJob::Fitting(Card::Armor)];
+        // The heavy destroyer's bulges go on the whole hull, as plate does.
+        if self.hull.takes(Card::TorpedoBulges) {
+            jobs.push(DockJob::Fitting(Card::TorpedoBulges));
+        }
+        jobs
     }
 
     /// Where a new section goes when no other place is asked for: ahead of the after
@@ -283,13 +303,20 @@ impl Run {
             // This bay's own turrets: their bore, their barrels and how high they stand.
             let bore = module.gunhouse.bore;
             jobs.extend(CALIBRES.map(|to| DockJob::Calibre { at, from: bore, to }));
+            // A rail has no barrels to add or take away.
             let from = module.gunhouse.barrels;
-            jobs.extend(
-                [from.more(), from.fewer()]
-                    .into_iter()
-                    .flatten()
-                    .map(|to| DockJob::Barrels { at, from, to }),
-            );
+            if !module.gunhouse.rail {
+                jobs.extend(
+                    [from.more(), from.fewer()]
+                        .into_iter()
+                        .flatten()
+                        .map(|to| DockJob::Barrels { at, from, to }),
+                );
+            }
+            // The cruiser's bow turret can be rebuilt as her railgun.
+            if self.rail_bay() == Some(at) && !module.gunhouse.rail {
+                jobs.push(DockJob::Railgun { at });
+            }
             let tier = module.gunhouse.tier;
             if self.overlooked(at) {
                 jobs.push(DockJob::Barbette {
@@ -330,8 +357,16 @@ impl Run {
                 ]
                 .map(DockJob::Fitting),
             );
-            // The AA guns stand on the bridge wings and abaft the funnel.
+            // The AA guns stand on the bridge wings and abaft the funnel. The light
+            // cruiser's search radar goes up her mast, and her pom-poms come out for
+            // close-in weapon systems once she carries enough of them.
             jobs.extend([MoreAntiAir, HeavyAntiAir, QuickAntiAir].map(DockJob::Fitting));
+            jobs.extend(
+                crate::CRUISER_AIR
+                    .into_iter()
+                    .filter(|&card| self.has_room(card))
+                    .map(DockJob::Fitting),
+            );
         }
         if carries(Component::Engine) {
             jobs.push(DockJob::Fitting(Turbines));
@@ -341,6 +376,9 @@ impl Run {
         // The strike craft are refitted on every rack and every plane alike.
         if carries(Component::MissileRack) {
             jobs.extend([MoreLaunchers, MoreMissiles].map(DockJob::Fitting));
+        }
+        if carries(Component::Bombard) {
+            jobs.extend([BombardLoaders, BombardShells].map(DockJob::Fitting));
         }
         if carries(Component::Catapult) {
             jobs.extend([MorePlanes, MoreBombs].map(DockJob::Fitting));
@@ -461,12 +499,16 @@ impl Run {
             _ if TORPEDO_FITTINGS.contains(&card) => {
                 self.ship.design().count(Component::TorpedoRack) > 0
             }
+            Card::BombardLoaders | Card::BombardShells => {
+                self.ship.design().count(Component::Bombard) > 0
+            }
             Card::MoreSecondaries => self.fittings.secondaries().per_side < self.wing_room(),
             // Where her class carries them at all: see `beam_wanted`.
             Card::SecondaryTurrets if self.fittings.gunhouse_bore().is_some() => {
                 self.fittings.gunhouses().per_side < self.gunhouse_room()
             }
             Card::MoreAntiAir => self.fittings.anti_air().mounts + 2 <= self.aa_room(),
+            Card::Ciws => self.fittings.aa_mounts >= crate::CIWS_AFTER,
             Card::MorePlanes => self.fittings.strike_craft().planes < self.plane_room(),
             _ => true,
         }
@@ -487,7 +529,11 @@ impl Run {
     fn room_refusal(&self, card: Card) -> Option<Refusal> {
         // Tubes are fitted section by section, where the torpedo work is then offered,
         // and no yard gives another hull the cruiser's gunnery.
-        if TORPEDO_FITTINGS.contains(&card) || crate::CRUISER_GUNNERY.contains(&card) {
+        if TORPEDO_FITTINGS.contains(&card)
+            || crate::CRUISER_GUNNERY.contains(&card)
+            || crate::DESTROYER_REFITS.contains(&card)
+            || crate::CRUISER_AIR.contains(&card)
+        {
             return None;
         }
         if card == Card::MorePlanes {
@@ -530,7 +576,9 @@ impl Run {
             DockJob::WidenBeam => self.widen_refusal(),
             DockJob::Fitting(Card::Armor) => self.armor_refusal(),
             DockJob::Fitting(card) if !self.has_room(card) => self.room_refusal(card),
-            DockJob::Fitting(Card::SecondaryTurrets) | DockJob::Replace { .. }
+            DockJob::Fitting(Card::SecondaryTurrets | Card::TorpedoBulges)
+            | DockJob::Replace { .. }
+            | DockJob::Railgun { .. }
                 if self.beam_class() < self.beam_wanted(job) =>
             {
                 Some(Refusal::Beam(self.beam_wanted(job)))
@@ -549,6 +597,9 @@ impl Run {
                 .unwrap_or(ShipBeam::BROADEST),
             DockJob::Replace { with, .. } => with.beam(),
             DockJob::Insert { module, .. } => module.beam(),
+            // A bulge wants a battleship's hull to swell out from.
+            DockJob::Fitting(Card::TorpedoBulges) => ShipBeam::Battleship,
+            DockJob::Railgun { .. } => RAILGUN_BEAM,
             _ => ShipBeam::Escort,
         }
     }
@@ -631,6 +682,9 @@ impl DockJob {
             } => 2 * EXCHANGE,
             Self::Replace { .. } => EXCHANGE,
             Self::Tubes { .. } => TUBES_PRICE,
+            Self::Railgun { .. } => RAILGUN_PRICE,
+            // Bulges are built along the whole of a battleship's waterline.
+            Self::Fitting(Card::TorpedoBulges) => BULGES_PRICE,
             Self::Fitting(_) => 2,
         }
     }
@@ -689,6 +743,7 @@ impl Run {
             _ if m.fit.contains(&Component::MainGun) => DeckModule::CentreBattery.name(),
             _ if m.fit.contains(&Component::Catapult) => DockModule::Floatplane.name(),
             _ if m.fit.contains(&Component::MissileRack) => DockModule::Missiles.name(),
+            _ if m.fit.contains(&Component::Bombard) => DockModule::Bombard.name(),
             _ => DeckModule::Reserve.name(),
         }
     }
@@ -849,6 +904,7 @@ impl Run {
                 let house = module.gunhouse;
                 // A heavier cradle must still carry the bore the turret has.
                 if !module.fit.contains(&Component::MainGun)
+                    || house.rail
                     || house.barrels != from
                     || to == from
                     || (to > from && self.cradle_at(at, to) < house.bore)
@@ -922,8 +978,40 @@ impl Run {
                 }
                 design.fit(at, Component::TorpedoRack).ok()?;
             }
+            DockJob::Railgun { at } => {
+                let house = design.modules().get(at)?.gunhouse;
+                if self.rail_bay() != Some(at)
+                    || house.rail
+                    || self.beam_class() < RAILGUN_BEAM
+                {
+                    return None;
+                }
+                design
+                    .rearm(
+                        at,
+                        Gunhouse {
+                            rail: true,
+                            barrels: TurretLayout::Single,
+                            ..house
+                        },
+                    )
+                    .ok()?;
+            }
         }
         Some(design)
+    }
+
+    /// The bay whose turret the yard can rebuild as her railgun: the bow turret of a
+    /// ship of the cruiser's line, so long as she has no rail already.
+    pub fn rail_bay(&self) -> Option<usize> {
+        let design = self.ship.design();
+        let modules = design.modules();
+        if !self.hull.rails() || modules.iter().any(|m| m.gunhouse.rail && m.fit.contains(&Component::MainGun)) {
+            return None;
+        }
+        modules
+            .iter()
+            .position(|m| !m.frame.abreast() && m.fit.contains(&Component::MainGun))
     }
 
     pub fn projected_fittings(&self, job: DockJob) -> Fittings {
@@ -970,6 +1058,10 @@ impl Run {
             DockJob::Move { from, to } => self.ship.move_module(from, to),
             DockJob::Replace { at, with } => self.ship.replace_module(at, self.rebuilt(at, with)),
             DockJob::Tubes { at } => self.ship.fit_tubes(at).map(|_| ()),
+            DockJob::Railgun { at } => {
+                let planned = self.projected_design(job).expect("a legal job");
+                self.ship.rearm(at, planned.modules()[at].gunhouse)
+            }
             DockJob::Barrels { at, .. }
             | DockJob::Barbette { at, .. }
             | DockJob::Calibre { at, .. } => {
@@ -1141,7 +1233,7 @@ mod tests {
         let torpedoes = run.fittings.torpedoes();
         assert_eq!(torpedoes.guidance, 4);
         assert!((torpedoes.reload - crate::drilled(3)).abs() < 1e-5);
-        assert!((torpedoes.run - 1.4).abs() < 1e-5);
+        assert!((torpedoes.run - 1.8).abs() < 1e-5);
     }
 
     #[test]
@@ -1447,7 +1539,7 @@ mod tests {
         assert_eq!(run.refusal(armor), None);
         assert!(run.refit_in_dock(armor));
         // On the light cruiser's three quarters of an inch of stock plate.
-        assert_eq!(run.ship.design().protection().thickness, 7.5);
+        assert_eq!(run.ship.design().protection().thickness, 4.125);
     }
 
     #[test]
@@ -2274,5 +2366,153 @@ mod tests {
         assert_eq!(run.refusal(more), None);
         assert!(run.refit_in_dock(more) && run.refit_in_dock(more));
         assert_eq!(run.fittings.secondaries().per_side, 8);
+    }
+}
+
+#[cfg(test)]
+mod rail_tests {
+    use super::*;
+    use crate::StartingHull;
+
+    fn docked(points: u16, hull: StartingHull) -> Run {
+        let mut run = Run::default().with_hull(hull);
+        run.clear();
+        run.points = points;
+        run
+    }
+
+    #[test]
+    fn only_the_cruisers_bow_turret_becomes_a_railgun_and_only_on_a_heavy_cruisers_hull() {
+        let mut run = docked(40, StartingHull::LightCruiser);
+        let bow = run.rail_bay().unwrap();
+        let job = DockJob::Railgun { at: bow };
+        assert!(run.section_jobs(bow).contains(&job));
+        // Her after turret is no railgun's.
+        let guns: Vec<usize> = (0..run.ship.design().modules().len())
+            .filter(|&at| run.ship.design().modules()[at].fit.contains(&Component::MainGun))
+            .collect();
+        let aft = *guns.last().unwrap();
+        assert_ne!(aft, bow);
+        assert!(!DockJob::Railgun { at: aft }.fits(&run));
+        // Her escort's hull cannot carry it: the yard shows what she must become.
+        assert_eq!(run.refusal(job), Some(Refusal::Beam(RAILGUN_BEAM)));
+        assert!(!job.fits(&run));
+        run.fittings.beam = RAILGUN_BEAM;
+        assert_eq!(run.refusal(job), None);
+        assert_eq!(run.price(job), RAILGUN_PRICE);
+        assert!(run.refit_in_dock(job));
+        assert_eq!(run.points(), 40 - RAILGUN_PRICE);
+        let house = run.ship.design().modules()[bow].gunhouse;
+        assert!(house.rail && house.barrels == TurretLayout::Single);
+        // One rail is all she gets, and it has no barrels to refit, though its cradle
+        // can still be bored out.
+        assert_eq!(run.rail_bay(), None);
+        let jobs = run.section_jobs(bow);
+        assert!(!jobs.iter().any(|j| matches!(
+            j,
+            DockJob::Railgun { .. } | DockJob::Barrels { .. }
+        )));
+        assert!(jobs.iter().any(|j| matches!(j, DockJob::Calibre { .. })));
+        // The destroyer's line never offers it, whatever her hull.
+        let mut destroyer = docked(40, StartingHull::HeavyDestroyer);
+        destroyer.fittings.beam = RAILGUN_BEAM;
+        assert_eq!(destroyer.rail_bay(), None);
+        let at = (0..destroyer.ship.design().modules().len())
+            .find(|&at| destroyer.ship.design().modules()[at].fit.contains(&Component::MainGun))
+            .unwrap();
+        assert!(!DockJob::Railgun { at }.fits(&destroyer));
+    }
+}
+
+#[cfg(test)]
+mod destroyer_tests {
+    use super::*;
+    use crate::{BULGE_SHARE, DESTROYER_REFITS, StartingHull};
+    use shipvivor_shipyard::Bombardment;
+
+    fn docked(points: u16, hull: StartingHull) -> Run {
+        let mut run = Run::default().with_hull(hull);
+        run.clear();
+        run.points = points;
+        run
+    }
+
+    #[test]
+    fn bulges_are_the_destroyers_and_wait_for_a_battleships_hull() {
+        let bulges = DockJob::Fitting(Card::TorpedoBulges);
+        // The cruiser is never offered them, whatever her hull.
+        let mut cruiser = docked(80, StartingHull::LightCruiser);
+        cruiser.fittings.beam = ShipBeam::Battleship;
+        assert!(!cruiser.hull_jobs().contains(&bulges));
+        assert!(!bulges.fits(&cruiser));
+        // The destroyer sees them on her hull from the first, padlocked until she is a
+        // battleship.
+        let mut run = docked(80, StartingHull::HeavyDestroyer);
+        assert!(run.hull_jobs().contains(&bulges));
+        assert_eq!(run.refusal(bulges), Some(Refusal::Beam(ShipBeam::Battleship)));
+        assert!(!run.refit_in_dock(bulges));
+        run.fittings.beam = ShipBeam::Battleship;
+        assert_eq!(run.refusal(bulges), None);
+        assert_eq!(bulges.cost(), BULGES_PRICE);
+        assert!(run.refit_in_dock(bulges) && run.refit_in_dock(bulges));
+        assert_eq!(run.ranks(Card::TorpedoBulges), Some((2, 2)));
+        assert!(!run.refit_in_dock(bulges));
+    }
+
+    #[test]
+    fn bulges_halve_a_torpedos_blow_and_the_sea_it_lets_in_a_rank() {
+        let mut run = docked(80, StartingHull::HeavyDestroyer);
+        assert_eq!(run.torpedo_damage(30), 30);
+        run.fittings.bulges = 1;
+        assert_eq!(run.torpedo_damage(30), 15);
+        run.fittings.bulges = 2;
+        assert!((run.fittings.torpedo_share() - BULGE_SHARE * BULGE_SHARE).abs() < 1e-6);
+        assert_eq!(run.torpedo_damage(30), 8);
+        // The sea let in through the breach is cut alike.
+        let mut bare = docked(80, StartingHull::HeavyDestroyer);
+        bare.phase = Phase::Sailing;
+        run.phase = Phase::Sailing;
+        bare.breach(7.5);
+        run.breach(7.5);
+        let inrush = |r: &Run| r.ship.compartments().iter().map(|h| h.inrush()).sum::<f32>();
+        assert!((inrush(&run) - 0.25 * inrush(&bare)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_bombard_is_the_destroyers_and_its_work_is_offered_where_it_stands() {
+        let insert = |run: &Run| DockJob::Insert {
+            at: run.default_gap(),
+            module: DockModule::Bombard,
+        };
+        let cruiser = docked(80, StartingHull::LightCruiser);
+        assert!(!cruiser.stock().any(|m| m == DockModule::Bombard));
+        assert!(!insert(&cruiser).fits(&cruiser));
+        for card in DESTROYER_REFITS {
+            assert!(!cruiser.hull.takes(card) && !cruiser.has_room(card));
+        }
+        let mut run = docked(80, StartingHull::HeavyDestroyer);
+        assert!(run.stock().any(|m| m == DockModule::Bombard));
+        // Its refits wait for a bombard aboard.
+        assert!(!run.has_room(Card::BombardLoaders));
+        assert!(run.refit_in_dock(insert(&run)));
+        assert_eq!(run.ship.design().count(Component::Bombard), 1);
+        // One is all a hull carries.
+        assert!(run.stock_refusal(DockModule::Bombard).is_some());
+        let at = (0..run.ship.design().modules().len())
+            .find(|&at| run.ship.design().modules()[at].fit.contains(&Component::Bombard))
+            .unwrap();
+        let jobs = run.section_jobs(at);
+        for card in [Card::BombardLoaders, Card::BombardShells] {
+            assert!(jobs.contains(&DockJob::Fitting(card)));
+            assert!(run.refit_in_dock(DockJob::Fitting(card)));
+        }
+        // Each rank loads it quicker and makes its shell heavier.
+        let fit = run.fittings.bombard();
+        assert!(fit.reload < Bombardment::STOCK.reload);
+        assert_eq!(fit.damage, Bombardment::STOCK.damage + crate::BOMBARD_SHELL_STEP);
+        assert_eq!(
+            run.dock_modules().find(|(_, m)| *m == DockModule::Bombard).map(|(i, _)| i),
+            Some(at)
+        );
     }
 }

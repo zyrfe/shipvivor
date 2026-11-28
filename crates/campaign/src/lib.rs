@@ -6,7 +6,7 @@
 mod battery;
 pub mod crew;
 mod start;
-pub use start::{CRUISER_GUNNERY, StartingHull};
+pub use start::{CRUISER_AIR, CRUISER_GUNNERY, DESTROYER_REFITS, StartingHull};
 pub mod career;
 pub use career::{CaptainAboard, CaptainPerks, Career, CareerStart, Paid, Roster};
 mod plan;
@@ -17,7 +17,7 @@ use shipvivor_artillery::{
     AntiAir, Gunhouses, MainShell, STOCK_TRAVERSE, Secondaries, TurretLayout, training_rate,
 };
 use shipvivor_shipyard::{
-    Component, Design, Frame, Module, Protection, Ship, StrikeCraft, Torpedoes,
+    Bombardment, Component, Design, Frame, Module, Protection, Ship, StrikeCraft, Torpedoes,
 };
 pub use workshop::{
     DeckModule, DockJob, HULL_STEP, MAX_GUN_STATIONS, MAX_LENGTH, MAX_SECTIONS_PER_KIND,
@@ -254,6 +254,83 @@ impl Grade {
 /// one moderate, always open, then two tough ones that pay the same.
 pub const GRADES: [Grade; OFFERED] = [Grade::Moderate, Grade::Tough, Grade::Tough];
 
+/// How hard a first patrol runs, as the chart of anchorages bills it: against a stock
+/// ship with no crew, then eased a level for each step of [`EASING`] a captain's career
+/// has won.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Threat {
+    Easy,
+    Moderate,
+    Challenging,
+    Difficult,
+    Impossible,
+}
+impl Threat {
+    pub const ALL: [Self; 5] = [
+        Self::Easy,
+        Self::Moderate,
+        Self::Challenging,
+        Self::Difficult,
+        Self::Impossible,
+    ];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Easy => "Easy",
+            Self::Moderate => "Moderate",
+            Self::Challenging => "Challenging",
+            Self::Difficult => "Difficult",
+            Self::Impossible => "Impossible",
+        }
+    }
+    /// From 0 for an easy patrol to 4 for an impossible one.
+    pub fn level(self) -> usize {
+        self as usize
+    }
+    /// This threat `steps` levels easier, and never easier than easy.
+    pub fn eased(self, steps: u32) -> Self {
+        Self::ALL[self.level().saturating_sub(steps as usize)]
+    }
+    /// The anchorage `stage` sailed as this threat bills it: a moderate patrol as every
+    /// anchorage used to be sailed; a challenging one at the tough grade's raid pace (an
+    /// anchorage lies outside the enemy's air cover) with the next round's squadrons
+    /// moored; anything harder tough, with the squadrons of the round after that moored
+    /// [`PUNISHING_STRENGTH`] times over, paying [`SURVIVAL_POINTS`] to come through.
+    pub fn opening(self, stage: Stage) -> Exit {
+        let grade = if self >= Self::Challenging {
+            Grade::Tough
+        } else {
+            Grade::Moderate
+        };
+        Exit {
+            stars: 0,
+            perk: Perk::None,
+            punishing: self >= Self::Difficult,
+            heavier: (self.level()).saturating_sub(Self::Moderate.level()).min(2),
+            ..Exit::new(stage, grade)
+        }
+    }
+}
+
+/// The threats of the anchorages a run's first chart offers, in the order it numbers
+/// them, against a stock ship with no crew.
+pub const OPENINGS: [Threat; OFFERED] = [Threat::Moderate, Threat::Challenging, Threat::Impossible];
+
+/// Upgrades a captain's career must have won (see `Career::upgrades`) to ease every
+/// first patrol one level, then two.
+pub const EASING: [u32; 2] = [6, 16];
+
+/// Levels a career with `upgrades` eases every first patrol by.
+pub fn easing(upgrades: u32) -> u32 {
+    EASING.iter().filter(|&&at| upgrades >= at).count() as u32
+}
+
+/// The anchorages a run's first chart offers, each as its threat in [`OPENINGS`] sails
+/// it.
+pub fn openings(seed: u64) -> [Exit; OFFERED] {
+    let seas = anchorages(seed);
+    std::array::from_fn(|i| OPENINGS[i].opening(seas[i]))
+}
+
 /// What holds a sea, as the scouts report it: many light hulls, a few heavy ones, or
 /// some of each. Each round's pool holds three seas of each, and every chart offers one
 /// of each, so the captain picks the fight her guns suit.
@@ -384,14 +461,20 @@ impl Stage {
     pub fn enters_air_cover(self, grade: Grade) -> bool {
         self.is_passage() && grade == Grade::Tough
     }
+    /// Sailed at `grade`, this sea's raids begin further along and come out quicker: a
+    /// tough anchorage or passage. Crown Deep keeps its own pace whatever the grade.
+    pub fn raids_tough(self, grade: Grade) -> bool {
+        self.round() <= PATROLS && grade == Grade::Tough
+    }
 
     /// Yard points each star earned in this sea pays, sailed at `grade`. A tough passage
-    /// pays more than a moderate one, and every anchorage pays the open-water rate.
-    /// Crown Deep earns no stars.
+    /// pays more than a moderate one, an anchorage pays the open-water rate, or a little
+    /// more sailed tough. Crown Deep earns no stars.
     pub fn star_points(self, grade: Grade) -> u16 {
-        match self.round() {
-            1 => STAR_POINTS,
-            round if round <= PATROLS => grade.star_points(),
+        match (self.round(), grade) {
+            (1, Grade::Moderate) => STAR_POINTS,
+            (1, Grade::Tough) => TOUGH_OPENING_STAR_POINTS,
+            (round, _) if round <= PATROLS => grade.star_points(),
             _ => 0,
         }
     }
@@ -484,6 +567,9 @@ pub const MAX_STARS: u8 = 3;
 pub const BASE_TIME: f32 = 45.;
 /// Yard points for each star a leg in an anchorage earns.
 pub const STAR_POINTS: u16 = 2;
+/// Yard points for each star of an anchorage sailed tough: a challenging first patrol
+/// or a harder one.
+pub const TOUGH_OPENING_STAR_POINTS: u16 = 3;
 /// Yard points for each star of a moderate passage and of a tough one. With every
 /// star, the clock's star's worth and a point a base, a moderate passage pays about
 /// four fifths of what a tough one of the same round does.
@@ -506,14 +592,17 @@ pub enum DockModule {
     Turret,
     Floatplane,
     Missiles,
+    /// The heavy destroyer's heavy bombard, for shore works.
+    Bombard,
 }
 impl DockModule {
     /// The yard's stock, in the order it is laid out.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Turret,
         Self::EngineRoom,
         Self::Floatplane,
         Self::Missiles,
+        Self::Bombard,
         Self::Reserve,
     ];
 
@@ -524,6 +613,7 @@ impl DockModule {
             Self::Turret => "Centre turret",
             Self::Floatplane => "Floatplane catapult",
             Self::Missiles => "Missile rack",
+            Self::Bombard => "Heavy bombard",
         }
     }
 
@@ -534,10 +624,31 @@ impl DockModule {
             Self::Turret => Some(Component::MainGun),
             Self::Floatplane => Some(Component::Catapult),
             Self::Missiles => Some(Component::MissileRack),
+            Self::Bombard => Some(Component::Bombard),
         };
         Module::new(Frame::Straight, fit)
     }
 }
+/// Share of a torpedo's blow and breach each rank of torpedo bulges leaves: half with
+/// one rank, a quarter with both.
+pub const BULGE_SHARE: f32 = 0.5;
+/// Damage each rank of heavier bombard shells adds to the stock shell's: with both, a
+/// stout dock comes down in two shells instead of three.
+pub const BOMBARD_SHELL_STEP: u16 = 4;
+/// AA mount pairs she must carry beyond her stock pair before the yard will rebuild
+/// them as close-in weapon systems.
+pub const CIWS_AFTER: u16 = 2;
+/// Seconds between rounds from one close-in weapon system while it fires a burst:
+/// twenty a second, a stream that reads as one line of tracer. Each round hits for her
+/// AA damage, so heavier rounds still count; loaders have nothing left to quicken.
+pub const CIWS_CYCLE: f32 = 0.05;
+/// A close-in weapon system's reach against the pom-poms': radar-laid, its stream
+/// reaches a torpedo plane before it can drop, which the pom-poms' bursts do not.
+pub const CIWS_REACH: f32 = 2.0;
+/// Each rank of search radar lays her AA this share of its stock reach farther out...
+pub const RADAR_AA_REACH: f32 = 0.24;
+/// ...and draws her chart this share of its stock span farther out.
+pub const RADAR_CHART_STEP: f32 = 0.5;
 /// The light cruiser's long main guns take this much longer to load...
 pub const LONG_GUN_LOAD: f32 = 1.3;
 /// ...and every hit does this many times the damage: each hit lands harder, and the
@@ -586,6 +697,9 @@ pub struct Exit {
     /// ships, and coming through pays [`SURVIVAL_POINTS`]. The captain sets it on the
     /// chart, on any passage, whatever its grade.
     pub punishing: bool,
+    /// Rounds past its own whose squadrons its bases moor: none but on a first patrol
+    /// billed challenging or harder (see [`Threat::opening`]).
+    pub heavier: usize,
 }
 impl Exit {
     /// The passage into `stage` at `grade`, priced as the grade says.
@@ -596,7 +710,12 @@ impl Exit {
             stars: grade.stars(),
             perk: grade.perk(),
             punishing: false,
+            heavier: 0,
         }
+    }
+    /// The round whose squadrons its bases moor.
+    pub fn squadrons(&self) -> usize {
+        self.stage.round() + self.heavier
     }
     /// How many times over its bases moor and launch their ships: 1, or
     /// [`PUNISHING_STRENGTH`] on a punishing passage.
@@ -672,6 +791,13 @@ pub enum Card {
     QuickTubes,
     /// Torpedoes that run farther at the same speed.
     LongRunningTorpedoes,
+    /// The heavy destroyer's, on a battleship's hull: anti-torpedo bulges along her
+    /// waterline that take the force out of a torpedo's blow and the sea it lets in.
+    TorpedoBulges,
+    /// The heavy destroyer's: a quicker reload for her heavy bombard.
+    BombardLoaders,
+    /// The heavy destroyer's: a heavier shell for her heavy bombard.
+    BombardShells,
     /// The light cruiser's: a main-battery hit holds the struck ship's gun crews off
     /// their guns for a few seconds, longer the farther out it lands.
     SuppressingFire,
@@ -680,6 +806,12 @@ pub enum Card {
     /// The light cruiser's: rounds landing far out come down through the deck, harder
     /// and deeper.
     PlungingFire,
+    /// The light cruiser's: search radar on her mast, which draws her chart farther
+    /// out and lays her AA farther out, a rank at a time.
+    SearchRadar,
+    /// The light cruiser's, once she carries a few AA mounts: every one rebuilt as a
+    /// close-in weapon system.
+    Ciws,
     /// Legendary: three ranks of turbines at once.
     Overdrive,
     /// Legendary: four ranks of armor plate at once.
@@ -691,7 +823,7 @@ pub enum Card {
 }
 impl Card {
     /// Every fitting with a card face, including work available only in the yard.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 39] = [
         Self::Loader,
         Self::Shells,
         Self::Turbines,
@@ -719,6 +851,9 @@ impl Card {
         Self::GuidedTorpedoes,
         Self::QuickTubes,
         Self::LongRunningTorpedoes,
+        Self::TorpedoBulges,
+        Self::BombardLoaders,
+        Self::BombardShells,
         Self::Overdrive,
         Self::BattleshipPlate,
         Self::SuperchargedShells,
@@ -726,6 +861,8 @@ impl Card {
         Self::SuppressingFire,
         Self::LongBaseRangefinders,
         Self::PlungingFire,
+        Self::SearchRadar,
+        Self::Ciws,
     ];
 
     /// The legendary cards: each fits several ranks of an ordinary card at once.
@@ -830,6 +967,8 @@ pub const DECK: &[(Card, Rarity)] = &[
     (Card::LongBaseRangefinders, Rarity::Common),
     (Card::SuppressingFire, Rarity::Uncommon),
     (Card::PlungingFire, Rarity::Uncommon),
+    (Card::SearchRadar, Rarity::Rare),
+    (Card::Ciws, Rarity::Epic),
     (Card::Overdrive, Rarity::Legendary),
     (Card::BattleshipPlate, Rarity::Legendary),
     (Card::SuperchargedShells, Rarity::Legendary),
@@ -874,7 +1013,7 @@ fn draw(mut pool: Vec<(Card, Rarity)>, key: u64) -> Vec<Card> {
 }
 
 /// Metres each rangefinder card adds to the secondaries' reach.
-const WING_RANGE_STEP: f32 = 65.;
+const WING_RANGE_STEP: f32 = 130.;
 /// Inches the bore of the deck guns grows by with each rank of heavier deck guns, and
 /// the most it grows to: they stay light guns that whittle a ship down.
 const DECK_BORE_STEP: f32 = 0.5;
@@ -902,13 +1041,13 @@ const GUNHOUSES: [Gunhouse; 3] = [
         bore: 6,
         damage: 5,
         reload: 2.4,
-        reach: 420.,
+        reach: 500.,
     },
     Gunhouse {
         bore: 8,
         damage: 8,
         reload: 3.4,
-        reach: 500.,
+        reach: 660.,
     },
 ];
 /// Barrels in each secondary gunhouse.
@@ -967,19 +1106,22 @@ pub mod limits {
     pub const RANGEFINDERS: u16 = shipvivor_artillery::gunnery::MOST_RANGEFINDERS;
     pub const SUPPRESSION: u16 = shipvivor_artillery::gunnery::MOST_SUPPRESSION;
     pub const PLUNGING: u16 = shipvivor_artillery::gunnery::MOST_PLUNGING;
+    /// The light cruiser's search radar, and her close-in weapon systems.
+    pub const RADAR: u16 = 3;
+    pub const CIWS: u16 = 1;
+    /// The heavy destroyer's torpedo bulges, and her heavy bombard's refits.
+    pub const BULGES: u16 = 2;
+    pub const BOMBARD_LOADERS: u16 = 3;
+    pub const BOMBARD_SHELLS: u16 = 2;
 }
 /// The share of the stock run each rank of long-running torpedoes adds.
-pub const LONG_RUN_STEP: f32 = 0.2;
+pub const LONG_RUN_STEP: f32 = 0.4;
 /// Each rank of pumps adds this share of the stock pumping.
 const PUMP_STEP: f32 = 0.5;
-/// Each rank of armor plate adds this share of stock strength to every panel, and
-/// this many inches to its thickness: small steps, so one rank never erases the gap
-/// between one hull's stock plate and another's. On sound plate an escort's eight ranks
-/// turn the enemy's secondaries and aircraft guns, then patrol boats and destroyers. A
-/// heavy cruiser's hull adds cruisers, then battleships and shore guns, and a
-/// battleship's the Parliament's guns. Nothing turns the Regent's.
-const ARMOR_PLATE: f32 = 0.125;
-const ARMOR_INCHES: f32 = 0.75;
+/// Each rank strengthens the panels by this share of their hull’s stock plate strength.
+const ARMOR_PLATE: f32 = 0.0625;
+/// Inches of stopping thickness added by one armor rank on any hull.
+const ARMOR_INCHES: f32 = 0.375;
 /// Each rank of hardening adds this share of stock strength to every deck fitting.
 const HARDENED_FITTINGS: f32 = 0.5;
 
@@ -1022,6 +1164,14 @@ pub struct Fittings {
     pub suppression: u16,
     pub rangefinders: u16,
     pub plunging: u16,
+    /// Ranks of search radar.
+    pub radar: u16,
+    /// Her AA mounts are close-in weapon systems.
+    pub ciws: u16,
+    /// Ranks of torpedo bulges.
+    pub bulges: u16,
+    pub bombard_loaders: u16,
+    pub bombard_shells: u16,
 }
 impl Fittings {
     /// These fittings with one more rank of `card`.
@@ -1062,6 +1212,11 @@ impl Fittings {
             Card::SuppressingFire => &mut self.suppression,
             Card::LongBaseRangefinders => &mut self.rangefinders,
             Card::PlungingFire => &mut self.plunging,
+            Card::SearchRadar => &mut self.radar,
+            Card::Ciws => &mut self.ciws,
+            Card::TorpedoBulges => &mut self.bulges,
+            Card::BombardLoaders => &mut self.bombard_loaders,
+            Card::BombardShells => &mut self.bombard_shells,
             // Bore and barrels are fitted turret by turret in the yard, and a legendary
             // card was fitted rank by rank above.
             Card::TripleTurrets | Card::QuadTurrets => return self,
@@ -1116,9 +1271,21 @@ impl Fittings {
             damage: stock
                 .damage
                 .saturating_add(self.aa_shells.min(limits::AA_SHELLS)),
-            reload: stock.reload * drilled(self.aa_loaders.min(limits::AA_LOADERS)),
-            range: stock.range,
+            reload: if self.ciws > 0 {
+                CIWS_CYCLE
+            } else {
+                stock.reload * drilled(self.aa_loaders.min(limits::AA_LOADERS))
+            },
+            range: stock.range
+                * if self.ciws > 0 { CIWS_REACH } else { 1. }
+                * (1. + RADAR_AA_REACH * f32::from(self.radar.min(limits::RADAR))),
+            ciws: self.ciws > 0,
         }
+    }
+    /// Share of the stock chart's span her chart covers: each rank of search radar
+    /// draws it [`RADAR_CHART_STEP`] farther out.
+    pub fn chart_span(&self) -> f32 {
+        1. + RADAR_CHART_STEP * f32::from(self.radar.min(limits::RADAR))
     }
     /// The hull's protection with these fittings, on a hull built with `stock`. Armor
     /// plate strengthens and thickens the side plating, so it wears more slowly and
@@ -1137,7 +1304,7 @@ impl Fittings {
     }
     /// The deck guns: the stock guns on the bow and the beam and one more gun a beam per
     /// mounting card, one more damage a hit and half an inch more bore per heavier round
-    /// (to three inches), quick loaders working as they do for the main battery, 65 m more
+    /// (to three inches), quick loaders working as they do for the main battery, 130 m more
     /// reach per rangefinder and a second barrel on every gun once twinned.
     pub fn secondaries(&self) -> Secondaries {
         let stock = Secondaries::STOCK;
@@ -1186,6 +1353,23 @@ impl Fittings {
             reload: drilled(self.quick_tubes.min(limits::QUICK_TUBES)),
             run: 1. + LONG_RUN_STEP * f32::from(self.long_run.min(limits::LONG_RUN)),
         }
+    }
+    /// Her heavy bombard as refitted: quick loaders quickening the reload a rank as
+    /// loaders do (see [`drilled`]), and [`BOMBARD_SHELL_STEP`] more damage a rank of
+    /// heavier shells.
+    pub fn bombard(&self) -> Bombardment {
+        let stock = Bombardment::STOCK;
+        Bombardment {
+            reload: stock.reload * drilled(self.bombard_loaders.min(limits::BOMBARD_LOADERS)),
+            damage: stock.damage
+                + BOMBARD_SHELL_STEP * self.bombard_shells.min(limits::BOMBARD_SHELLS),
+            ..stock
+        }
+    }
+    /// Share of a torpedo's blow, and of the sea it lets in, her bulges leave: half with
+    /// the first rank, and [`BULGE_SHARE`] a rank after.
+    pub fn torpedo_share(&self) -> f32 {
+        BULGE_SHARE.powi(i32::from(self.bulges.min(limits::BULGES)))
     }
     /// The bore, in inches, of the secondary gunhouses her class of hull carries, or
     /// `None` on a hull too narrow for them.
@@ -1276,6 +1460,11 @@ impl Fittings {
             SuppressingFire => (self.suppression, limits::SUPPRESSION),
             LongBaseRangefinders => (self.rangefinders, limits::RANGEFINDERS),
             PlungingFire => (self.plunging, limits::PLUNGING),
+            SearchRadar => (self.radar, limits::RADAR),
+            Ciws => (self.ciws, limits::CIWS),
+            TorpedoBulges => (self.bulges, limits::BULGES),
+            BombardLoaders => (self.bombard_loaders, limits::BOMBARD_LOADERS),
+            BombardShells => (self.bombard_shells, limits::BOMBARD_SHELLS),
             _ => return None,
         })
     }
@@ -1311,6 +1500,13 @@ impl Fittings {
             SuppressingFire => self.suppression < limits::SUPPRESSION,
             LongBaseRangefinders => self.rangefinders < limits::RANGEFINDERS,
             PlungingFire => self.plunging < limits::PLUNGING,
+            SearchRadar => self.radar < limits::RADAR,
+            // The gatlings replace pom-poms she already carries: a few pairs first.
+            Ciws => self.ciws < limits::CIWS && self.aa_mounts >= CIWS_AFTER,
+            // Bulges want a battleship's hull to swell out from.
+            TorpedoBulges => self.beam >= ShipBeam::Battleship && self.bulges < limits::BULGES,
+            BombardLoaders => self.bombard_loaders < limits::BOMBARD_LOADERS,
+            BombardShells => self.bombard_shells < limits::BOMBARD_SHELLS,
             // Gunhouses want the room of a battleship's deck at least.
             SecondaryTurrets => {
                 self.gunhouse_bore().is_some() && self.wing_turrets < limits::WING_TURRETS
@@ -1399,6 +1595,9 @@ pub struct Run {
     beat_clock: bool,
     /// She is sailing a punishing passage: see [`Exit::punishing`].
     pub punishing: bool,
+    /// Rounds past these waters' own whose squadrons their bases moor: see
+    /// [`Exit::heavier`].
+    pub heavier: usize,
     /// The passages the chart from her yard has been set punishing, by their place on it.
     punishing_offers: [bool; OFFERED],
     /// The punishing patrol just sailed is behind her, so it pays [`SURVIVAL_POINTS`].
@@ -1441,6 +1640,7 @@ impl Default for Run {
             cargo_carried: 0.,
             beat_clock: false,
             punishing: false,
+            heavier: 0,
             punishing_offers: [false; OFFERED],
             survived: false,
             spent: 0,
@@ -1510,6 +1710,7 @@ impl Run {
         self.objectives = Objectives::default();
         self.beat_clock = false;
         self.punishing = false;
+        self.heavier = 0;
         self.punishing_offers = [false; OFFERED];
         self.survived = false;
         self.elapsed = 0.;
@@ -1614,6 +1815,7 @@ impl Run {
                 (Frame::Straight, [Component::Engine]) => Some((i, DockModule::EngineRoom)),
                 (Frame::Straight, [Component::Catapult]) => Some((i, DockModule::Floatplane)),
                 (Frame::Straight, [Component::MissileRack]) => Some((i, DockModule::Missiles)),
+                (Frame::Straight, [Component::Bombard]) => Some((i, DockModule::Bombard)),
                 _ => None,
             })
     }
@@ -1668,6 +1870,19 @@ impl Run {
             1
         }
     }
+    /// The round whose squadrons the bases of these waters moor.
+    pub fn squadrons(&self) -> usize {
+        self.stage.round() + self.heavier
+    }
+    /// Sail the first patrol `exit` from the chart of anchorages: its waters, how hard it
+    /// runs and the ships its bases moor.
+    pub fn open(&mut self, exit: &Exit) {
+        self.stage = exit.stage;
+        self.origin = exit.stage;
+        self.grade = exit.grade;
+        self.punishing = exit.punishing;
+        self.heavier = exit.heavier;
+    }
     /// Yard points coming through a punishing patrol pays, once she has:
     /// [`SURVIVAL_POINTS`], or none.
     pub fn survival_points(&self) -> u16 {
@@ -1721,6 +1936,7 @@ impl Run {
         self.previous_stars += self.stars();
         self.stage = Stage::CrownDeep;
         self.punishing = false;
+        self.heavier = 0;
         self.new_leg();
         self.elapsed = 0.;
         self.phase = Phase::Sailing;
@@ -1851,12 +2067,18 @@ impl Run {
             self.ship.strike_into(aft, abeam, damage, calibre, reach);
         }
     }
+    /// The damage a torpedo's blow of `damage` does her, once her bulges have taken
+    /// their share: see [`Fittings::torpedo_share`].
+    pub fn torpedo_damage(&self, damage: u16) -> u16 {
+        (f32::from(damage) * self.fittings.torpedo_share()).round() as u16
+    }
     /// A torpedo's hole below her waterline, `aft` metres behind the bow tip, which the
     /// sea pours into before the crew can shore it. The repair party drops whatever can
     /// wait and goes to it.
     pub fn breach(&mut self, aft: f32) {
         if self.phase == Phase::Sailing {
-            self.ship.breach(aft);
+            // Her bulges take part of the blow before it reaches the hull.
+            self.ship.breach_by(aft, self.fittings.torpedo_share());
             let urgent = self.ship.triage();
             if urgent.is_some() {
                 self.ship.assign(urgent);
@@ -1945,6 +2167,7 @@ impl Run {
         self.stage = next;
         self.grade = exit.grade;
         self.punishing = exit.punishing;
+        self.heavier = exit.heavier;
         self.punishing_offers = [false; OFFERED];
         self.elapsed = 0.;
         self.new_leg();
@@ -2323,8 +2546,8 @@ mod tests {
         // The two she was built with a side and two more, five more damage a hit, and
         // four barrels on every mount.
         assert_eq!((fit.per_side, fit.damage, fit.barrels), (4, 6, 4));
-        // Five rangefinders at 65 m each over the stock 160 m.
-        assert!((fit.range - 485.).abs() < 1e-5);
+        // Five rangefinders at 130 m each over the stock 160 m.
+        assert!((fit.range - 810.).abs() < 1e-5);
         // Six ranks of loaders, each adding the same to the rate of fire.
         assert!((fit.reload - Secondaries::STOCK.reload * drilled(6)).abs() < 1e-5);
         assert!((drilled(3) - 1. / 1.96).abs() < 1e-6);
@@ -2467,6 +2690,41 @@ mod tests {
         assert!(run.leave_dock() && run.depart(run.moderate_passage()));
         run.tick(1., Objectives::default(), 0);
         assert_eq!(run.ship.design().pumps(), 1.5);
+    }
+
+    #[test]
+    fn the_light_cruisers_radar_and_gatlings_are_hers_and_the_gatlings_want_pom_poms_first() {
+        let cruiser = Run::default();
+        let destroyer = Run::default().with_hull(StartingHull::HeavyDestroyer);
+        for card in CRUISER_AIR {
+            assert!(cruiser.hull.takes(card) && !destroyer.hull.takes(card));
+            assert!(!destroyer.has_room(card));
+        }
+        // Radar: each rank draws her chart half again as far and lays her AA farther out.
+        let stock = cruiser.fittings;
+        let radar = stock.with(Card::SearchRadar).with(Card::SearchRadar);
+        assert_eq!((stock.chart_span(), radar.chart_span()), (1., 2.));
+        assert!((radar.anti_air().range / stock.anti_air().range - 1.48).abs() < 1e-5);
+        // The gatlings want two pairs of pom-poms aboard to replace.
+        assert!(!stock.can_fit(Card::Ciws) && !cruiser.has_room(Card::Ciws));
+        let poms = stock.with(Card::MoreAntiAir).with(Card::MoreAntiAir);
+        assert!(poms.can_fit(Card::Ciws));
+        let ciws = poms.with(Card::Ciws);
+        let (before, after) = (poms.anti_air(), ciws.anti_air());
+        assert!(after.ciws && !before.ciws && !ciws.can_fit(Card::Ciws));
+        assert_eq!((after.mounts, after.damage), (before.mounts, before.damage));
+        // Twenty rounds a second from each, laid twice as far out.
+        assert!((1. / after.reload - 20.).abs() < 1e-3);
+        assert!((after.range / before.range - CIWS_REACH).abs() < 1e-4);
+        // The yard offers them on her bridge section once she has the pom-poms.
+        let bridge = (0..cruiser.ship.design().modules().len())
+            .find(|&at| cruiser.section_jobs(at).contains(&DockJob::Fitting(Card::MoreAntiAir)))
+            .unwrap();
+        assert!(cruiser.section_jobs(bridge).contains(&DockJob::Fitting(Card::SearchRadar)));
+        assert!(!cruiser.section_jobs(bridge).contains(&DockJob::Fitting(Card::Ciws)));
+        let mut armed = cruiser.clone();
+        armed.fittings = poms;
+        assert!(armed.section_jobs(bridge).contains(&DockJob::Fitting(Card::Ciws)));
     }
 
     #[test]
@@ -2631,11 +2889,11 @@ mod tests {
             }
             (fit.armor, fit.protection(Protection::BREAKWATER).thickness)
         };
-        // Twice the ranks of half the plate each: the same thickness at each beam.
-        assert_eq!(most(ShipBeam::Escort), (8, 7.));
-        assert_eq!(most(ShipBeam::HeavyCruiser), (16, 13.));
-        assert_eq!(most(ShipBeam::Battleship), (limits::ARMOR, 19.));
-        // On her stock beam she can turn a destroyer's round, but not a cruiser's.
+        // Eight ranks add three inches to the reference hull; each broader beam allows eight more.
+        assert_eq!(most(ShipBeam::Escort), (8, 4.));
+        assert_eq!(most(ShipBeam::HeavyCruiser), (16, 7.));
+        assert_eq!(most(ShipBeam::Battleship), (limits::ARMOR, 10.));
+        // At full escort armor the light cruiser turns a light secondary but a destroyer gets through.
         let mut run = Run::default();
         while run.fittings.can_fit(Card::Armor) {
             run.fittings = run.fittings.with(Card::Armor);
@@ -2643,10 +2901,10 @@ mod tests {
         run.refit_protection();
         let hull = run.hull();
         let bays = shipvivor_shipyard::Reach::Bays;
-        run.strike_side(7.5, 2., 4, Some(5.9), bays);
+        run.strike_side(7.5, 2., 4, Some(2.8), bays);
         assert_eq!(run.hull(), hull);
-        // A cruiser's 7.6-inch round, still a light one, does about four fifths of its 4.
-        run.strike_side(7.5, -2., 4, Some(7.6), bays);
+        // The destroyer's 5.9-inch hit still deals three hull damage.
+        run.strike_side(7.5, -2., 4, Some(5.9), bays);
         assert_eq!(run.hull(), hull - 3);
     }
 
@@ -2806,14 +3064,14 @@ mod tests {
     }
 
     #[test]
-    fn tough_passages_pay_more_a_star_and_every_anchorage_pays_the_same() {
+    fn tough_passages_pay_more_a_star_and_a_tough_anchorage_a_little_more() {
         for (round, pool) in POOLS.iter().enumerate() {
             for sea in *pool {
                 for grade in [Grade::Moderate, Grade::Tough] {
-                    let pay = if round == 0 {
-                        STAR_POINTS
-                    } else {
-                        grade.star_points()
+                    let pay = match (round, grade) {
+                        (0, Grade::Moderate) => STAR_POINTS,
+                        (0, Grade::Tough) => TOUGH_OPENING_STAR_POINTS,
+                        _ => grade.star_points(),
                     };
                     assert_eq!(sea.star_points(grade), pay, "{sea:?}");
                 }
@@ -3013,6 +3271,57 @@ mod tests {
         assert_eq!(r.points(), 10 + 2 * GRADE_STAR_POINTS[0]);
         assert!(r.leave_dock());
         assert_eq!(r.phase(), Phase::Chart);
+    }
+
+    #[test]
+    fn the_first_patrols_are_billed_moderate_challenging_and_impossible_and_crew_ease_them() {
+        for seed in [1, 4, 99] {
+            let exits = openings(seed);
+            assert_eq!(exits.map(|e| e.stage), anchorages(seed));
+            let [moderate, challenging, impossible] = exits;
+            assert_eq!(
+                (moderate.grade, moderate.punishing, moderate.squadrons()),
+                (Grade::Moderate, false, 1)
+            );
+            assert_eq!(
+                (
+                    challenging.grade,
+                    challenging.punishing,
+                    challenging.squadrons()
+                ),
+                (Grade::Tough, false, 2)
+            );
+            assert_eq!(
+                (
+                    impossible.grade,
+                    impossible.punishing,
+                    impossible.squadrons()
+                ),
+                (Grade::Tough, true, 3)
+            );
+            // Every one is open from the start, grants nothing and stays out of the air.
+            for exit in exits {
+                assert_eq!((exit.stars, exit.perk), (0, Perk::None));
+                assert!(!exit.under_air_cover());
+            }
+            assert!(moderate.star_points() < challenging.star_points());
+            assert_eq!(impossible.survival_points(), SURVIVAL_POINTS);
+        }
+        // A stock ship with no crew sees the bill; upgrades ease it a level at a time.
+        assert_eq!(easing(0), 0);
+        assert_eq!(easing(EASING[0] - 1), 0);
+        assert_eq!(easing(EASING[0]), 1);
+        assert_eq!(easing(EASING[1]), 2);
+        assert_eq!(
+            Threat::Impossible.eased(easing(EASING[0])),
+            Threat::Difficult
+        );
+        assert_eq!(Threat::Moderate.eased(easing(EASING[1])), Threat::Easy);
+        // She sails the first patrol as billed, and a passage later sails as its own.
+        let mut run = Run::default();
+        run.open(&OPENINGS[2].opening(anchorages(1)[2]));
+        assert_eq!((run.strength(), run.squadrons()), (PUNISHING_STRENGTH, 3));
+        assert_eq!(run.origin, run.stage);
     }
 
     #[test]

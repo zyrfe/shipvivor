@@ -3,8 +3,8 @@ mod chart;
 pub use chart::{Chart, Course, HarbourSite, Ice, Islet, STRAIT, Waters, leg_seed};
 mod coast;
 pub use coast::{
-    FOOTING, Feature, FeatureKind, Landmark, LandmarkKind, MAINLAND_CLIFF, MAINLAND_CREST, Site,
-    mainland_top,
+    FOOTING, Feature, FeatureKind, LANDMARK_MODEL_RADIUS, Landmark, LandmarkKind, MAINLAND_CLIFF,
+    MAINLAND_CREST, Site, mainland_top,
 };
 mod current;
 mod dev;
@@ -46,6 +46,10 @@ pub use airfield::{
     TRUCK_REACH, Taxi, Truck, Warplane,
 };
 mod projectile;
+mod rail;
+pub use rail::{
+    RAIL_BOSS_SHARE, RAIL_HOLES, RAIL_REACH, RAIL_RELOAD, RAIL_WHINE, RailHole, rail_blow,
+};
 mod ram;
 mod ranging;
 mod recon;
@@ -57,6 +61,8 @@ pub use harrier::{
 };
 pub use recon::{AIR_SIGHT, ALERT_SECONDS, BASE_SIGHT, Spotter};
 mod aviation;
+mod bombard;
+pub use bombard::{BOMBARD_CALIBRE, BombardMount};
 mod torpedo;
 mod torpedo_boat;
 pub use aviation::{
@@ -65,8 +71,9 @@ pub use aviation::{
 };
 use glam::{Vec2, Vec3, Vec3Swizzles};
 pub use port::{
-    DOCK_STATIONS, Dock, Factory, ISLAND_RADIUS, Pock, Port, REBUILD_SECONDS, SHORE_RANGE,
-    SPAWN_STANDOFF, ShoreTurret, YARD_CAPACITY, YardState, dock_count,
+    DOCK_STATIONS, DOCK_STRENGTH, Dock, FACTORY_STRENGTH, Factory, ISLAND_RADIUS, Pock, Port,
+    QUAY_OFFSET, REBUILD_SECONDS, SHORE_RANGE, SPAWN_STANDOFF, ShoreTurret, YARD_CAPACITY, YardState,
+    dock_count,
 };
 pub use projectile::{SIGHT_LIMIT, Shot, Sighting, Trajectory};
 use projectile::{fire, footprint};
@@ -113,8 +120,13 @@ pub enum Battery {
     Shore,
     /// Breakwater's light anti-aircraft guns. Their rounds burst on a time fuse.
     AntiAir,
+    /// The light cruiser's close-in weapon systems: a stream of small rounds, each of
+    /// which hits what is within a few metres of it where it reaches its aim.
+    Ciws,
     /// A heavy shore battery's long guns, which walk their salvos in on her.
     Heavy,
+    /// The heavy destroyer's heavy bombard: a huge shell lobbed high onto works ashore.
+    Bombard,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EffectKind {
@@ -141,6 +153,9 @@ pub enum EffectKind {
     /// An enemy aircraft shot down, falling from where it was hit. It glides on along
     /// its heading as it drops, and throws up a splash where it meets the water.
     Downed(Airframe),
+    /// An enemy aircraft sawn apart by close-in weapon systems: it falls as a
+    /// [`EffectKind::Downed`] does, but in pieces, its tail and a wing torn away.
+    Shredded(Airframe),
     /// An enemy torpedo bursting against Breakwater's side below the waterline, and the
     /// column of water it throws up over her.
     Torpedoed,
@@ -158,6 +173,16 @@ pub enum EffectKind {
     },
     /// A sea stack's tier shot away, or a lighthouse toppling, where it came down.
     Toppled(FeatureKind),
+    /// A heavy bombard's shell bursting ashore: a great flash, rubble flung wide and a
+    /// tall column of dust and smoke.
+    Bombarded,
+    /// Her railgun firing: the flash at its mouth, and the slug's track hanging in the
+    /// air along the effect's heading, `length` decimetres long and falling `fall`
+    /// centimetres over it.
+    Rail {
+        length: u16,
+        fall: u16,
+    },
 }
 impl EffectKind {
     /// Seconds before the effect is removed.
@@ -165,6 +190,8 @@ impl EffectKind {
         match self {
             // A heavy gun's flash hangs on in a cloud of its smoke.
             Self::Muzzle(Battery::Heavy) => 0.6,
+            // The bombard's flash hangs on in a thick cloud of its smoke.
+            Self::Muzzle(Battery::Bombard) => 0.9,
             Self::Muzzle(_) => 0.18,
             // Long enough to watch her go down by the head, roll over or part.
             Self::Wreck(class) if class.is_flagship() => 10.,
@@ -184,7 +211,7 @@ impl EffectKind {
             Self::Column => 2.6,
             Self::Crunch => 0.9,
             Self::Flak => 1.6,
-            Self::Downed(_) => 3.4,
+            Self::Downed(_) | Self::Shredded(_) => 3.4,
             Self::Torpedoed => 2.4,
             Self::Shatter(_) => 1.4,
             Self::StrakeLost(..) => 1.6,
@@ -193,6 +220,8 @@ impl EffectKind {
             Self::FuelBlast { depot: true } => 9.,
             Self::Toppled(FeatureKind::Lighthouse) => 3.,
             Self::Toppled(_) => 2.2,
+            Self::Bombarded => 3.2,
+            Self::Rail { .. } => 1.4,
         }
     }
 }
@@ -521,6 +550,9 @@ pub struct Battle {
     /// How the strike craft are fitted out: launchers and salvos, planes and bombs.
     strike: shipvivor_shipyard::StrikeCraft,
     missiles: Vec<Missile>,
+    /// Her heavy bombards, and how they are fitted out.
+    bombards: Vec<bombard::BombardMount>,
+    bombard_fit: shipvivor_shipyard::Bombardment,
     salvage: Vec<Package>,
     rewards: Rewards,
     landmarks: Vec<Landmark>,
@@ -556,6 +588,9 @@ pub struct Battle {
     /// How her main battery lays its rounds: her hull's scatter and the cruiser's
     /// gunnery cards.
     fire_control: FireControl,
+    /// Railgun slugs fired this tick, each with the blow it does every module it
+    /// crosses, driven through whatever they meet before the shells fly.
+    slugs: Vec<(rail::SlugLine, f32)>,
     last_strike: Option<(Impact, f32)>,
     /// The player's heading and hull this tick, for placing hits along her length.
     keel: (Vec2, Hull),
@@ -679,6 +714,8 @@ impl Battle {
             launchers: vec![],
             strike: shipvivor_shipyard::StrikeCraft::STOCK,
             missiles: vec![],
+            bombards: vec![],
+            bombard_fit: shipvivor_shipyard::Bombardment::STOCK,
             salvage: vec![],
             rewards: Rewards::Packages,
             effects: vec![],
@@ -720,6 +757,7 @@ impl Battle {
             anti_air: AntiAir::STOCK,
             training_gear: 0,
             fire_control: FireControl::STOCK,
+            slugs: Vec::new(),
             last_strike: None,
             keel: (Vec2::NEG_Y, Hull::CRUISER),
             next_wave: wave_interval,
@@ -1048,7 +1086,7 @@ impl Battle {
     /// base of the last stage with the most works), 1 between.
     fn place(&self, base: usize) -> usize {
         let last = self.ports.iter().map(Port::stage).max().unwrap_or(0);
-        let works = |port: &Port| port.factories().len();
+        let works = |port: &Port| port.works_count();
         let heavy = (self.ports.iter())
             .filter(|p| p.stage() == last)
             .map(works)
@@ -1419,6 +1457,7 @@ impl Battle {
         self.stand_wing_guns();
         self.fit_strike_craft(design);
         self.fit_tubes(design);
+        self.fit_bombards(design);
     }
     pub fn update_mount_service(&mut self, ship: &shipvivor_shipyard::Ship) {
         self.gun_train_rate = ship.gun_train_rate();
@@ -1427,6 +1466,7 @@ impl Battle {
         }
         self.strike_craft_service(ship);
         self.tube_service(ship);
+        self.bombard_service(ship);
     }
     /// Training gear on every main gunhouse, now and as the yard adds them.
     pub fn fit_training(&mut self, gear: u16) {
@@ -1520,9 +1560,26 @@ impl Battle {
         let mount = &mut self.main_mounts[station.index()];
         let shell = mount.round(orders.shell);
         let reload = mount.reload(orders);
+        let rail = mount.position.gunhouse.rail;
         let Some(path) = mount.fire(reload) else {
             return false;
         };
+        // A rail lays its slug dead on: it flies too flat and fast to scatter.
+        if rail {
+            let flight = path.trajectory();
+            let (start, aim) = (flight.point(0.), flight.end());
+            let run = start.xz().distance(aim.xz());
+            if let Some(dir) = (aim.xz() - start.xz()).try_normalize() {
+                let line = rail::SlugLine {
+                    start,
+                    dir,
+                    fall: ((start.y - aim.y) / run.max(1.)).max(0.),
+                    reach: RAIL_REACH * shell.reach(),
+                };
+                self.slugs.push((line, rail_blow(shell.calibre_inches() as u16)));
+            }
+            return true;
+        }
         // Each round falls a little off its mark, the farther out the wider, as her hull
         // and her rangefinders lay it.
         let path = path.laid_off(self.fire_control, self.serial);
@@ -1617,7 +1674,7 @@ impl Battle {
             fx.age += dt;
             match fx.kind {
                 EffectKind::Wreck(_) => fx.body.pos += fx.body.forward() * dt * 1.4,
-                EffectKind::Downed(_) if fx.height > 0. => {
+                EffectKind::Downed(_) | EffectKind::Shredded(_) if fx.height > 0. => {
                     // A stricken aircraft glides on, slowing, and falls ever faster.
                     fx.body.pos += fx.body.forward() * dt * (34. - 8. * fx.age).max(6.);
                     fx.height = (fx.height - (5. + 26. * fx.age) * dt).max(0.);
@@ -1925,11 +1982,15 @@ impl Battle {
             }
         }
         self.fire_anti_air(dt, orders);
+        for (line, blow) in std::mem::take(&mut self.slugs) {
+            self.fire_slug(line, blow, &mut events);
+        }
         self.advance_shots(dt, orders.player, &mut events);
         self.advance_torpedoes(dt, orders.player, &mut events);
         self.fly_floatplanes(dt, orders.player, orders.heading, &mut events);
         self.fire_missiles(dt, orders.player, orders.heading);
         self.advance_missiles(dt, &mut events);
+        self.fire_bombards(dt, orders.player, orders.heading);
         // Whatever hurt a cargo ship this tick put some of her cargo over the side.
         for r in &mut self.raiders {
             events.cargo += r.spill_cargo();

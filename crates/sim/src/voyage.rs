@@ -31,6 +31,7 @@ pub fn fit_player(battle: &mut Battle, run: &Run) {
     battle.fit_training(run.fittings.training_gear);
     battle.fit_fire_control(run.fire_control());
     battle.fit_torpedoes(run.fittings.torpedoes());
+    battle.fit_bombard(run.fittings.bombard());
 }
 
 /// The battle for a leg sailed on `chart`, with her mounts fitted. A patrol through
@@ -151,7 +152,13 @@ pub fn settle(
     // engines and magazines in its bays only if it got that far in. A torpedo lets the
     // sea in as well.
     for blow in &ev.blows {
-        run.strike_side(blow.aft, blow.abeam, blow.damage, blow.calibre, blow.reach);
+        // A torpedo spends part of itself on her bulges, if she has them.
+        let damage = if blow.breach {
+            run.torpedo_damage(blow.damage)
+        } else {
+            blow.damage
+        };
+        run.strike_side(blow.aft, blow.abeam, damage, blow.calibre, blow.reach);
         if blow.breach {
             run.breach(blow.aft);
         }

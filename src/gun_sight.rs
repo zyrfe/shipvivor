@@ -24,10 +24,10 @@ pub struct RangeNote;
 #[derive(Component)]
 pub struct RangeReadout;
 
-/// The reading sits this far right of the widest ring, clear of its load pips, and this
-/// far above the middle of the screen, so its line of text centres on the sightline.
-const READOUT_GAP: f32 = 14.;
-const READOUT_RISE: f32 = 8.;
+/// The reading tucks its bottom-right corner this far off the widest ring on the upper-left
+/// diagonal: off the sightline, so a target crossing to the left can be led into clear sea,
+/// and clear of the load pips on the right and the ring labels below.
+const READOUT_GAP: f32 = 4.;
 
 /// The box the note is centred in, and how far it hangs under the lowest grey ring,
 /// clear of the ring labels.
@@ -218,7 +218,7 @@ pub fn update(
         Without<GunCircle>,
     >,
     mut notes: Query<&mut Node, NoteOnly>,
-    mut readouts: Query<(&mut Node, &mut Text, &mut TextColor), ReadoutOnly>,
+    mut readouts: Query<(&mut Node, &mut Text, &mut TextColor, &ComputedNode), ReadoutOnly>,
 ) {
     let (view, helm, encounter) = sight;
     let (scale, guns, run) = controls;
@@ -317,7 +317,7 @@ pub fn update(
     let reading = view
         .ranged(helm.position, &encounter)
         .filter(|_| !guns.torpedo_mode);
-    for (mut node, mut text, mut tint) in &mut readouts {
+    for (mut node, mut text, mut tint, laid) in &mut readouts {
         let Some(mark) = reading else {
             node.display = Display::None;
             continue;
@@ -351,9 +351,13 @@ pub fn update(
         if tint.0 != color {
             tint.0 = color;
         }
-        let middle = size * 0.5;
-        node.left = px(middle.x + widest + READOUT_GAP);
-        node.top = px(middle.y - READOUT_RISE);
+        // Last frame's laid-out box, in UI units; a new caption is a frame late, which
+        // only matters the first frame it shows.
+        let boxed = laid.size() * laid.inverse_scale_factor();
+        let corner =
+            size * 0.5 - Vec2::splat(widest * std::f32::consts::FRAC_1_SQRT_2 + READOUT_GAP);
+        node.left = px((corner.x - boxed.x).max(0.));
+        node.top = px((corner.y - boxed.y).max(0.));
         node.display = Display::Flex;
     }
 }

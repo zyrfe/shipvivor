@@ -2194,9 +2194,9 @@ fn direct_rewards_float_no_packages_and_pay_for_each_wreck_and_fallen_building()
     };
     let pos = b.ports[2].factory_position(0);
     let approach = (pos - b.ports[2].body.pos).normalize();
-    let target = pos.extend(8.5).xzy();
+    let target = pos.extend(6.).xzy();
     let eye = target + (60. * approach).extend(0.).xzy();
-    let paid: u16 = (0..4).map(|_| shell(&mut b, eye, target)).sum();
+    let paid: u16 = (0..16).map(|_| shell(&mut b, eye, target)).sum();
     assert!(!b.ports[2].factories()[0].live());
     assert_eq!(paid, u16::from(FACTORY_STORES));
 
@@ -2270,7 +2270,7 @@ fn inbound_cargo_unloads_material_and_repairs_the_surviving_dock() {
     b.raiders.clear();
     let port = &mut b.ports[0];
     port.damage_dock(0, 17);
-    port.damage_factory(0, 8);
+    port.damage_factory(0, u16::MAX);
     port.turrets[0].strength = 0;
     port.convoy_clock = 0.;
     b.step(0.1, &observer);
@@ -2832,7 +2832,7 @@ fn secondaries_engage_each_live_structure_and_fall_silent_at_a_closed_slip() {
 #[test]
 fn a_wing_gun_requires_a_visible_structure_in_its_arc_and_fitted_range() {
     let (mut b, mut orders) = coastal_battery_drill();
-    b.ports[0].damage_factory(0, 8);
+    b.ports[0].damage_factory(0, u16::MAX);
     b.ports[0].turrets[0].strength = 0;
     let yard = b.ports[0].dock_position(0);
     orders.player = yard - Vec2::Y * 206.;
@@ -3273,13 +3273,30 @@ fn every_live_factory_adds_output_and_closing_them_preserves_residual_production
     for (i, port) in battle.ports.iter_mut().enumerate() {
         let works = i + 1;
         let docks = dock_count(works);
-        assert_eq!((port.factories().len(), port.docks().len()), (works, docks));
+        assert_eq!(
+            (port.production_works().len(), port.docks().len()),
+            (works, docks)
+        );
+        assert_eq!(port.factories().len() - works, works - 1);
+        let dock_strength = [24, 36, 48][i];
+        assert_eq!(port.docks()[0].strength(), dock_strength);
+        assert!(port.damage_dock(0, dock_strength));
+        port.work(REBUILD_SECONDS, 0);
+        assert_eq!(port.docks()[0].strength(), dock_strength);
+        // Surviving factory hits change the building and leave production online.
+        let strength = [12, 20, 32][i];
+        assert!(!port.damage_factory(0, 1));
+        assert_eq!(port.factories()[0].state(), YardState::Damaged);
+        assert!(!port.damage_factory(0, strength - 2));
+        assert_eq!(port.factories()[0].state(), YardState::Burning);
+        assert_eq!(port.live_factories(), works);
+        port.empty_hulls();
         port.stock = 0;
         port.work(60., 0);
         assert_eq!(steel(port), (docks + 3 * works) as u8);
         for j in 0..works {
-            assert!(port.damage_factory(j, 8));
-            assert!(!port.damage_factory(j, 8));
+            assert!(port.damage_factory(j, u16::MAX));
+            assert!(!port.damage_factory(j, u16::MAX));
             assert_eq!(port.live_factories(), works - 1 - j);
             assert_eq!(
                 port.production_per_minute(),
@@ -3294,8 +3311,8 @@ fn every_live_factory_adds_output_and_closing_them_preserves_residual_production
         assert_eq!(steel(port) - before, docks as u8);
         for k in 0..docks {
             assert_eq!(port.docks()[k].state(), YardState::Working);
-            assert!(port.damage_dock(k, 24));
-            assert!(!port.damage_dock(k, 24));
+            assert!(port.damage_dock(k, u16::MAX));
+            assert!(!port.damage_dock(k, u16::MAX));
         }
         // With no factory to raise them, the docks stay down and the base is wrecked.
         assert!(port.wrecked());
@@ -3439,8 +3456,8 @@ fn aiming_at_each_factory_hits_only_that_building_and_its_ruins_stay_visible() {
     for j in 0..b.ports[i].factories().len() {
         let pos = b.ports[i].factory_position(j);
         let approach = (pos - b.ports[i].body.pos).normalize();
-        for salvo in 0..4 {
-            let target = pos.extend(8.5).xzy();
+        for salvo in 0..16 {
+            let target = pos.extend(6.).xzy();
             let eye = target + (60. * approach).extend(0.).xzy();
             let sight = b.sight(eye, (target - eye).normalize(), pos - 20. * approach);
             assert_eq!(sight.factory, Some((i, j)));
@@ -3455,13 +3472,13 @@ fn aiming_at_each_factory_hits_only_that_building_and_its_ruins_stay_visible() {
                 2,
             );
             b.advance_shots(0.4, Vec2::ZERO, &mut Events::default());
-            assert_eq!(b.ports[i].factories()[j].live(), salvo < 3);
+            assert_eq!(b.ports[i].factories()[j].live(), salvo < 15);
         }
         let wreck = pos.extend(4.1).xzy();
         let eye = wreck + (60. * approach).extend(0.).xzy();
         let sight = b.sight(eye, (wreck - eye).normalize(), pos - 20. * approach);
         assert_eq!(sight.factory, Some((i, j)));
-        assert_eq!(b.ports[i].live_factories(), 2 - j);
+        assert_eq!(b.ports[i].live_factories(), 2_usize.saturating_sub(j));
         assert_eq!(b.ports[i].docks()[0].state(), YardState::Working);
         let collapses = b
             .effects
@@ -3482,12 +3499,17 @@ fn with_its_docks_down_the_heavy_yards_back_hall_falls_to_fire_from_the_sea() {
     for j in 0..b.ports[i].docks().len() {
         assert!(b.ports[i].damage_dock(j, u16::MAX));
     }
-    // The hall stands behind the first dock's ruins and beside the bluff. Over both the
-    // eye sees it and the guns reach it.
+    // The storehouse screens the back hall from the starboard approach.
+    let port = &b.ports[i];
+    let hall = port.factory_position(2);
+    let eye = port.local(Vec2::new(20., 80.)).extend(9.).xzy();
+    let direction = (hall.extend(7.7).xzy() - eye).normalize();
+    assert_eq!(b.sight(eye, direction, hall).factory, Some((i, 3)));
+    b.ports[i].damage_factory(3, u16::MAX);
     let port = &b.ports[i];
     let (ahead, side) = (port.body.forward(), port.body.forward().perp());
     let hall = port.factory_position(2);
-    let target = hall.extend(7.7).xzy();
+    let target = hall.extend(6.4).xzy();
     for abeam in [-20., 0., 20.] {
         let from = port.body.pos + ahead * 80. + side * abeam;
         let eye = from.extend(9.).xzy();
@@ -3495,7 +3517,7 @@ fn with_its_docks_down_the_heavy_yards_back_hall_falls_to_fire_from_the_sea() {
         assert_eq!(sight.factory, Some((i, 2)), "{abeam}");
     }
     let mount = (port.body.pos + ahead * 80.).extend(2.6).xzy();
-    for salvo in 0..4 {
+    for salvo in 0..16 {
         fire(
             &mut b.shots,
             &mut b.effects,
@@ -3506,7 +3528,7 @@ fn with_its_docks_down_the_heavy_yards_back_hall_falls_to_fire_from_the_sea() {
             2,
         );
         b.advance_shots(0.6, Vec2::ZERO, &mut Events::default());
-        assert_eq!(b.ports[i].factories()[2].live(), salvo < 3);
+        assert_eq!(b.ports[i].factories()[2].live(), salvo < 15);
     }
 }
 
@@ -3812,6 +3834,33 @@ fn aa_guns_bring_down_a_spotter_in_reach_and_it_stops_reporting() {
     let (far, b) = spotter_shot_down(fitted, Vec2::new(900., 0.), 10.);
     assert_eq!(far, None);
     assert!(b.shots().iter().all(|s| s.battery != Battery::AntiAir));
+}
+
+#[test]
+fn close_in_weapon_systems_saw_a_spotter_apart_in_bursts_far_sooner_than_pom_poms() {
+    let under = Vec2::new(200., -180.);
+    let pom_poms = AntiAir {
+        mounts: 2,
+        ..AntiAir::NONE
+    };
+    let gatlings = AntiAir {
+        reload: 0.05,
+        ciws: true,
+        ..pom_poms
+    };
+    let (slow, _) = spotter_shot_down(pom_poms, under, 30.);
+    let (fast, b) = spotter_shot_down(gatlings, under, 30.);
+    let (slow, fast) = (slow.unwrap(), fast.unwrap());
+    assert!(fast * 3. < slow, "{fast:.2} s against {slow:.2} s");
+    // It comes apart as it falls, and the gatlings leave no puffs of flak.
+    let fx = b.effects();
+    assert!(fx.iter().any(|f| f.kind == EffectKind::Shredded(Airframe::Spotter)));
+    assert!(fx.iter().all(|f| f.kind != EffectKind::Flak));
+    // Each mount opened one burst, flashed and heard once, for its twenty rounds a second.
+    let bursts = (fx.iter())
+        .filter(|f| f.kind == EffectKind::Muzzle(Battery::Ciws))
+        .count();
+    assert!((1..=2).contains(&bursts), "{bursts}");
 }
 
 #[test]

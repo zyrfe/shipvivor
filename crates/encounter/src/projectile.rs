@@ -9,6 +9,9 @@ use shipvivor_shipyard::Reach;
 pub const SIGHT_LIMIT: f32 = 1400.;
 /// Metres per second of a light anti-aircraft round.
 pub(super) const AA_SPEED: f32 = 300.;
+/// Metres a second a close-in weapon system's rounds fly: twice a pom-pom's, so the
+/// stream reaches a crossing aircraft before it has moved far.
+pub(super) const CIWS_SPEED: f32 = 650.;
 /// A round that holes the player runs on this far inside her before it bursts.
 const ROUND_RUN: f32 = 3.;
 /// Height of the tops of her bays above the water, a little under her deck at 1.55 m.
@@ -256,8 +259,10 @@ impl FlightPath {
             Battery::Main => 4.1 * MainShell::STOCK.mount_scale(),
             Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft => 1.8,
             Battery::AntiAir => 1.1,
+            Battery::Ciws => 0.9,
             Battery::Raider => 2.8,
             Battery::Shore | Battery::Heavy => 8.,
+            Battery::Bombard => 2.6,
         };
         Self::from_barrel(mount, target, battery, barrel)
     }
@@ -286,7 +291,13 @@ impl FlightPath {
         let dir = offset.try_normalize()?;
         let muzzle = mount.xz() + dir * barrel.min(offset.length() * 0.5);
         let distance = muzzle.distance(target.xz()).min(reach);
-        let duration = (distance / speed).max(0.015);
+        // A bombard's shell hangs high a while whatever the range.
+        let duration = if battery == Battery::Bombard {
+            super::bombard::BOMBARD_HANG + distance / speed
+        } else {
+            (distance / speed).max(0.015)
+        };
+        let speed = distance / duration;
         let arc = if battery == Battery::Heavy {
             ShellArc::lobbed(mount.y, target.y, duration, super::ranging::HEAVY_DROP)
         } else {
@@ -296,10 +307,12 @@ impl FlightPath {
             Battery::Main => shell.diameter_metres(),
             Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft => 0.07,
             Battery::AntiAir => 0.05,
+            Battery::Ciws => 0.03,
             // The same gun asset is drawn at a different scale on each enemy class.
             Battery::Raider => 0.15 * barrel / 3.2,
             Battery::Shore => 0.32,
             Battery::Heavy => super::HEAVY_CALIBRE * 0.0254,
+            Battery::Bombard => super::BOMBARD_CALIBRE * 0.0254,
         };
         Some(Self {
             diameter,
@@ -363,12 +376,16 @@ impl FlightPath {
         battery: Battery,
         damage: u16,
     ) {
-        effects.push(Effect {
-            body: body(serial, self.muzzle, self.heading),
-            height: self.arc.height(0.),
-            kind: EffectKind::Muzzle(battery),
-            age: 0.,
-        });
+        // A close-in weapon system's rounds go twenty a second: its burst is flashed and
+        // heard once, as it opens fire, not round by round.
+        if battery != Battery::Ciws {
+            effects.push(Effect {
+                body: body(serial, self.muzzle, self.heading),
+                height: self.arc.height(0.),
+                kind: EffectKind::Muzzle(battery),
+                age: 0.,
+            });
+        }
         shots.push(Shot {
             body: body(serial, self.muzzle, self.heading),
             battery,
@@ -379,7 +396,7 @@ impl FlightPath {
             damage,
             shell: self.shell,
             diameter: self.diameter,
-            fuse: (battery == Battery::AntiAir).then_some(self.duration),
+            fuse: matches!(battery, Battery::AntiAir | Battery::Ciws).then_some(self.duration),
             keep: 1.,
             heft: 1.,
             flown: 0.,
@@ -393,6 +410,7 @@ pub(super) fn ballistics(battery: Battery, shell: MainShell) -> (f32, f32) {
     match battery {
         Battery::Main => (shell.speed(), shell.reach()),
         Battery::AntiAir => (AA_SPEED, 2. * AA_SPEED),
+        Battery::Ciws => (CIWS_SPEED, 2. * CIWS_SPEED),
         // Out past the farthest her secondaries engage: six-inch gunhouses with every
         // rangefinder.
         Battery::Secondary => (240., 560.),
@@ -401,6 +419,10 @@ pub(super) fn ballistics(battery: Battery, shell: MainShell) -> (f32, f32) {
         Battery::Raider => (245., 800.),
         Battery::Shore => (280., super::SHORE_RANGE + 35.),
         Battery::Heavy => (super::ranging::HEAVY_SPEED, super::ranging::HEAVY_REACH),
+        Battery::Bombard => (
+            super::bombard::BOMBARD_SPEED,
+            shipvivor_shipyard::Bombardment::STOCK.reach * 1.5,
+        ),
     }
 }
 
@@ -582,7 +604,16 @@ impl super::Port {
             }
         }
         self.industrial_contacts(a, b, |span, low, high| {
-            visit(span, low, high, PortPart::Ground)
+            let impact = a.lerp(b, span.0);
+            let part = (0..self.production_works().len())
+                .filter(|&i| self.factories()[i].live())
+                .min_by(|&i, &j| {
+                    self.factory_position(i)
+                        .distance_squared(impact)
+                        .total_cmp(&self.factory_position(j).distance_squared(impact))
+                })
+                .map_or(PortPart::Ground, PortPart::Factory);
+            visit(span, low, high, part)
         });
         if let Some(field) = self.airfield() {
             field.contacts(a, b, |span, low, high, part| {
@@ -878,6 +909,8 @@ impl Battle {
         // Rounds on an airfield, and her shells bursting near one, are settled after.
         let mut on_airfields = Vec::new();
         let mut near_airfields = Vec::new();
+        // Bombard shells that burst ashore, and their damage.
+        let mut blasts = Vec::new();
         self.shots.retain_mut(|shot| {
             let start = shot.age;
             // A fused round goes no farther than its burst.
@@ -903,7 +936,11 @@ impl Battle {
             };
             let friendly = matches!(
                 shot.battery,
-                Battery::Main | Battery::Secondary | Battery::AntiAir
+                Battery::Main
+                    | Battery::Secondary
+                    | Battery::AntiAir
+                    | Battery::Ciws
+                    | Battery::Bombard
             );
             for (i, berg) in self.floe.icebergs.iter().enumerate() {
                 let (center, radius, top) = berg.volume();
@@ -1025,8 +1062,24 @@ impl Battle {
                     }
                 }
                 // A base under Breakwater's fire is roused, whatever its stage.
+                // A bombard's shell is meant for works: on a ship it does little.
+                if shot.battery == Battery::Bombard
+                    && matches!(object, Contact::Raider(..) | Contact::Moored(..))
+                {
+                    carried *= super::bombard::ON_SHIPS;
+                    damage = ((f32::from(damage) * super::bombard::ON_SHIPS).round() as u16).max(1);
+                }
+                // Ashore, its blast reaches every work close about where it burst.
+                if shot.battery == Battery::Bombard
+                    && matches!(object, Contact::Port(..) | Contact::Land | Contact::Feature(..))
+                {
+                    blasts.push((p.xz(), damage));
+                }
                 if let Contact::Port(i, _) = object
-                    && matches!(shot.battery, Battery::Main | Battery::Secondary)
+                    && matches!(
+                        shot.battery,
+                        Battery::Main | Battery::Secondary | Battery::Bombard
+                    )
                 {
                     self.ports[i].alarm = true;
                 }
@@ -1107,13 +1160,14 @@ impl Battle {
                             EffectKind::FuelBlast { depot: true }
                         } else {
                             events.recovered += self.rewards.at_once(super::FACTORY_STORES);
-                            effect_at = if port.industrial_collapse().is_some() {
-                                port.industrial_center().extend(11.).xzy()
-                            } else {
-                                port.factory_position(j)
-                                    .extend(port.factory_bottom(j))
-                                    .xzy()
-                            };
+                            effect_at =
+                                if !port.is_storehouse(j) && port.industrial_collapse().is_some() {
+                                    port.industrial_center().extend(11.).xzy()
+                                } else {
+                                    port.factory_position(j)
+                                        .extend(port.factory_bottom(j))
+                                        .xzy()
+                                };
                             EffectKind::Demolition { dock: false }
                         }
                     }
@@ -1263,11 +1317,25 @@ impl Battle {
                     island.blast(p, shot.calibre(), self.at_sea);
                 }
                 // Her shells' splinters wreck any harrier lying close by where they burst.
-                if matches!(shot.battery, Battery::Main | Battery::Secondary) {
+                if matches!(
+                    shot.battery,
+                    Battery::Main | Battery::Secondary | Battery::Bombard
+                ) {
                     events.planes_downed +=
                         (self.moorings).blast(p, shot.calibre(), self.at_sea, &mut self.effects);
                     near_airfields.push((p, shot.calibre()));
                 }
+                // A bombard shell bursting ashore throws up the heaviest blast she makes,
+                // and one falling in the sea a heavy shell's column.
+                let kind = match (shot.battery, kind) {
+                    (Battery::Bombard, EffectKind::Burst)
+                        if !matches!(object, Contact::Raider(..)) =>
+                    {
+                        EffectKind::Bombarded
+                    }
+                    (Battery::Bombard, EffectKind::Splash) => EffectKind::Column,
+                    (_, kind) => kind,
+                };
                 if let EffectKind::Armor {
                     battery: Battery::Main,
                     outcome,
@@ -1327,7 +1395,7 @@ impl Battle {
                 return false;
             }
             if shot.fuse.is_some_and(|fuse| finish >= fuse) {
-                bursts.push((shot.point(finish), shot.damage));
+                bursts.push((shot.point(finish), shot.damage, shot.battery == Battery::Ciws));
                 return false;
             }
             shot.age = finish;
@@ -1335,8 +1403,9 @@ impl Battle {
             true
         });
         self.shots.extend(ricochets);
-        for (at, damage) in bursts {
-            self.burst_flak(at, damage, events);
+        self.bombard_blasts(blasts, events);
+        for (at, damage, ciws) in bursts {
+            self.burst_flak(at, damage, ciws, events);
         }
         for (port, part, damage, at) in on_airfields {
             let (kind, effect_at) = self.strike_airfield(port, part, damage, at, events);

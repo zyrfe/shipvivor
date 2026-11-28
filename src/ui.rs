@@ -1,10 +1,12 @@
 pub(crate) mod career;
 pub(crate) mod customise;
+pub(crate) mod departure;
 pub(crate) mod exercise;
 pub(crate) mod feedback;
 pub(crate) mod options;
 pub(crate) mod passage_chart;
 mod title;
+pub(crate) mod wardroom;
 use crate::state::{Campaign, Encounter, PlayerHelm, Screen, TrialCourse};
 use bevy::{prelude::*, ui::RelativeCursorPosition};
 use shipvivor_campaign::{
@@ -138,6 +140,11 @@ pub(crate) enum Action {
     Vessel(shipvivor_campaign::StartingHull),
     /// On the career page: lock in the captain and hull picked, and launch the run.
     Launch,
+    /// On the report at a career run's end, or the career page: take the card at this
+    /// place from the leader hand waiting.
+    Recruit(usize),
+    /// On the career page: give the officer at this place in the wardroom their post.
+    Appoint(usize),
 }
 #[derive(Component)]
 pub struct ScreenRoot;
@@ -178,12 +185,12 @@ pub fn intent(
         .into_iter()
         .position(key);
     match run.screen() {
-        Screen::Title if key(KeyCode::Enter) => Some(Action::Start),
+        Screen::Title if key(KeyCode::Enter) => Some(Action::Career),
+        Screen::Title if key(KeyCode::KeyN) => Some(Action::Start),
         Screen::Title if key(KeyCode::KeyT) => Some(Action::Trial),
         Screen::Title if key(KeyCode::KeyC) => Some(Action::Customise),
         Screen::Title if key(KeyCode::KeyO) => Some(Action::Options),
         Screen::Title if key(KeyCode::KeyX) => Some(Action::TestMode),
-        Screen::Title if key(KeyCode::KeyK) => Some(Action::Career),
         Screen::Career if key(KeyCode::Escape) => Some(Action::Title),
         Screen::Career if key(KeyCode::Enter) => Some(Action::Launch),
         Screen::Career if key(KeyCode::KeyA) => {
@@ -343,6 +350,8 @@ pub fn intent(
             choice.map(Action::Punish)
         }
         Screen::Chart => choice.and_then(|i| Some(Action::Depart(run.exits()?[i].stage))),
+        // A leader hand waiting beside the report: its cards by number.
+        Screen::Won(_) | Screen::Lost if choice.is_some() => choice.map(Action::Recruit),
         Screen::Won(_) | Screen::Lost if key(KeyCode::Enter) && run.is_exercise() => {
             Some(Action::Yard)
         }
@@ -351,10 +360,7 @@ pub fn intent(
     }
 }
 fn shows_chart_table(screen: Screen) -> bool {
-    matches!(
-        screen,
-        Screen::Departure | Screen::Chart | Screen::Intercept(_) | Screen::Paused
-    )
+    matches!(screen, Screen::Chart | Screen::Intercept(_))
 }
 
 pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiScale>) {
@@ -380,7 +386,13 @@ pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiSc
         (window.width() / 1400.)
             .min(window.height() / 800.)
             .clamp(0.45, 1.6)
-    } else if shows_chart_table(screen) {
+    } else if screen == Screen::Departure {
+        // The three strips of the first patrol stand whole in the window, and grow with
+        // a large one.
+        (window.width() * 0.96 / departure::PAGE_WIDTH)
+            .min(window.height() * 0.96 / departure::PAGE_HEIGHT)
+            .clamp(0.45, 2.4)
+    } else if shows_chart_table(screen) || screen == Screen::Paused {
         // Leave the table its usual side margins, and the yard's three passage cards
         // room to stand whole: no larger than the window's height allows, even where
         // that is smaller than the bridge's lettering.
@@ -541,7 +553,15 @@ pub fn hover(
         Buttons,
     >,
 ) {
+    // A passage's tab on the chart and its card beside it light together.
+    let lit = passage_chart::focus(
+        buttons
+            .iter()
+            .map(|(action, cursor, ..)| (action, cursor)),
+    );
     for (action, cursor, mut bg, chart_name) in &mut buttons {
+        let over = cursor.cursor_over()
+            || matches!(*action, Action::Depart(stage) if lit == Some(stage));
         let desired = if matches!(
             run.screen(),
             Screen::Title
@@ -550,17 +570,17 @@ pub fn hover(
                 | Screen::Exercise
                 | Screen::Career
         ) {
-            title::fill(*action, cursor.cursor_over())
+            title::fill(*action, over)
         } else if let Action::Punish(lane) = *action {
-            punish_color(run.punishing_offers()[lane], cursor.cursor_over())
+            punish_color(run.punishing_offers()[lane], over)
         } else if chart_name {
-            if cursor.cursor_over() {
+            if over {
                 brass()
             } else {
                 passage_chart::PAPER.with_alpha(0.92)
             }
         } else {
-            button_color(cursor.cursor_over())
+            button_color(over)
         };
         if bg.0 != desired {
             bg.0 = desired;
@@ -738,6 +758,12 @@ pub fn rebuild_screen(
         return;
     }
     // The career page draws itself as the career changes: see `career::draw`.
+    // The first patrol's strips draw themselves: see `departure::draw`.
+    if run.screen() == Screen::Departure {
+        cmd.entity(root)
+            .insert(BackgroundColor(Color::srgba_u8(6, 18, 26, 145)));
+        return;
+    }
     if run.screen() == Screen::Career {
         title::backdrop(&mut cmd, root);
         return;
@@ -763,59 +789,21 @@ pub fn rebuild_screen(
     cmd.entity(root)
         .insert(BackgroundColor(Color::srgba_u8(6, 18, 26, 145)));
     let nautical = shows_chart_table(run.screen());
-    let width = if nautical { CHART_TABLE_WIDTH } else { 560. };
+    let paused = run.screen() == Screen::Paused;
+    let width = if nautical || paused {
+        CHART_TABLE_WIDTH
+    } else {
+        560.
+    };
     let panel = menu_panel(&mut cmd, root, width);
     let panel = if nautical {
         passage_chart::table(&mut cmd, panel, &run, &art)
+    } else if paused {
+        sea_chart(&mut cmd, panel, chart.0.clone(), &art.display_face)
     } else {
         panel
     };
     match run.screen() {
-        Screen::Departure => {
-            text(&mut cmd, panel, "Choose your anchorage", 25., ink());
-            for (i, stage) in anchorages(run.seed).into_iter().enumerate() {
-                let mission = stage.mission();
-                let sector = shipvivor_sim::Sector::of(stage, Grade::Moderate);
-                let fleet = sector.fleet();
-                let card = action(
-                    &mut cmd,
-                    panel,
-                    Some(Action::Depart(stage)),
-                    &format!("[{}]  {}", i + 1, mission.name),
-                    "",
-                    false,
-                );
-                let outlook = shipvivor_sim::outlook::anchorage(&run, stage);
-                text(
-                    &mut cmd,
-                    card,
-                    verdict(&outlook),
-                    14.,
-                    verdict_ink(outlook.rating),
-                );
-                text(
-                    &mut cmd,
-                    card,
-                    format!(
-                        "{}.\n{} min. {}.\n{}.",
-                        fleet.name(),
-                        mission.minutes,
-                        sector.note(),
-                        sector.patrols()
-                    ),
-                    14.,
-                    pale(),
-                );
-            }
-            action(
-                &mut cmd,
-                panel,
-                Some(Action::Title),
-                "Back to title     [Esc]",
-                "",
-                false,
-            );
-        }
         Screen::Chart => {
             text(&mut cmd, panel, "Choose your passage", 26., ink());
             // Every passage of a round leads to the same flagship, so the chart leaves
@@ -1176,6 +1164,63 @@ fn airfield_reading(
         }
     }
 }
+
+/// The sea she is in, for the pause screen: the bridge's chart, large, with the orders
+/// beside it. The run's passages wait for the yard's chart table.
+fn sea_chart(
+    cmd: &mut Commands,
+    panel: Entity,
+    chart: Handle<Image>,
+    face: &Handle<Font>,
+) -> Entity {
+    let heading = text(cmd, panel, "Sea chart", 32., ink());
+    cmd.entity(heading)
+        .insert(TextFont::from_font_size(32.).with_font(face.clone()));
+    let row = cmd
+        .spawn((
+            Node {
+                column_gap: px(20.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    let plate = cmd.spawn((column(7.), ChildOf(row))).id();
+    cmd.spawn((
+        ImageNode::new(chart),
+        crate::minimap::PauseChart,
+        Node {
+            width: px(PAUSE_CHART),
+            height: px(PAUSE_CHART),
+            border: UiRect::all(px(1)),
+            ..default()
+        },
+        BorderColor::all(trim()),
+        ChildOf(plate),
+    ));
+    text(
+        cmd,
+        plate,
+        "North up     200 m grid     A B C   Enemy drydocks",
+        13.,
+        pale(),
+    );
+    cmd.spawn((
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_width: px(0.),
+            ..column(9.)
+        },
+        ChildOf(row),
+    ))
+    .id()
+}
+
+/// The sea chart's side on the pause screen, which leaves the orders beside it the
+/// passage chart's room.
+const PAUSE_CHART: f32 = 470.;
 
 /// The patrol's instruments. `icons` are the contact mark and the yard's spanner.
 fn hud(
@@ -1798,25 +1843,23 @@ pub fn instruments(
                     airfield_reading(&battle.ports()[base], base, part)
                 } else if let Some((base, factory)) = contact.factory {
                     let port = &battle.ports()[base];
-                    let condition = if port.factories()[factory].live() {
-                        "Online"
-                    } else {
-                        "Offline"
+                    let building = &port.factories()[factory];
+                    let state = match building.state() {
+                        shipvivor_encounter::YardState::Working => "Intact",
+                        shipvivor_encounter::YardState::Damaged => "Damaged",
+                        shipvivor_encounter::YardState::Burning => "Burning",
+                        shipvivor_encounter::YardState::Ruined => "Ruined",
                     };
-                    if let Some(yard) = port.industrial_yard() {
+                    let condition =
+                        format!("{state}  {} / {}", building.strength(), building.max_strength());
+                    if port.is_storehouse(factory) {
+                        format!("Reinforced storehouse  /  {condition}")
+                    } else if let Some(yard) = port.industrial_yard() {
                         if factory == shipvivor_encounter::IndustrialYard::FUEL_TANK {
-                            format!(
-                                "{}  /  Fuel tank\n{}",
-                                yard.name(),
-                                if port.factories()[factory].live() {
-                                    "Intact"
-                                } else {
-                                    "Burned out"
-                                }
-                            )
+                            format!("{}  /  Fuel tank\n{condition}", yard.name())
                         } else {
                             format!(
-                                "{}  /  Governor {}\n{} of 2 governors online",
+                                "{}  /  Governor {}  /  {condition}\n{} of 2 governors online",
                                 yard.name(),
                                 factory + 1,
                                 port.live_factories()
@@ -1874,7 +1917,7 @@ pub fn instruments(
                     let factories = format!(
                         "Factories online   {} / {}",
                         port.live_factories(),
-                        port.factories().len()
+                        port.production_works().len()
                     );
                     if port.wrecked() {
                         format!("Base {base} destroyed\nLaunch slip closed")
@@ -1894,8 +1937,10 @@ pub fn instruments(
                             "Building"
                         };
                         format!(
-                            "Drydock {id}  /  {:?}\n{order}  {}\nSteel   {} laid / {cost} needed\n{factories}",
+                            "Drydock {id}  /  {:?}  {} / {}\n{order}  {}\nSteel   {} laid / {cost} needed\n{factories}",
                             dock.state(),
+                            dock.strength(),
+                            dock.max_strength(),
                             crate::mission_hud::ship_class(class),
                             dock.laid(),
                         )

@@ -24,7 +24,7 @@ output{margin-left:auto;color:var(--muted);font-size:13px;padding:7px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:22px}
 article{display:flex;flex-direction:column;position:relative;min-width:0;padding:5px;border:1px solid #a18f66;border-radius:4px;background:#0c1c26;box-shadow:0 7px 18px #04121566;scroll-margin:20px}
 article::after{content:"";position:absolute;pointer-events:none;inset:0;background:linear-gradient(var(--brass),var(--brass)) left top/22px 3px,linear-gradient(var(--brass),var(--brass)) left top/3px 22px,linear-gradient(var(--brass),var(--brass)) right bottom/22px 3px,linear-gradient(var(--brass),var(--brass)) right bottom/3px 22px;background-repeat:no-repeat}
-.plate{width:100%;aspect-ratio:2;background:#253238 url('../../../src/ui/refit-plates.png') center/cover no-repeat;display:flex;align-items:end}
+.plate{width:100%;aspect-ratio:2;background:#253238 center/cover no-repeat;display:flex;align-items:end}
 .plate span{display:inline-flex;align-items:center;gap:7px;background:#0c1c26;padding:3px 9px;color:#ede9dc;font-weight:700;font-size:11px;letter-spacing:.06em}
 .fitting-icon{display:block;flex:none;width:24px;height:24px;background-image:url('../../../src/ui/fitting-icons.png');background-repeat:no-repeat}
 .paper{flex:1;display:flex;flex-direction:column;padding:15px 16px 12px;background:var(--paper);color:var(--ink)}
@@ -65,215 +65,256 @@ article[data-rarity="Legendary"] dl div:first-child dd{color:inherit}
 <section class="grid" aria-label="Fitting cards">
 <!-- cards -->
 <article id="Pumps" data-system="MACHINERY" data-rarity="Common">
-<div class="plate" style="background-image:url('../../../src/ui/bilge-pump.png')"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:14.28571% 66.66666%" aria-hidden="true"></i>MACHINERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/bilge-pump.png')"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:14.28571% 50.00000%" aria-hidden="true"></i>MACHINERY</span></div>
 <div class="paper"><small>RANK 1 / 6</small><h2>Bilge Pumps</h2><p>Heavier pumps send the sea back over the side before a holed compartment floods.</p><dl>
 <div><dt>Pumping</dt><dd>100% → <b class="gain">150%</b></dd></div>
 <div><dt>Holds dry to</dt><dd>40% → <b class="gain">31%</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="Turbines" data-system="MACHINERY" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:99.80545% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:0.00000% 66.66666%" aria-hidden="true"></i>MACHINERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 77.76707%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 50.00000%" aria-hidden="true"></i>MACHINERY</span></div>
 <div class="paper"><small>RANK 1</small><h2>Turbine Refit</h2><p>More steam to the shafts. Outrun what you cannot outgun.</p><dl>
 <div><dt>Top speed</dt><dd>26.4 kn → <b class="gain">30.4 kn</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="Overdrive" data-system="MACHINERY" data-rarity="Legendary">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:99.80545% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:0.00000% 66.66666%" aria-hidden="true"></i>MACHINERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 77.76707%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 50.00000%" aria-hidden="true"></i>MACHINERY</span></div>
 <div class="paper"><small>RANK 3</small><h2>Overdrive</h2><p>Every valve screwed down, every governor wired open. The chief engineer has stopped asking questions.</p><dl>
 <div><dt>Ranks at once</dt><dd><b class="gain">x3</b></dd></div>
 <div><dt>Top speed</dt><dd>26.4 kn → <b class="gain">38.3 kn</b></dd></div>
 </dl></div><footer class="Legendary">Legendary</footer></article>
+<article id="BombardShells" data-system="AMMUNITION" data-rarity="Dockyard">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 88.87389%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:28.57143% 100.00000%" aria-hidden="true"></i>AMMUNITION</span></div>
+<div class="paper"><small>RANK 1 / 2</small><h2>Bombard Shells</h2><p>Heavier, thick-walled shells that burrow into concrete before they burst.</p><dl>
+<div><dt>Damage to works</dt><dd>10 → <b class="gain">14</b></dd></div>
+</dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="Shells" data-system="AMMUNITION" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:42.85714% 66.66666%" aria-hidden="true"></i>AMMUNITION</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 44.44659%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 50.00000%" aria-hidden="true"></i>AMMUNITION</span></div>
 <div class="paper"><small>RANK 1 / 5</small><h2>Larger Bore</h2><p>A heavier shell loads and trains more slowly.</p><dl>
 <div><dt>Calibre</dt><dd>4 in → <b class="gain">6 in</b></dd></div>
 <div><dt>Breach</dt><dd>2 → <b class="gain">4</b></dd></div>
-<div><dt>Reload</dt><dd>2.50 s → <b class="cost">4.12 s</b></dd></div>
+<div><dt>Reload</dt><dd>3.25 s → <b class="cost">5.36 s</b></dd></div>
 <div><dt>Traverse</dt><dd>18 deg/s → <b class="cost">15 deg/s</b></dd></div>
 <div><dt>Pierces</dt><dd>3.9 in → <b class="gain">5.9 in</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="Caps" data-system="AMMUNITION" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:57.14286% 66.66666%" aria-hidden="true"></i>AMMUNITION</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 44.44659%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:57.14286% 50.00000%" aria-hidden="true"></i>AMMUNITION</span></div>
 <div class="paper"><small>RANK 1 / 8</small><h2>Piercing Caps</h2><p>Hardened caps drive every round through heavier plate.</p><dl>
 <div><dt>Pierces</dt><dd>3.9 in → <b class="gain">4.9 in</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="Velocity" data-system="AMMUNITION" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:71.42857% 66.66666%" aria-hidden="true"></i>AMMUNITION</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 44.44659%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:71.42857% 50.00000%" aria-hidden="true"></i>AMMUNITION</span></div>
 <div class="paper"><small>RANK 2</small><h2>Shell Velocity</h2><p>A flatter arc, a shorter lead, a longer reach and a harder blow.</p><dl>
 <div><dt>Speed</dt><dd>450 m/s → <b class="gain">504 m/s</b></dd></div>
-<div><dt>Range</dt><dd>975 m → <b class="gain">1092 m</b></dd></div>
+<div><dt>Range</dt><dd>1170 m → <b class="gain">1404 m</b></dd></div>
 <div><dt>Pierces</dt><dd>3.9 in → <b class="gain">4.5 in</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="SuperchargedShells" data-system="AMMUNITION" data-rarity="Legendary">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:71.42857% 66.66666%" aria-hidden="true"></i>AMMUNITION</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 44.44659%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:71.42857% 50.00000%" aria-hidden="true"></i>AMMUNITION</span></div>
 <div class="paper"><small>RANK 4</small><h2>Supercharged Shells</h2><p>Double charges, polished bores, a prayer for the breech blocks. Reach out and touch the horizon.</p><dl>
 <div><dt>Ranks at once</dt><dd><b class="gain">x3</b></dd></div>
 <div><dt>Speed</dt><dd>450 m/s → <b class="gain">566 m/s</b></dd></div>
-<div><dt>Range</dt><dd>975 m → <b class="gain">1226 m</b></dd></div>
+<div><dt>Range</dt><dd>1170 m → <b class="gain">1671 m</b></dd></div>
 <div><dt>Pierces</dt><dd>3.9 in → <b class="gain">5.2 in</b></dd></div>
 </dl></div><footer class="Legendary">Legendary</footer></article>
 <article id="QuickAntiAir" data-system="ANTI-AIRCRAFT" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:0.00000% 100.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 11.12611%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 75.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
 <div class="paper"><small>RANK 1 / 6</small><h2>AA Loaders</h2><p>Clips passed up hand to hand keep the guns firing.</p><dl>
 <div><dt>Fire rate</dt><dd><b class="gain">+32%</b></dd></div>
 <div><dt>Each mount</dt><dd>1.10 s → <b class="gain">0.83 s</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
+<article id="Ciws" data-system="ANTI-AIRCRAFT" data-rarity="Epic">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 99.98072%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:57.14286% 100.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="paper"><small>RANK 1 / 1</small><h2>Close-In Weapon Systems</h2><p>Radar-laid gatlings take the pom-poms' place. A burst saws an aircraft apart before it lines up its run.</p><dl>
+<div><dt>Rounds a second</dt><dd>0.9 → <b class="gain">20</b></dd></div>
+<div><dt>Reach</dt><dd>280 m → <b class="gain">560 m</b></dd></div>
+</dl></div><footer class="Epic">Epic</footer></article>
 <article id="HeavyAntiAir" data-system="ANTI-AIRCRAFT" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:100.00000% 66.66666%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 11.12611%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:100.00000% 50.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
 <div class="paper"><small>RANK 1 / 5</small><h2>Heavier Flak</h2><p>A heavier burst tears up whatever it catches.</p><dl>
 <div><dt>Damage</dt><dd>1 → <b class="gain">2</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="MoreAntiAir" data-system="ANTI-AIRCRAFT" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:0.19455% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:85.71429% 66.66666%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 11.12611%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:85.71429% 50.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
 <div class="paper"><small>RANK 1 / 3</small><h2>More AA Guns</h2><p>Another pair of guns in tubs raised over the deck. A longer hull has room for more.</p><dl>
 <div><dt>Guns</dt><dd>2 → <b class="gain">4</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
+<article id="SearchRadar" data-system="ANTI-AIRCRAFT" data-rarity="Rare">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 88.87389%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 100.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="paper"><small>RANK 1 / 3</small><h2>Search Radar</h2><p>A rectangular aerial sweeps from the masthead. Distant contacts appear on the chart and the AA opens fire sooner.</p><dl>
+<div><dt>Chart reach</dt><dd>1200 m → <b class="gain">1800 m</b></dd></div>
+<div><dt>AA reach</dt><dd>280 m → <b class="gain">347 m</b></dd></div>
+</dl></div><footer class="Rare">Rare</footer></article>
+<article id="SearchRadar-rank-2" data-system="ANTI-AIRCRAFT" data-rarity="Epic">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 99.98072%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 100.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="paper"><small>RANK 2 / 3</small><h2>Air Search Radar</h2><p>A broader, curved aerial turns above the mast, picking up aircraft farther out.</p><dl>
+<div><dt>Chart reach</dt><dd>1800 m → <b class="gain">2400 m</b></dd></div>
+<div><dt>AA reach</dt><dd>347 m → <b class="gain">414 m</b></dd></div>
+</dl></div><footer class="Epic">Epic</footer></article>
+<article id="SearchRadar-rank-3" data-system="ANTI-AIRCRAFT" data-rarity="Epic">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 99.98072%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 100.00000%" aria-hidden="true"></i>ANTI-AIRCRAFT</span></div>
+<div class="paper"><small>RANK 3 / 3</small><h2>Phased-Array Radar</h2><p>Four fixed panels watch every bearing from the bridge roof while the air-search aerial turns overhead.</p><dl>
+<div><dt>Chart reach</dt><dd>2400 m → <b class="gain">3000 m</b></dd></div>
+<div><dt>AA reach</dt><dd>414 m → <b class="gain">482 m</b></dd></div>
+</dl></div><footer class="Epic">Epic</footer></article>
 <article id="QuickSecondaries" data-system="DECK GUNS" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:50.00000% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:28.57143% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 0.01928%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:28.57143% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 1 / 6</small><h2>Deck Gun Loaders</h2><p>Ready-use lockers beside every gun.</p><dl>
 <div><dt>Fire rate</dt><dd><b class="gain">+32%</b></dd></div>
 <div><dt>Each gun</dt><dd>0.82 s → <b class="gain">0.62 s</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="HeavySecondaries" data-system="DECK GUNS" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:50.00000% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:14.28571% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 0.01928%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:14.28571% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 1 / 5</small><h2>Heavier Deck Guns</h2><p>A heavier gun and round on every deck gun, up to three inches. They whittle a ship down; they never wreck her.</p><dl>
 <div><dt>Damage</dt><dd>1 → <b class="gain">2</b></dd></div>
 <div><dt>Bore</dt><dd>1 in → <b class="gain">1.5 in</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="MoreSecondaries" data-system="DECK GUNS" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:50.00000% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:0.00000% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 0.01928%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 1 / 4</small><h2>More Deck Guns</h2><p>Mounts another gun on each beam. Longer hulls have room for more.</p><dl>
 <div><dt>Guns a side</dt><dd>2 → <b class="gain">3</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="SecondaryRange" data-system="DECK GUNS" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:50.00000% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:42.85714% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 0.01928%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 1 / 5</small><h2>Rangefinders</h2><p>The crew opens fire on boats farther out.</p><dl>
-<div><dt>Reach</dt><dd>160 m → <b class="gain">225 m</b></dd></div>
+<div><dt>Reach</dt><dd>160 m → <b class="gain">290 m</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="TwinSecondaries" data-system="DECK GUNS" data-rarity="Uncommon">
-<div class="plate" style="background-image:url('../../../src/ui/deck-gun-mounts.png');background-size:100.00000% 300.00000%;background-position:0.00000% 0.00000%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:57.14286% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/deck-gun-mounts.png');background-size:100.00000% 300.00000%;background-position:0.00000% 0.00000%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:57.14286% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 1 / 3    NEW FITTING</small><h2>Twin Deck Guns</h2><p>Another barrel on every deck gun. They all fire together.</p><dl>
 <div><dt>Barrels</dt><dd>1 → <b class="gain">2</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="TwinSecondaries-rank-2" data-system="DECK GUNS" data-rarity="Rare">
-<div class="plate" style="background-image:url('../../../src/ui/deck-gun-mounts.png');background-size:100.00000% 300.00000%;background-position:0.00000% 50.00000%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:71.42857% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/deck-gun-mounts.png');background-size:100.00000% 300.00000%;background-position:0.00000% 50.00000%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:71.42857% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 2 / 3</small><h2>Triple Deck Guns</h2><p>Another barrel on every deck gun. They all fire together.</p><dl>
 <div><dt>Barrels</dt><dd>2 → <b class="gain">3</b></dd></div>
 </dl></div><footer class="Rare">Rare</footer></article>
 <article id="TwinSecondaries-rank-3" data-system="DECK GUNS" data-rarity="Epic">
-<div class="plate" style="background-image:url('../../../src/ui/deck-gun-mounts.png');background-size:100.00000% 300.00000%;background-position:0.00000% 100.00000%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:85.71429% 33.33333%" aria-hidden="true"></i>DECK GUNS</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/deck-gun-mounts.png');background-size:100.00000% 300.00000%;background-position:0.00000% 100.00000%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:85.71429% 25.00000%" aria-hidden="true"></i>DECK GUNS</span></div>
 <div class="paper"><small>RANK 3 / 3</small><h2>Quad Deck Guns</h2><p>Another barrel on every deck gun. They all fire together.</p><dl>
 <div><dt>Barrels</dt><dd>3 → <b class="gain">4</b></dd></div>
 </dl></div><footer class="Epic">Epic</footer></article>
 <article id="AutoLoaders" data-system="MAIN BATTERY" data-rarity="Legendary">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:0.00000% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 22.23293%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 3</small><h2>Auto-Loaders</h2><p>A contraption of chains and rams that loads faster than the crew can say &quot;is that safe&quot;.</p><dl>
 <div><dt>Ranks at once</dt><dd><b class="gain">x3</b></dd></div>
 <div><dt>Fire rate</dt><dd><b class="gain">+32%</b></dd></div>
-<div><dt>4 in</dt><dd>2.50 s → <b class="gain">1.28 s</b></dd></div>
+<div><dt>4 in</dt><dd>3.25 s → <b class="gain">1.66 s</b></dd></div>
 </dl></div><footer class="Legendary">Legendary</footer></article>
+<article id="BombardLoaders" data-system="MAIN BATTERY" data-rarity="Dockyard">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 88.87389%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:14.28571% 100.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="paper"><small>RANK 1 / 3</small><h2>Bombard Loaders</h2><p>A shell hoist and a crew that swings the next round in while the smoke clears.</p><dl>
+<div><dt>Fire rate</dt><dd><b class="gain">+32%</b></dd></div>
+<div><dt>Bombard</dt><dd>18.00 s → <b class="gain">13.64 s</b></dd></div>
+</dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="LongBaseRangefinders" data-system="MAIN BATTERY" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:71.42857% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 33.33976%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:71.42857% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 1 / 3</small><h2>Long-Base Rangefinders</h2><p>A rangefinder as wide as her beam reads the far fall of shot to the yard, and her salvos close up at long range.</p><dl>
 <div><dt>Scatter far out</dt><dd>100% → <b class="gain">85%</b></dd></div>
-<div><dt>Beyond</dt><dd><b class="new">488 m</b></dd></div>
+<div><dt>Beyond</dt><dd><b class="new">585 m</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="PlungingFire" data-system="MAIN BATTERY" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:85.71429% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 33.33976%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:85.71429% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 1 / 3</small><h2>Plunging Fire</h2><p>Laid high, her far rounds come down steep through the deck, where the plate is thinnest.</p><dl>
 <div><dt>Plunges beyond</dt><dd><b class="new">700 m</b></dd></div>
 <div><dt>Extra damage</dt><dd>+0 → <b class="gain">+1</b></dd></div>
 <div><dt>Extra pierce</dt><dd>+0% → <b class="gain">+15%</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="QuadTurrets" data-system="MAIN BATTERY" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:28.57143% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 22.23293%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:28.57143% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 2 / 2</small><h2>Quad Turrets</h2><p>Wider gunhouses, more barrels in every salvo.</p><dl>
 <div><dt>Barrels</dt><dd>3 → <b class="gain">4</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="Loader" data-system="MAIN BATTERY" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:0.00000% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 22.23293%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 1</small><h2>Quick Loaders</h2><p>Drilled crews ram the next round home sooner.</p><dl>
 <div><dt>Fire rate</dt><dd><b class="gain">+32%</b></dd></div>
-<div><dt>4 in</dt><dd>2.50 s → <b class="gain">1.89 s</b></dd></div>
+<div><dt>4 in</dt><dd>3.25 s → <b class="gain">2.46 s</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="SuppressingFire" data-system="MAIN BATTERY" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:57.14286% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 33.33976%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:57.14286% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 1 / 3</small><h2>Suppressing Fire</h2><p>Hits interrupt enemy fire and reloads. Crews stay under cover longer at range.</p><dl>
 <div><dt>Crews held</dt><dd>0.00 s → <b class="gain">2.00 s</b></dd></div>
 <div><dt>Close in</dt><dd>0.00 s → <b class="gain">1.00 s</b></dd></div>
 <div><dt>Far out</dt><dd>0.00 s → <b class="gain">3.00 s</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="TrainingGear" data-system="MAIN BATTERY" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:42.85714% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 11.12611%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 1 / 8</small><h2>Training Gear</h2><p>Stronger motors swing every gunhouse onto a new bearing, and lay its guns, sooner.</p><dl>
 <div><dt>Traverse</dt><dd>18 deg/s → <b class="gain">22 deg/s</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="TripleTurrets" data-system="MAIN BATTERY" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 8.57143%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:14.28571% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 22.23293%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:14.28571% 0.00000%" aria-hidden="true"></i>MAIN BATTERY</span></div>
 <div class="paper"><small>RANK 1 / 2    NEW FITTING</small><h2>Triple Turrets</h2><p>Wider gunhouses, more barrels in every salvo.</p><dl>
 <div><dt>Barrels</dt><dd>2 → <b class="gain">3</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="Armor" data-system="PROTECTION" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:0.19455% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:100.00000% 33.33333%" aria-hidden="true"></i>PROTECTION</span></div>
-<div class="paper"><small>RANK 1 / 24</small><h2>Armor Plate</h2><p>Thicker side plating turns light shells aside and takes longer to wear through.</p><dl>
-<div><dt>Plate</dt><dd>100% → <b class="gain">112%</b></dd></div>
-<div><dt>Stops</dt><dd>1 in → <b class="gain">2 in</b></dd></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 77.76707%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:100.00000% 25.00000%" aria-hidden="true"></i>PROTECTION</span></div>
+<div class="paper"><small>RANK 1 / 8</small><h2>Armor Plate</h2><p>Thicker side plating turns light shells aside and takes longer to wear through.</p><dl>
+<div><dt>Plate</dt><dd>80% → <b class="gain">85%</b></dd></div>
+<div><dt>Stops</dt><dd>0.75 in → <b class="gain">1.125 in</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="BattleshipPlate" data-system="PROTECTION" data-rarity="Legendary">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:0.19455% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:100.00000% 33.33333%" aria-hidden="true"></i>PROTECTION</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 77.76707%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:100.00000% 25.00000%" aria-hidden="true"></i>PROTECTION</span></div>
 <div class="paper"><small>RANK 4 / 8</small><h2>Battleship Plate</h2><p>Somebody's battleship is missing her belt. Nobody here knows anything about it.</p><dl>
 <div><dt>Ranks at once</dt><dd><b class="gain">x4</b></dd></div>
-<div><dt>Plate</dt><dd>100% → <b class="gain">150%</b></dd></div>
-<div><dt>Stops</dt><dd>1 in → <b class="gain">4 in</b></dd></div>
+<div><dt>Plate</dt><dd>80% → <b class="gain">100%</b></dd></div>
+<div><dt>Stops</dt><dd>0.75 in → <b class="gain">2.25 in</b></dd></div>
 </dl></div><footer class="Legendary">Legendary</footer></article>
 <article id="Hardening" data-system="PROTECTION" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:0.19455% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:28.57143% 66.66666%" aria-hidden="true"></i>PROTECTION</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 66.66024%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:28.57143% 50.00000%" aria-hidden="true"></i>PROTECTION</span></div>
 <div class="paper"><small>RANK 1 / 4</small><h2>Hardened Systems</h2><p>Splinter shields and stiffer seatings. Engine, guns and gear take more before they fail.</p><dl>
 <div><dt>Engine</dt><dd>12 → <b class="gain">14</b></dd></div>
 <div><dt>Turret</dt><dd>12 → <b class="gain">18</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
+<article id="TorpedoBulges" data-system="PROTECTION" data-rarity="Dockyard">
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 88.87389%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:0.00000% 100.00000%" aria-hidden="true"></i>PROTECTION</span></div>
+<div class="paper"><small>RANK 1 / 2</small><h2>Torpedo Bulges</h2><p>Hollow blisters along her waterline. A torpedo spends itself on them before it reaches the hull.</p><dl>
+<div><dt>Torpedo blow</dt><dd>100% → <b class="gain">50%</b></dd></div>
+<div><dt>Sea let in</dt><dd>100% → <b class="gain">50%</b></dd></div>
+</dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="SecondaryTurrets" data-system="SECONDARIES" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14957%;background-position:99.80545% 52.90044%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:100.00000% 0.00000%" aria-hidden="true"></i>SECONDARIES</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 33.33976%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:100.00000% 0.00000%" aria-hidden="true"></i>SECONDARIES</span></div>
 <div class="paper"><small>RANK 1 / 2    NEW FITTING</small><h2>4-inch Secondary Gunhouses</h2><p>An independent twin mount on each beam. Each uses two deck-gun positions.</p><dl>
 <div><dt>Gunhouses a side</dt><dd>0 → <b class="gain">1</b></dd></div>
 <div><dt>Damage</dt><dd><b class="gain">3</b></dd></div>
 <div><dt>Reach</dt><dd><b class="gain">340 m</b></dd></div>
-<div><dt>Deck gun room</dt><dd>7 → <b class="cost">7</b></dd></div>
+<div><dt>Deck gun room</dt><dd>6 → <b class="cost">5</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="MoreBombs" data-system="STRIKE CRAFT" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:57.14286% 100.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:99.97108% 55.55341%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:57.14286% 75.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
 <div class="paper"><small>RANK 1 / 4</small><h2>More Bombs</h2><p>Every plane drops a stick across its mark instead of a single bomb.</p><dl>
 <div><dt>Bombs</dt><dd>1 → <b class="gain">2</b></dd></div>
 <div><dt>Stick</dt><dd>5 → <b class="gain">10</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="MoreLaunchers" data-system="STRIKE CRAFT" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:14.28571% 100.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 55.55341%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:14.28571% 75.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
 <div class="paper"><small>RANK 1 / 3</small><h2>More Launchers</h2><p>Another trainable box on every rack, each ripple-firing at the nearest raider.</p><dl>
 <div><dt>Each rack</dt><dd>1 → <b class="gain">2</b></dd></div>
 <div><dt>Missiles</dt><dd>2 → <b class="gain">4</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="MoreMissiles" data-system="STRIKE CRAFT" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:28.57143% 100.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 55.55341%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:28.57143% 75.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
 <div class="paper"><small>RANK 1 / 4</small><h2>More Missiles</h2><p>A bigger box of cells on every launcher, so each salvo carries one more missile.</p><dl>
 <div><dt>Salvo</dt><dd>2 → <b class="gain">3</b></dd></div>
 <div><dt>Damage</dt><dd>16 → <b class="gain">24</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="MorePlanes" data-system="STRIKE CRAFT" data-rarity="Dockyard">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:50.00000% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:42.85714% 100.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 55.55341%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:42.85714% 75.00000%" aria-hidden="true"></i>STRIKE CRAFT</span></div>
 <div class="paper"><small>RANK 1 / 2</small><h2>More Planes</h2><p>Another catapult and floatplane. Each hunts the nearest raider the others are not after.</p><dl>
 <div><dt>Planes</dt><dd>1 → <b class="gain">2</b></dd></div>
 </dl></div><footer class="Dockyard">Dockyard</footer></article>
 <article id="GuidedTorpedoes" data-system="TORPEDOES" data-rarity="Uncommon">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:99.80545% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:71.42857% 100.00000%" aria-hidden="true"></i>TORPEDOES</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:0.02892% 66.66024%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:71.42857% 75.00000%" aria-hidden="true"></i>TORPEDOES</span></div>
 <div class="paper"><small>RANK 1 / 4    NEW FITTING</small><h2>Guided Torpedoes</h2><p>A seeker in every warhead turns it onto the ship ahead late in its run. A ship that turns hard away from a long shot can still slip it.</p><dl>
 <div><dt>Turn</dt><dd>Straight → <b class="gain">6 deg/s</b></dd></div>
 <div><dt>Seeker</dt><dd>None → <b class="gain">120 m, 50 deg</b></dd></div>
 </dl></div><footer class="Uncommon">Uncommon</footer></article>
 <article id="LongRunningTorpedoes" data-system="TORPEDOES" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:99.80545% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:100.00000% 100.00000%" aria-hidden="true"></i>TORPEDOES</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:33.34297% 66.66024%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:100.00000% 75.00000%" aria-hidden="true"></i>TORPEDOES</span></div>
 <div class="paper"><small>RANK 1 / 2</small><h2>Long-Running Torpedoes</h2><p>A bigger air flask carries every torpedo farther, as fast as ever.</p><dl>
-<div><dt>Run</dt><dd>420 m → <b class="gain">504 m</b></dd></div>
+<div><dt>Run</dt><dd>420 m → <b class="gain">588 m</b></dd></div>
 </dl></div><footer class="Common">Common</footer></article>
 <article id="QuickTubes" data-system="TORPEDOES" data-rarity="Common">
-<div class="plate" style="background-size:302.36221% 403.14960%;background-position:99.80545% 97.22945%"><span><i class="fitting-icon" style="background-size:800.00000% 400.00000%;background-position:85.71429% 100.00000%" aria-hidden="true"></i>TORPEDOES</span></div>
+<div class="plate" style="background-image:url('../../../src/ui/refit-plates.png?v=1a54b09b863c9844');background-size:400.69565% 1003.48431%;background-position:66.65703% 66.66024%"><span><i class="fitting-icon" style="background-size:800.00000% 500.00000%;background-position:85.71429% 75.00000%" aria-hidden="true"></i>TORPEDOES</span></div>
 <div class="paper"><small>RANK 1 / 3</small><h2>Tube Drill</h2><p>Spare torpedoes on trolleys beside the tubes, and a crew drilled to reload them.</p><dl>
 <div><dt>Fire rate</dt><dd><b class="gain">+32%</b></dd></div>
 <div><dt>Each set</dt><dd>14.00 s → <b class="gain">10.61 s</b></dd></div>

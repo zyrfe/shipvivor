@@ -81,7 +81,9 @@ fn a_walled_harbour_can_neither_launch_nor_be_shelled() {
     let base = chart.harbours.len() - 1;
     let harbour = chart.harbours[base].pos;
     // Beyond the slip's launching lane, so the slip is clear but leads nowhere.
-    chart.islets.extend(wall(harbour, 175.));
+    chart
+        .islets
+        .extend(wall(harbour, 175. + crate::QUAY_OFFSET));
     let found = defects(&chart);
     assert!(
         found.contains(&Defect::BerthUnreachable { base }),

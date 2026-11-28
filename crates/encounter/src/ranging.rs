@@ -264,7 +264,7 @@ impl Battle {
             return self;
         }
         let heaviest = (self.ports.iter_mut().enumerate())
-            .max_by_key(|(i, port)| (port.factories().len(), port.stage(), *i))
+            .max_by_key(|(i, port)| (port.works_count(), port.stage(), *i))
             .map(|(_, port)| port);
         if let Some(port) = heaviest
             && port.industrial_yard().is_none()

@@ -7,13 +7,18 @@ use super::{
 };
 use glam::Vec3Swizzles;
 
-pub const ISLAND_RADIUS: f32 = 26.;
+pub const ISLAND_RADIUS: f32 = 52.;
+/// Forward shift of the slips and quays on the enlarged harbour shelf.
+pub const QUAY_OFFSET: f32 = 26.;
 pub const SPAWN_STANDOFF: f32 = 275.;
 pub const SHORE_RANGE: f32 = 320.;
 
 pub const YARD_CAPACITY: u8 = 12;
-const DOCK_STRENGTH: u16 = 24;
-const FACTORY_STRENGTH: u16 = 8;
+/// Strength of one drydock or production hall at each size of yard.
+pub const DOCK_STRENGTH: [u16; 3] = [24, 36, 48];
+pub const FACTORY_STRENGTH: [u16; 3] = [12, 20, 32];
+// Stores are sacrificial masonry between the slips and the production halls.
+const STORE_STATIONS: [(f32, f32); 2] = [(18., 11.), (-17., -4.)];
 /// Seconds one standing factory takes to raise a fallen drydock again. Two take half as
 /// long, three a third. With no factory standing, a fallen dock stays down.
 pub const REBUILD_SECONDS: f32 = 75.;
@@ -21,7 +26,7 @@ pub const REBUILD_SECONDS: f32 = 75.;
 const BERTH_OUTBOARD: f32 = 8.;
 /// Where each drydock's house stands, starboard and forward of the harbour centre. The
 /// first is every base's. The second stands to port of it with room for both slips.
-pub const DOCK_STATIONS: [(f32, f32); 2] = [(6., 4.), (-9., 4.)];
+pub const DOCK_STATIONS: [(f32, f32); 2] = [(6., 4. + QUAY_OFFSET), (-9., 4. + QUAY_OFFSET)];
 
 /// Drydocks at a base with `works` factories: the cannery has one, the twin mills and
 /// the heavy yard two.
@@ -41,8 +46,23 @@ pub enum YardState {
 
 pub struct Factory {
     strength: u16,
+    capacity: u16,
 }
 impl Factory {
+    pub fn strength(&self) -> u16 {
+        self.strength
+    }
+    pub fn max_strength(&self) -> u16 {
+        self.capacity
+    }
+    pub fn state(&self) -> YardState {
+        match self.strength {
+            0 => YardState::Ruined,
+            hp if hp * 3 <= self.capacity => YardState::Burning,
+            hp if hp < self.capacity => YardState::Damaged,
+            _ => YardState::Working,
+        }
+    }
     pub fn live(&self) -> bool {
         self.strength > 0
     }
@@ -56,6 +76,7 @@ pub struct Dock {
     /// the dock house stands. Its slip and quay run straight out ahead of it.
     station: Vec2,
     strength: u16,
+    capacity: u16,
     order: (EnemyClass, u8),
     /// Steel laid into the hull on the slip, of the `order`'s bill.
     laid: u8,
@@ -66,10 +87,11 @@ pub struct Dock {
     rebuilt: f32,
 }
 impl Dock {
-    fn new(side: f32, fore: f32, slip: f32) -> Self {
+    fn new(side: f32, fore: f32, slip: f32, capacity: u16) -> Self {
         Self {
             station: Vec2::new(side, fore),
-            strength: DOCK_STRENGTH,
+            strength: capacity,
+            capacity,
             order: (EnemyClass::Patrol, 2),
             laid: 0,
             slipway_clock: slip,
@@ -83,11 +105,14 @@ impl Dock {
     pub fn strength(&self) -> u16 {
         self.strength
     }
+    pub fn max_strength(&self) -> u16 {
+        self.capacity
+    }
     pub fn state(&self) -> YardState {
         match self.strength {
             0 => YardState::Ruined,
-            1..=8 => YardState::Burning,
-            9..=16 => YardState::Damaged,
+            hp if hp * 3 <= self.capacity => YardState::Burning,
+            hp if hp * 3 <= self.capacity * 2 => YardState::Damaged,
             _ => YardState::Working,
         }
     }
@@ -393,6 +418,7 @@ pub struct Port {
     pub has_contact: bool,
     /// Steel in the storehouse, beyond what is laid into the hulls on the slips.
     pub stock: u8,
+    works_count: usize,
     factories: Vec<Factory>,
     docks: Vec<Dock>,
     // Unfinished fraction of the next unit of material. A full storehouse stops production.
@@ -479,7 +505,12 @@ impl Port {
                         .iter()
                         .enumerate()
                         .map(|(i, &(side, fore))| {
-                            Dock::new(side, fore, first_slip * (1. + 0.5 * i as f32))
+                            Dock::new(
+                                side,
+                                fore,
+                                first_slip * (1. + 0.5 * i as f32),
+                                DOCK_STRENGTH[works - 1],
+                            )
                         })
                         .collect();
                     Self {
@@ -494,8 +525,8 @@ impl Port {
                                 .enumerate()
                                 .map(|(i, &(side, fore, barrels))| {
                                     ShoreTurret::new(
-                                        side,
-                                        fore,
+                                        2. * side,
+                                        2. * fore,
                                         barrels,
                                         heading + side.atan2(fore),
                                         i,
@@ -505,9 +536,19 @@ impl Port {
                         },
                         has_contact: false,
                         stock: 2,
-                        factories: (0..built)
-                            .map(|_| Factory {
-                                strength: FACTORY_STRENGTH,
+                        works_count: built,
+                        factories: (0..built + works - 1)
+                            .map(|i| {
+                                let capacity =
+                                    if industry.is_some() && i == IndustrialYard::FUEL_TANK {
+                                        8
+                                    } else {
+                                        FACTORY_STRENGTH[built - 1]
+                                    };
+                                Factory {
+                                    strength: capacity,
+                                    capacity,
+                                }
                             })
                             .collect(),
                         docks,
@@ -578,7 +619,10 @@ impl Port {
     pub fn wrecked(&self) -> bool {
         self.live_docks() == 0
             && self.live_factories() == 0
-            && self.airfield.as_ref().is_none_or(|field| field.live_hangars() == 0)
+            && self
+                .airfield
+                .as_ref()
+                .is_none_or(|field| field.live_hangars() == 0)
     }
     /// The airfield the base works, if it is one.
     pub fn airfield(&self) -> Option<&super::Airfield> {
@@ -603,6 +647,13 @@ impl Port {
             .or_else(|| guns.max_by(|a, b| a.1.total_cmp(&b.1)))
     }
 
+    /// Number of original target stations, including the industrial fuel tank.
+    pub fn works_count(&self) -> usize {
+        self.works_count
+    }
+    pub fn is_storehouse(&self, index: usize) -> bool {
+        index >= self.works_count
+    }
     pub fn factories(&self) -> &[Factory] {
         &self.factories
     }
@@ -611,7 +662,7 @@ impl Port {
         if self.industry.is_some() {
             &self.factories[..IndustrialYard::FUEL_TANK]
         } else {
-            &self.factories
+            &self.factories[..self.works_count]
         }
     }
     /// Working factories or governors that can supply steel and raise a lost dock.
@@ -623,6 +674,10 @@ impl Port {
             .count()
     }
     pub fn factory_position(&self, index: usize) -> Vec2 {
+        if self.is_storehouse(index) {
+            let (side, fore) = STORE_STATIONS[index - self.works_count];
+            return self.local(Vec2::new(side, fore));
+        }
         // The twin mills occupy the same shingle bank, with a conveyor between them.
         // At the heavy yard the three furnace halls take separate faces of the shore.
         if let Some(industry) = self.industry {
@@ -631,14 +686,14 @@ impl Port {
         if let Some(field) = &self.airfield {
             return field.factory_position(index);
         }
-        let sites: &[(f32, f32)] = match self.factories.len() {
+        let sites: &[(f32, f32)] = match self.works_count {
             1 => &[(-20.5, -7.)],
             2 => &[(19.5, -9.), (19.5, 9.)],
             _ => &[(-20.5, -7.), (19.5, 7.), (6., 20.)],
         };
         let (side, aft) = sites[index];
         let f = self.body.forward();
-        self.body.pos + f.perp() * side - f * aft
+        self.body.pos + f.perp() * (side * 2.) - f * (aft * 2.)
     }
     pub fn factory_bottom(&self, index: usize) -> f32 {
         if self.industry.is_some()
@@ -652,7 +707,7 @@ impl Port {
     }
 
     pub fn factory_top(&self, index: usize) -> f32 {
-        if self.industry.is_some() {
+        if self.industry.is_some() && !self.is_storehouse(index) {
             return match (
                 index == IndustrialYard::FUEL_TANK,
                 self.factories[index].live(),
@@ -663,14 +718,23 @@ impl Port {
                 (false, false) => 7.2,
             };
         }
-        if self.factories[index].live() {
-            12.2
-        } else {
-            4.5
+        if self.is_storehouse(index) {
+            return match self.factories[index].state() {
+                YardState::Working => 10.8,
+                YardState::Damaged => 9.7,
+                YardState::Burning => 7.1,
+                YardState::Ruined => 4.5,
+            };
+        }
+        match self.factories[index].state() {
+            YardState::Working => 12.2,
+            YardState::Damaged => 10.8,
+            YardState::Burning => 7.6,
+            YardState::Ruined => 4.5,
         }
     }
     pub(super) fn factory_span(&self, index: usize, a: Vec2, b: Vec2) -> Option<(f32, f32)> {
-        if self.industry.is_some() {
+        if self.industry.is_some() && !self.is_storehouse(index) {
             let radius = if index == IndustrialYard::FUEL_TANK {
                 6.
             } else {
@@ -678,7 +742,8 @@ impl Port {
             };
             super::footprint(a, b, self.factory_position(index), radius)
         } else {
-            self.building_span(self.factory_position(index), (4., 4.), a, b)
+            let half_width = if self.is_storehouse(index) { 8.8 } else { 4. };
+            self.building_span(self.factory_position(index), (4., half_width), a, b)
         }
     }
     pub(super) fn damage_factory(&mut self, index: usize, damage: u16) -> bool {
@@ -735,7 +800,7 @@ impl Port {
     }
 
     fn next_order(&self) -> (EnemyClass, u8) {
-        let rotation = (self.doctrine).rotation(self.tier, self.factories.len());
+        let rotation = (self.doctrine).rotation(self.tier, self.works_count);
         rotation[self.order_index % rotation.len()]
     }
     pub(super) fn work(&mut self, dt: f32, tier: usize) {
@@ -764,7 +829,7 @@ impl Port {
                 self.order_index = self.order_index.wrapping_add(1);
                 let dock = &mut self.docks[i];
                 dock.rebuilt = 0.;
-                dock.strength = DOCK_STRENGTH;
+                dock.strength = dock.capacity;
                 dock.order = order;
             }
         }
@@ -850,7 +915,7 @@ impl Port {
                 || self
                     .docks
                     .iter()
-                    .any(|d| d.live() && d.strength < DOCK_STRENGTH)
+                    .any(|d| d.live() && d.strength < d.capacity)
                 || self.turrets.iter().any(|g| g.strength < g.max_strength()))
     }
     /// Shell drydock `index`. True if this blow brought it down: the hull on its slip is
@@ -900,7 +965,7 @@ impl Port {
             .filter(|d| d.live())
             .min_by_key(|d| d.strength)
         {
-            dock.strength = (dock.strength + 8).min(DOCK_STRENGTH);
+            dock.strength = (dock.strength + 8).min(dock.capacity);
         }
         // One delivery carries three points of spares across the whole battery.
         let mut spares = 3;
@@ -920,7 +985,7 @@ impl Port {
     /// Mount a heavy battery on the outer apron, off the beam clear of the factories: to
     /// starboard at the heavy yard and the cannery, and to port at the mills.
     pub(super) fn mount_heavy_battery(&mut self) {
-        let (side, fore) = if self.factories.len() == 2 {
+        let (side, fore) = if self.works_count == 2 {
             (-26., 10.)
         } else {
             (26., 10.)
@@ -928,7 +993,7 @@ impl Port {
         let heading = self.body.heading + f32::atan2(side, fore);
         let index = self.turrets.len();
         self.turrets
-            .push(ShoreTurret::heavy(side, fore, heading, index));
+            .push(ShoreTurret::heavy(side * 2., fore * 2., heading, index));
     }
     /// Arm every gun on the apron with no more than `most` barrels.
     pub(super) fn cap_turrets(&mut self, most: u8) {
@@ -953,22 +1018,9 @@ impl Port {
         }
     }
 
-    /// The shelf the yard stands on, then the bluff behind it in tiers that step up its
-    /// dome as the coast draws it, peaking near 9.6 m and back to the shelf 12 m out. A
-    /// round clears the hill wherever the eye sees over it. Centre, radius and top.
+    /// Level working apron and detached industrial gun rocks, shared by shells and sightlines.
     pub(super) fn land_volumes(&self) -> impl Iterator<Item = (Vec2, f32, f32)> + '_ {
-        let c = self.body.pos;
-        let f = self.body.forward();
-        let bluff = c - f * 7. - f.perp() * 5.;
-        [
-            (c, ISLAND_RADIUS, 3.2),
-            (bluff, 9., 4.8),
-            (bluff, 7., 6.2),
-            (bluff, 5., 7.4),
-            (bluff, 3., 8.6),
-        ]
-        .into_iter()
-        .chain(self.industrial_rocks())
+        std::iter::once((self.body.pos, ISLAND_RADIUS, 3.2)).chain(self.industrial_rocks())
     }
 
     pub(super) fn shores(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
@@ -979,10 +1031,10 @@ impl Port {
     /// The quay's root and outer end along the slip, and its half-width. The foundry's
     /// occupied berth has wider quays ending closer to shore.
     fn quay(&self) -> (f32, f32, f32) {
-        if self.factories.len() == 3 {
-            (20., 30., 4.8)
+        if self.works_count == 3 {
+            (20. + QUAY_OFFSET, 30. + QUAY_OFFSET, 4.8)
         } else {
-            (20., 44., 3.)
+            (20. + QUAY_OFFSET, 44. + QUAY_OFFSET, 3.)
         }
     }
 
@@ -1003,7 +1055,10 @@ impl Port {
     /// outer end of its quay, on the side away from the base's other slip.
     pub fn dock_berth(&self, index: usize) -> Vec2 {
         let side = self.docks[index].station.x;
-        self.local(Vec2::new(side + BERTH_OUTBOARD * side.signum(), 46.))
+        self.local(Vec2::new(
+            side + BERTH_OUTBOARD * side.signum(),
+            46. + QUAY_OFFSET,
+        ))
     }
 
     pub(crate) fn clear_land(&self, pos: Vec2, clearance: f32) -> Vec2 {

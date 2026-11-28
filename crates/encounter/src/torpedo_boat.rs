@@ -198,7 +198,9 @@ impl Battle {
                 if moorings.len() == boats {
                     break;
                 }
-                let spot = centre + forward.perp() * across + forward * ahead;
+                let spot = centre
+                    + forward.perp() * (across + across.signum() * super::QUAY_OFFSET)
+                    + forward * ahead;
                 // No ship lies within the standoff of where the player enters.
                 let clear = spot.length() >= SPAWN_STANDOFF
                     && self

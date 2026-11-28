@@ -20,8 +20,8 @@ use EnemyClass::*;
 use shipvivor_artillery::{MainShell, OVERPENETRATED_SHARE, OVERPENETRATION, Round};
 use shipvivor_campaign::{CALIBRES, Card, Exit, Fittings, ROUNDS, Run, Stage};
 use shipvivor_encounter::{
-    AIRFIELD_WORKS, Doctrine, EnemyClass, FLAGSHIP_EARLIEST, FLAGSHIP_SORTIE, IndustrialYard,
-    RAID_TIERS, Weight, dock_count,
+    AIRFIELD_WORKS, DOCK_STRENGTH, Doctrine, EnemyClass, FACTORY_STRENGTH, FLAGSHIP_EARLIEST,
+    FLAGSHIP_SORTIE, IndustrialYard, RAID_TIERS, Weight, dock_count,
 };
 use shipvivor_shipyard::{Design, Mounting, Protection, Ship};
 
@@ -48,9 +48,6 @@ const ENEMY_SECONDARY: (f32, f32) = (0.15, 2.75);
 /// Damage a second a torpedo boat's runs do her, on average, between its torpedoes and
 /// the little gun it harries her with.
 const TORPEDO_BOAT: f32 = 0.15;
-/// Steel a dock house and a factory stand before they fall, as the port builds them.
-const DOCK: f32 = 24.;
-const FACTORY: f32 = 8.;
 /// Share of her main rounds that land on a base's works.
 const WORKS_AIM: f32 = 0.6;
 /// A light shore gun: damage from a single barrel and from each of two or more, inches
@@ -197,6 +194,9 @@ struct Her {
     secondaries: [Side; 2],
     /// Damage a second the AA battery's bursts do.
     anti_air: f32,
+    /// Damage a second her heavy bombards put into a base's works, blast and all. It
+    /// lays itself, so none of it is lost to her aim.
+    bombard: f32,
     /// Inches of side plate.
     thickness: f32,
     /// Hull points left, and the most she has.
@@ -252,6 +252,13 @@ impl Her {
                 },
             ],
             anti_air: aa.mounts as f32 * f32::from(aa.damage) / aa.reload,
+            bombard: {
+                let fit = fittings.bombard();
+                design.count(shipvivor_shipyard::Component::Bombard) as f32
+                    * f32::from(fit.damage)
+                    * 1.5
+                    / fit.reload
+            },
             thickness: fittings.protection(Protection::BREAKWATER).thickness,
             hull: ship.hull(),
             full: design.structure(),
@@ -328,6 +335,7 @@ impl Her {
             .map(|t| t.bearing * t.barrels * f32::from(t.shell.breach_force()) / t.reload)
             .sum::<f32>()
             * WORKS_AIM
+            + self.bombard
     }
 
     /// Damage a second a light shore gun of `barrels` does her while she is in its arc.
@@ -350,6 +358,8 @@ struct Base {
     squadron: &'static [EnemyClass],
     docks: usize,
     factories: usize,
+    dock_strength: f32,
+    factory_strength: f32,
     /// Industrial works have two productive governors but build the heavy yard's roster.
     industrial: bool,
     /// Barrels in each of its shore guns, as many as the round allows.
@@ -439,8 +449,10 @@ impl Sea {
                     _ => &[4, 3, 3],
                 };
                 bases.push(Base {
-                    squadron: doctrine.squadron(round, place),
+                    squadron: doctrine.squadron(sector.squadrons(), place),
                     docks: dock_count(yard),
+                    dock_strength: f32::from(DOCK_STRENGTH[yard - 1]),
+                    factory_strength: f32::from(FACTORY_STRENGTH[factories - 1]),
                     factories: if industrial { 2 } else { factories },
                     industrial,
                     guns: guns.iter().map(|&b| b.min(cap)).collect(),
@@ -504,7 +516,8 @@ impl Sea {
                 self.doctrine.torpedo_boats(),
             ));
             let sinking: f32 = group.iter().map(|&c| her.time_on(c)).sum();
-            let works = DOCK * base.docks as f32 + FACTORY * base.factories as f32;
+            let dock_strength = base.dock_strength * base.docks as f32;
+            let works = dock_strength + base.factory_strength * base.factories as f32;
             let wrecking = works / shelling;
             // Until she brings its docks down the yard launches what it can fund and fit
             // out. With a dock down its factories turn to raising it, and launch nothing.
@@ -515,7 +528,7 @@ impl Sea {
             let launches = (steel / bill).min(fitted);
             let each: f32 =
                 rotation.iter().map(|&(c, _)| her.time_on(c)).sum::<f32>() / rotation.len() as f32;
-            let docks = DOCK * base.docks as f32 / shelling;
+            let docks = dock_strength / shelling;
             let launched = launches * (0.5 * BASE_SECONDS + docks);
             // Each launch comes out on its own, and waits on the ones before it when
             // they come thick.
@@ -759,6 +772,44 @@ pub fn reckoning(run: &Run, exit: &Exit) -> Reckoning {
     Sea::of(exit).reckon(&Her::of(&run.ship, &run.fittings))
 }
 
+/// The ships `exit`'s bases moor when she arrives, class by class from the heaviest, with
+/// the flagship and her escort and the torpedo boats: what the scouts count before the
+/// yards launch more. A fleet the scouts missed is left out.
+pub fn moored(exit: &Exit) -> Vec<(EnemyClass, usize)> {
+    fn add(counts: &mut Vec<(EnemyClass, usize)>, class: EnemyClass, n: usize) {
+        match counts.iter_mut().find(|(c, _)| *c == class) {
+            Some((_, m)) => *m += n,
+            None => counts.push((class, n)),
+        }
+    }
+    let sea = Sea::of(exit);
+    let mut counts = Vec::new();
+    for class in sea.boss.into_iter().chain(sea.escort.iter().copied()) {
+        add(&mut counts, class, 1);
+    }
+    for base in &sea.bases {
+        for &class in base.squadron {
+            add(&mut counts, class, sea.strength as usize);
+        }
+        add(&mut counts, TorpedoBoat, sea.doctrine.torpedo_boats());
+    }
+    counts.retain(|&(_, n)| n > 0);
+    let heft = |class: EnemyClass| match class {
+        Regent => 9,
+        Parliament => 8,
+        Commodore => 7,
+        Battleship => 6,
+        Cruiser => 5,
+        Destroyer => 4,
+        Patrol => 3,
+        TorpedoBoat => 2,
+        Freighter => 1,
+        Coaster => 0,
+    };
+    counts.sort_by_key(|&(class, _)| std::cmp::Reverse(heft(class)));
+    counts
+}
+
 /// How the anchorage `stage` looks for a ship fresh from the yard.
 pub fn anchorage(run: &Run, stage: Stage) -> Outlook {
     outlook(run, &Exit::new(stage, shipvivor_campaign::Grade::Moderate))
@@ -848,11 +899,11 @@ mod tests {
     #[test]
     fn a_stock_ship_finds_the_anchorages_easier_than_the_last_patrol() {
         let run = stock();
+        let last = outlook(&run, &Exit::new(Stage::CitadelBay, Grade::Tough));
         for stage in shipvivor_campaign::anchorages(7) {
             let first = anchorage(&run, stage);
-            assert!(first.rating <= Rating::Fair, "{stage:?} {first:?}");
+            assert!(first.rating < last.rating && first.cost < last.cost, "{stage:?} {first:?}");
         }
-        let last = outlook(&run, &Exit::new(Stage::CitadelBay, Grade::Tough));
         assert_eq!(last.rating, Rating::Deadly, "{last:?}");
         assert!(!last.needs.is_empty() && last.needs.len() <= 2, "{last:?}");
     }

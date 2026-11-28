@@ -234,35 +234,57 @@ impl Growth {
     }
 }
 
-/// The odds of a leader hand after a leg.
+/// The leader hand dealt as a career run ends, won or lost.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hand {
-    pub cards: usize,
-    chance: Vec<f32>,
-    weights: Vec<(Rarity, Vec<f32>)>,
+    /// Stars a win counts for on top of the run's own, toward the band.
+    pub win_stars: u32,
+    /// Experience a card brings an officer already in the wardroom, to each skill below
+    /// its cap.
+    pub training: u32,
+    /// From the fewest stars up; the first is for 0.
+    bands: Vec<Band>,
 }
 
 impl Hand {
-    /// The chance of a leader hand after a leg of `stars`. Stars past the table use its
-    /// last entry.
-    pub fn chance(&self, stars: u8) -> f32 {
-        by_stars(&self.chance, stars)
-    }
-
-    /// How often a card of `rarity` is drawn after a leg of `stars`, against the others.
-    pub fn weight(&self, rarity: Rarity, stars: u8) -> f32 {
-        self.weights
+    /// The band a run of `stars` deals from: the highest it reaches.
+    pub fn band(&self, stars: u32, won: bool) -> &Band {
+        let counted = stars + if won { self.win_stars } else { 0 };
+        self.bands
             .iter()
-            .find(|(r, _)| *r == rarity)
-            .map_or(0., |(_, table)| by_stars(table, stars))
+            .rev()
+            .find(|band| counted >= band.stars)
+            .unwrap_or(&self.bands[0])
+    }
+
+    pub fn bands(&self) -> &[Band] {
+        &self.bands
     }
 }
 
-impl Hand {
-    /// [`Hand::weight`], leaned rarer by a captain's reputation: commons drawn less by
+/// How a run that earned at least `stars` deals its hand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Band {
+    pub stars: u32,
+    pub cards: usize,
+    /// Common, uncommon and rare.
+    weights: [f32; 3],
+}
+
+impl Band {
+    /// How often an officer of `rarity` is dealt, against the others.
+    pub fn weight(&self, rarity: Rarity) -> f32 {
+        match rarity {
+            Rarity::Common => self.weights[0],
+            Rarity::Uncommon => self.weights[1],
+            Rarity::Rare | Rarity::Epic | Rarity::Legendary => self.weights[2],
+        }
+    }
+
+    /// [`Band::weight`], leaned rarer by a captain's reputation: commons dealt less by
     /// `lean` of their weight and rares more by as much. A lean of 0 changes nothing.
-    pub fn weight_leaning(&self, rarity: Rarity, stars: u8, lean: f32) -> f32 {
-        let weight = self.weight(rarity, stars);
+    pub fn weight_leaning(&self, rarity: Rarity, lean: f32) -> f32 {
+        let weight = self.weight(rarity);
         match rarity {
             Rarity::Common => weight * (1. - lean).max(0.),
             Rarity::Uncommon => weight,
@@ -280,6 +302,8 @@ pub struct CareerRules {
     pub points_for_a_win: u32,
     /// Career points to raise a captain's skill to tier II, then tier III.
     pub tier_cost: Vec<u32>,
+    /// Officers who sail with the captain each run, at most one a post.
+    pub seats: usize,
 }
 
 impl CareerRules {
@@ -304,10 +328,6 @@ pub struct Captain {
     pub best_at: String,
     /// The captain's skills and the tier each starts at, in [`Skill::ALL`] order.
     pub skills: Vec<(Skill, u8)>,
-}
-
-fn by_stars(table: &[f32], stars: u8) -> f32 {
-    table[usize::from(stars).min(table.len() - 1)]
 }
 
 /// A post one officer holds.
@@ -406,12 +426,27 @@ pub struct Officer {
     pub portrait: Option<String>,
     /// The skills the officer brings and the tier each starts at, in [`Skill::ALL`] order.
     pub skills: Vec<(Skill, u8)>,
+    /// The highest tier each skill can reach for this officer, in the order of `skills`.
+    pub caps: Vec<u8>,
 }
 
 impl Officer {
     /// The skill tiers the officer joins with, all skills together.
     pub fn tiers(&self) -> u32 {
         self.skills.iter().map(|&(_, tier)| u32::from(tier)).sum()
+    }
+
+    /// The highest tier `skill` can reach for this officer, or 0 if they don't bring it.
+    pub fn cap(&self, skill: Skill) -> u8 {
+        self.skills
+            .iter()
+            .position(|&(s, _)| s == skill)
+            .map_or(0, |at| self.caps[at])
+    }
+
+    /// The most skill tiers the officer can ever hold, all skills together.
+    pub fn most_tiers(&self) -> u32 {
+        self.caps.iter().map(|&cap| u32::from(cap)).sum()
     }
 }
 
@@ -483,7 +518,7 @@ impl Wardroom {
         let ladder = ladder(raw.rank, &mut problems);
         let skills = skills(raw.skill, &growth, &mut problems);
         let officers = officers(raw.officer, &posts, &ladder, &skills, &mut problems);
-        let career = career(raw.career, &growth, &mut problems);
+        let career = career(raw.career, &skills, &mut problems);
         let captains = captains(raw.captain, &ladder, &skills, &mut problems);
         if problems.is_empty() {
             Ok(Self {
@@ -526,6 +561,7 @@ struct RawCareer {
     points_per_star: u32,
     points_for_a_win: u32,
     tier_cost: Vec<u32>,
+    seats: usize,
 }
 
 #[derive(Deserialize)]
@@ -554,9 +590,18 @@ struct RawGrowth {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawHand {
+    win_stars: u32,
+    training: u32,
+    #[serde(default)]
+    band: Vec<RawBand>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawBand {
+    stars: u32,
     cards: usize,
-    chance: Vec<f32>,
-    weight: BTreeMap<String, Vec<f32>>,
+    weight: BTreeMap<String, f32>,
 }
 
 #[derive(Deserialize)]
@@ -597,7 +642,15 @@ struct RawOfficer {
     post: String,
     rarity: String,
     portrait: Option<String>,
-    skills: BTreeMap<String, u8>,
+    skills: BTreeMap<String, RawStart>,
+}
+
+/// An officer's skill as the file gives it: a starting tier, or "tier/cap".
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawStart {
+    Tier(u8),
+    Capped(String),
 }
 
 const RARITIES: [(&str, Rarity); 3] = [
@@ -634,42 +687,63 @@ fn growth(raw: RawGrowth, problems: &mut Vec<String>) -> Growth {
 }
 
 fn hand(raw: RawHand, problems: &mut Vec<String>) -> Hand {
-    if raw.cards == 0 {
-        problems.push("hand.cards: a hand needs at least 1 card".into());
+    if raw.band.first().is_none_or(|band| band.stars != 0) {
+        problems.push("hand.band: the first band must be for stars = 0".into());
     }
-    if raw.chance.is_empty() {
-        problems.push("hand.chance: give a chance for 0 stars at least".into());
-    }
-    if let Some(bad) = raw.chance.iter().find(|c| !(0. ..=1.).contains(*c)) {
-        problems.push(format!("hand.chance: {bad} is not between 0 and 1"));
-    }
-    let mut weights = Vec::new();
-    for (name, table) in raw.weight {
-        let Some(rarity) = rarity(&name) else {
+    let mut bands: Vec<Band> = Vec::new();
+    for band in raw.band {
+        let at = format!("hand.band for {} stars", band.stars);
+        if let Some(below) = bands.last()
+            && band.stars <= below.stars
+        {
             problems.push(format!(
-                "hand.weight.{name}: no such rarity (common, uncommon or rare)"
+                "{at}: must be for more stars than the band before it ({})",
+                below.stars
             ));
-            continue;
-        };
-        if table.len() != raw.chance.len() {
-            problems.push(format!(
-                "hand.weight.{name}: give {} weights, one for each entry of hand.chance",
-                raw.chance.len()
-            ));
-        } else if table.iter().any(|&w| w < 0.) {
-            problems.push(format!("hand.weight.{name}: weights can't be negative"));
         }
-        weights.push((rarity, table));
+        if band.cards == 0 {
+            problems.push(format!("{at}: a hand needs at least 1 card"));
+        }
+        let mut weights = [0.; 3];
+        let mut given = [false; 3];
+        for (name, weight) in band.weight {
+            let Some(place) = RARITIES.iter().position(|(n, _)| *n == name) else {
+                problems.push(format!(
+                    "{at}: weight.{name}: no such rarity (common, uncommon or rare)"
+                ));
+                continue;
+            };
+            if weight < 0. {
+                problems.push(format!("{at}: weight.{name} can't be negative"));
+            }
+            weights[place] = weight.max(0.);
+            given[place] = true;
+        }
+        for (place, (name, _)) in RARITIES.iter().enumerate() {
+            if !given[place] {
+                problems.push(format!("{at}: weight.{name} missing"));
+            }
+        }
+        if given.iter().all(|&g| g) && weights.iter().sum::<f32>() <= 0. {
+            problems.push(format!("{at}: some rarity needs a weight above 0"));
+        }
+        bands.push(Band {
+            stars: band.stars,
+            cards: band.cards,
+            weights,
+        });
     }
-    for (name, rarity) in RARITIES {
-        if !weights.iter().any(|(r, _)| *r == rarity) {
-            problems.push(format!("hand.weight.{name}: missing"));
-        }
+    if bands.is_empty() {
+        bands.push(Band {
+            stars: 0,
+            cards: 1,
+            weights: [1., 0., 0.],
+        });
     }
     Hand {
-        cards: raw.cards,
-        chance: raw.chance,
-        weights,
+        win_stars: raw.win_stars,
+        training: raw.training,
+        bands,
     }
 }
 
@@ -948,7 +1022,7 @@ fn officers(
             problems.push(format!("{at}: brings no skills"));
         }
         let mut brings = Vec::new();
-        for (id, start) in &officer.skills {
+        for (id, given) in &officer.skills {
             let Some(skill) = Skill::from_id(id) else {
                 problems.push(format!("{at}: no skill called {id}"));
                 continue;
@@ -959,13 +1033,33 @@ fn officers(
             let tiers = skills
                 .iter()
                 .find(|b| b.skill == skill)
-                .map_or(0, |b| b.tiers.len());
-            if *start == 0 || usize::from(*start) > tiers {
+                .map_or(0, |b| b.tiers.len()) as u8;
+            let (start, cap) = match given {
+                RawStart::Tier(start) => (*start, tiers),
+                RawStart::Capped(text) => match text
+                    .split_once('/')
+                    .and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)))
+                {
+                    Some(pair) => pair,
+                    None => {
+                        problems.push(format!(
+                            "{at}: {id} = {text:?} should be a tier, or \"tier/cap\" like \"1/4\""
+                        ));
+                        (1, tiers)
+                    }
+                },
+            };
+            if start == 0 || start > tiers {
                 problems.push(format!(
                     "{at}: {id} starts at tier {start}, but it has tiers 1 to {tiers}"
                 ));
+            } else if cap < start || cap > tiers {
+                problems.push(format!(
+                    "{at}: {id} is capped at tier {cap}, but the cap must be from its start \
+                     ({start}) to its last tier ({tiers})"
+                ));
             }
-            brings.push((skill, *start));
+            brings.push((skill, start, cap.clamp(start, tiers.max(start))));
         }
         brings.sort();
         officers.push(Officer {
@@ -974,27 +1068,39 @@ fn officers(
             post: post.unwrap_or(0),
             rarity: rarity.unwrap_or(Rarity::Common),
             portrait: officer.portrait,
-            skills: brings,
+            skills: brings.iter().map(|&(skill, start, _)| (skill, start)).collect(),
+            caps: brings.iter().map(|&(_, _, cap)| cap).collect(),
         });
     }
     officers
 }
 
-fn career(raw: RawCareer, growth: &Growth, problems: &mut Vec<String>) -> CareerRules {
-    let priced = growth.most_tiers() - 1;
-    if raw.tier_cost.len() != priced {
+fn career(raw: RawCareer, skills: &[SkillBook], problems: &mut Vec<String>) -> CareerRules {
+    let priced = skills
+        .iter()
+        .filter(|book| book.skill.captain())
+        .map(|book| book.tiers.len())
+        .max()
+        .unwrap_or(1)
+        - 1;
+    if raw.tier_cost.len() < priced {
         problems.push(format!(
-            "career.tier_cost: give {priced} costs, one for each tier past the first, not {}",
+            "career.tier_cost: give {priced} costs, one for each tier past the first of the \
+             captain's skills, not {}",
             raw.tier_cost.len()
         ));
     }
     if raw.tier_cost.contains(&0) {
         problems.push("career.tier_cost: a tier must cost more than 0".into());
     }
+    if raw.seats == 0 {
+        problems.push("career.seats: at least one officer must be able to sail".into());
+    }
     CareerRules {
         points_per_star: raw.points_per_star,
         points_for_a_win: raw.points_for_a_win,
         tier_cost: raw.tier_cost,
+        seats: raw.seats,
     }
 }
 
@@ -1110,9 +1216,11 @@ mod tests {
         assert_eq!(rank(0), "Sub-Lt.");
         assert_eq!(rank(2), "Sub-Lt.");
         assert_eq!(rank(3), "Lt.");
+        assert_eq!(rank(4), "Lt.");
         assert_eq!(rank(5), "Lt. Cdr.");
-        assert_eq!(rank(9), "Capt.");
-        assert_eq!(wardroom.rank(4).lace, [Lace::Wide, Lace::Thin, Lace::Wide]);
+        assert_eq!(rank(8), "Cdr.");
+        assert_eq!(rank(11), "Capt.");
+        assert_eq!(wardroom.rank(5).lace, [Lace::Wide, Lace::Thin, Lace::Wide]);
         // Commons join as sub-lieutenants and the rest as lieutenants; each has
         // promotions ahead of them.
         for officer in &wardroom.officers {
@@ -1123,14 +1231,13 @@ mod tests {
                 "Lt."
             };
             assert_eq!(joins.short, expected, "{}", officer.id);
-            let most = officer.skills.len() as u32 * wardroom.growth.most_tiers() as u32;
-            assert_ne!(wardroom.rank(most), joins, "{}", officer.id);
+            assert_ne!(wardroom.rank(officer.most_tiers()), joins, "{}", officer.id);
         }
     }
 
     #[test]
     fn a_bad_ladder_or_a_rank_in_a_name_is_refused() {
-        let text = stock_with("lace = \"wnw\"\ntiers = 4", "lace = \"wxw\"\ntiers = 2").replacen(
+        let text = stock_with("lace = \"wnw\"\ntiers = 5", "lace = \"wxw\"\ntiers = 2").replacen(
             "name = \"Augustin Brask\"",
             "name = \"Lt. Augustin Brask\"",
             1,
@@ -1159,7 +1266,7 @@ mod tests {
         let range = wardroom.skill(Skill::RangeBoost);
         assert_eq!(range.tier(3).text, "All weapons +40% reach");
         // A tier past the last reads as the last.
-        assert_eq!(range.number(9, "reach"), range.number(3, "reach"));
+        assert_eq!(range.number(9, "reach"), range.number(6, "reach"));
         let radar = wardroom.skill(Skill::RadarOperator);
         assert!(!radar.flag(2, "lay_guns"));
         assert!(radar.flag(3, "lay_guns"));
@@ -1176,24 +1283,81 @@ mod tests {
         assert_eq!(growth.tier(0), 1);
         assert_eq!(growth.tier(99), 1);
         assert_eq!(growth.tier(100), 2);
-        assert_eq!(growth.tier(10_000), 3);
+        assert_eq!(growth.tier(10_000), 6);
         assert_eq!(growth.floor(2), 100);
         let fury = wardroom.skill(Skill::GunFury);
-        assert_eq!(fury.tier_at(growth, 10_000), 3);
+        assert_eq!(fury.tier_at(growth, 10_000), 6);
+        // A skill with fewer tiers stops at its own last.
+        assert_eq!(wardroom.skill(Skill::FallOfShot).tier_at(growth, 10_000), 3);
         let brask = wardroom.officer("brask").unwrap();
         assert_eq!(wardroom.post(brask).name, "Gunnery");
         assert_eq!(brask.rarity, Rarity::Uncommon);
         assert!(brask.skills.contains(&(Skill::GunFury, 2)));
+        assert_eq!(brask.cap(Skill::GunFury), 6);
+        assert_eq!(brask.cap(Skill::SpottingCorrections), 3);
+        assert_eq!(brask.cap(Skill::RangeBoost), 0);
     }
 
     #[test]
     fn the_hand_leans_rarer_with_stars() {
         let hand = Wardroom::stock().hand;
-        assert_eq!(hand.cards, 3);
-        assert_eq!(hand.chance(0), 0.);
-        assert_eq!(hand.chance(3), 1.);
-        assert_eq!(hand.chance(7), 1.);
-        assert!(hand.weight(Rarity::Rare, 3) > hand.weight(Rarity::Rare, 0));
+        // A bad beat still deals, but only a little, and only commons.
+        let poor = hand.band(0, false);
+        assert_eq!(poor.cards, 2);
+        assert_eq!(poor.weight(Rarity::Rare), 0.);
+        assert_eq!(poor.weight(Rarity::Uncommon), 0.);
+        assert_eq!(hand.band(3, false), poor);
+        assert_eq!(hand.band(4, false).cards, 3);
+        assert!(hand.band(15, false).weight(Rarity::Rare) > hand.band(4, false).weight(Rarity::Rare));
+        // A win counts for more stars.
+        assert_eq!(hand.band(11, true), hand.band(15, false));
+        assert_eq!(hand.band(500, false), hand.bands().last().unwrap());
+        let band = hand.band(9, false);
+        assert!(band.weight_leaning(Rarity::Rare, 0.3) > band.weight(Rarity::Rare));
+        assert!(band.weight_leaning(Rarity::Common, 0.3) < band.weight(Rarity::Common));
+    }
+
+    #[test]
+    fn an_officer_caps_each_skill_and_rarity_sets_how_far_they_rise() {
+        let wardroom = Wardroom::stock();
+        for officer in &wardroom.officers {
+            let (count, first, most) = match officer.rarity {
+                Rarity::Common => (2, 1, 7),
+                Rarity::Uncommon => (2, 2, 9),
+                _ => (3, 1, 13),
+            };
+            assert_eq!(officer.skills.len(), count, "{}", officer.id);
+            assert_eq!(
+                officer.skills.iter().map(|&(_, t)| t).max(),
+                Some(first),
+                "{}",
+                officer.id
+            );
+            assert_eq!(officer.most_tiers(), most, "{}", officer.id);
+        }
+        let capped = |from: &str, to: &str| problems(&stock_with(from, to));
+        assert_eq!(
+            capped("gun_fury = \"2/6\"", "gun_fury = \"2/7\""),
+            vec![
+                "officer brask: gun_fury is capped at tier 7, but the cap must be from its \
+                 start (2) to its last tier (6)"
+            ]
+        );
+        assert_eq!(
+            capped("gun_fury = \"2/6\"", "gun_fury = \"3/2\""),
+            vec![
+                "officer brask: gun_fury is capped at tier 2, but the cap must be from its \
+                 start (3) to its last tier (6)"
+            ]
+        );
+        assert_eq!(
+            capped("gun_fury = \"2/6\"", "gun_fury = \"two\""),
+            vec!["officer brask: gun_fury = \"two\" should be a tier, or \"tier/cap\" like \"1/4\""]
+        );
+        // A bare tier caps at the skill's last.
+        let text = stock_with("gun_fury = \"2/6\"", "gun_fury = 2");
+        let brask = Wardroom::parse(&text).unwrap().officer("brask").unwrap().clone();
+        assert_eq!(brask.cap(Skill::GunFury), 6);
     }
 
     #[test]
@@ -1213,7 +1377,11 @@ mod tests {
     fn a_bad_file_lists_every_problem_at_once() {
         let text = stock_with("rarity = \"rare\"", "rarity = \"legendary\"")
             .replacen("post = \"signals\"", "post = \"sonar\"", 1)
-            .replacen("experience = [100, 250]", "experience = [250, 100]", 1);
+            .replacen(
+                "experience = [100, 250, 450, 700, 1000]",
+                "experience = [250, 100, 450, 700, 1000]",
+                1,
+            );
         let found = problems(&text);
         assert_eq!(found.len(), 3, "{found:#?}");
         assert!(found[0].starts_with("growth.experience"));
@@ -1252,20 +1420,20 @@ mod tests {
     #[test]
     fn a_tier_beyond_the_ranks_or_the_skill_is_refused() {
         let found = problems(&stock_with(
-            "skills = { gun_fury = 2, spotting_corrections = 1 }",
-            "skills = { gun_fury = 4, spotting_corrections = 1 }",
+            "skills = { target_identification = \"2/6\", fall_of_shot = \"1/3\" }",
+            "skills = { target_identification = \"2/6\", fall_of_shot = 4 }",
         ));
         assert_eq!(
             found,
-            vec!["officer brask: gun_fury starts at tier 4, but it has tiers 1 to 3"]
+            vec!["officer haddad: fall_of_shot starts at tier 4, but it has tiers 1 to 3"]
         );
-        let four = problems(&stock_with(
-            "    { scatter = 0.30 },\n]",
-            "    { scatter = 0.30 },\n    { scatter = 0.40 },\n]",
+        let seven = problems(&stock_with(
+            "    { scatter = 0.45 },\n]",
+            "    { scatter = 0.45 },\n    { scatter = 0.50 },\n]",
         ));
         assert_eq!(
-            four,
-            vec!["skill rate_plot: give 1 to 3 tiers (growth.experience allows that many), not 4"]
+            seven,
+            vec!["skill rate_plot: give 1 to 6 tiers (growth.experience allows that many), not 7"]
         );
     }
 

@@ -50,7 +50,14 @@ fn absolute(x: f32, y: f32, width: f32, height: f32) -> Node {
     }
 }
 
-fn stroke(cmd: &mut Commands, sheet: Entity, a: Vec2, b: Vec2, weight: f32, color: Color) {
+fn stroke(
+    cmd: &mut Commands,
+    sheet: Entity,
+    a: Vec2,
+    b: Vec2,
+    weight: f32,
+    color: Color,
+) -> Entity {
     let mid = a.midpoint(b);
     let length = a.distance(b);
     cmd.spawn((
@@ -58,38 +65,148 @@ fn stroke(cmd: &mut Commands, sheet: Entity, a: Vec2, b: Vec2, weight: f32, colo
         BackgroundColor(color),
         UiTransform::from_rotation(Rot2::radians((b - a).to_angle())),
         ChildOf(sheet),
-    ));
+    ))
+    .id()
 }
 
-fn course(cmd: &mut Commands, sheet: Entity, a: Vec2, b: Vec2, open: bool, color: Color) {
+/// A course with its arrowhead. Returns its strokes, so a rollover can relight them.
+fn course(
+    cmd: &mut Commands,
+    sheet: Entity,
+    a: Vec2,
+    b: Vec2,
+    open: bool,
+    color: Color,
+) -> Vec<Entity> {
+    let mut strokes = Vec::new();
     if open {
-        stroke(cmd, sheet, a, b, 2.4, color);
+        strokes.push(stroke(cmd, sheet, a, b, 2.4, color));
     } else {
         let count = (a.distance(b) / 12.).round() as usize;
         for n in 0..count {
-            stroke(
+            strokes.push(stroke(
                 cmd,
                 sheet,
                 a.lerp(b, n as f32 / count as f32),
                 a.lerp(b, (n as f32 + 0.52) / count as f32),
                 1.5,
                 color,
-            );
+            ));
         }
     }
     let axis = (b - a).normalize();
     let tip = a.lerp(b, 0.59);
     for side in [-1., 1.] {
-        stroke(
+        strokes.push(stroke(
             cmd,
             sheet,
             tip - axis * 7. + axis.perp() * side * 3.3,
             tip,
             1.8,
             color,
-        );
+        ));
+    }
+    strokes
+}
+
+/// What a passage's rollover lights on the yard's chart: pointing at its tab or at its
+/// card beside the chart plots it in pencil, as her course would be.
+#[derive(Component)]
+pub(crate) struct Lit {
+    stage: Stage,
+    part: Part,
+}
+
+#[derive(Clone, Copy)]
+enum Part {
+    /// A stroke of the course out to it, and the ink it rests in.
+    Course(Color),
+    /// A pencil ring round its fix that breathes while it is lit.
+    Halo,
+    /// A pencil point that runs out along the course to it while it is lit.
+    Pip { from: Vec2, to: Vec2 },
+    /// Its tab, which stands proud while lit.
+    Tab,
+}
+
+/// The passage under the pointer, on its tab on the chart or its card beside it.
+pub(crate) fn focus<'a>(
+    buttons: impl IntoIterator<Item = (&'a Action, &'a RelativeCursorPosition)>,
+) -> Option<Stage> {
+    buttons
+        .into_iter()
+        .find_map(|(action, cursor)| match *action {
+            Action::Depart(stage) if cursor.cursor_over() => Some(stage),
+            _ => None,
+        })
+}
+
+/// Plot the passage under the pointer: its course thick in pencil with the others
+/// faded back, a ring breathing round its fix, a pencil point running out to it, and
+/// its tab standing proud.
+pub(crate) fn rollover(
+    time: Res<Time>,
+    buttons: Query<(&Action, &RelativeCursorPosition)>,
+    mut parts: Query<(
+        &Lit,
+        &mut BackgroundColor,
+        &mut UiTransform,
+        &mut Node,
+        &mut Visibility,
+    )>,
+) {
+    if parts.is_empty() {
+        return;
+    }
+    let lit = focus(&buttons);
+    let t = time.elapsed_secs();
+    for (part, mut bg, mut transform, mut node, mut visibility) in &mut parts {
+        let on = lit == Some(part.stage);
+        let shown = if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        match part.part {
+            Part::Course(rest) => {
+                let (colour, weight) = match lit {
+                    None => (rest, 1.),
+                    Some(_) if on => (PENCIL, 1.8),
+                    Some(_) => (rest.with_alpha(0.3), 1.),
+                };
+                bg.set_if_neq(BackgroundColor(colour));
+                if transform.scale.y != weight {
+                    transform.scale.y = weight;
+                }
+            }
+            Part::Halo => {
+                visibility.set_if_neq(shown);
+                if on {
+                    let breath = 0.5 - 0.5 * (t * std::f32::consts::TAU * 1.2).cos();
+                    transform.scale = Vec2::splat(1. + 0.45 * breath);
+                }
+            }
+            Part::Pip { from, to } => {
+                visibility.set_if_neq(shown);
+                if on {
+                    // Out along the course in a little under a second, easing in.
+                    let run = (t * 1.1).fract();
+                    let at = from.lerp(to, 1. - (1. - run) * (1. - run));
+                    node.left = px(at.x - PIP / 2.);
+                    node.top = px(at.y - PIP / 2.);
+                }
+            }
+            Part::Tab => {
+                let scale = Vec2::splat(if on { 1.1 } else { 1. });
+                if transform.scale != scale {
+                    transform.scale = scale;
+                }
+            }
+        }
     }
 }
+
+const PIP: f32 = 7.;
 
 #[derive(Component)]
 pub(crate) struct ChartName;
@@ -145,8 +262,8 @@ fn fix(cmd: &mut Commands, sheet: Entity, p: Vec2, stage: Stage, mark: Mark, fac
         Mark::Bare | Mark::Offered { .. } | Mark::Sailed => return,
         Mark::Present { above } => (
             11.,
-            Vec2::new(-9., if above { -17. } else { 3. }),
-            -100.,
+            Vec2::new(-9., if above { -19. } else { 5. }),
+            0.,
             PENCIL,
             0.8,
         ),
@@ -174,6 +291,33 @@ fn fix(cmd: &mut Commands, sheet: Entity, p: Vec2, stage: Stage, mark: Mark, fac
         UiTransform::from_translation(Val2::percent(shift, 0.)),
         BackgroundColor(PAPER.with_alpha(backing)),
     ));
+    // The present fix's name ends just short of the dot, unless that would run it off
+    // the plate's left edge, as at an anchorage: then it starts at the edge instead. A
+    // strip from the edge to the dot holds it, and its auto margin gives way.
+    if let Mark::Present { .. } = mark {
+        let strip = cmd
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(6.),
+                    right: px(WIDTH - (p.x + at.x)),
+                    top: px(p.y + at.y),
+                    ..default()
+                },
+                ChildOf(sheet),
+            ))
+            .id();
+        cmd.entity(label).insert((
+            Node {
+                margin: UiRect::left(auto()),
+                flex_shrink: 0.,
+                padding: UiRect::horizontal(px(4.)),
+                ..default()
+            },
+            UiTransform::default(),
+            ChildOf(strip),
+        ));
+    }
 }
 
 /// The number and name share one hit area, with the course drawn beneath the paper.
@@ -396,7 +540,7 @@ fn plot(cmd: &mut Commands, parent: Entity, run: &Campaign, art: &crate::insigni
         for exit in exits {
             let open = run.stars() >= exit.stars;
             let colour = if open { SEA_INK } else { FADED };
-            course(
+            let strokes = course(
                 cmd,
                 sheet,
                 plate.at(run.stage),
@@ -404,6 +548,14 @@ fn plot(cmd: &mut Commands, parent: Entity, run: &Campaign, art: &crate::insigni
                 open,
                 colour,
             );
+            if run.screen() == Screen::Chart {
+                for stroke in strokes {
+                    cmd.entity(stroke).insert(Lit {
+                        stage: exit.stage,
+                        part: Part::Course(colour),
+                    });
+                }
+            }
         }
     } else if !departing && run.stage.is_last_patrol() {
         let (here, crown) = (plate.at(run.stage), plate.at(Stage::CrownDeep));
@@ -470,7 +622,39 @@ fn plot(cmd: &mut Commands, parent: Entity, run: &Campaign, art: &crate::insigni
     fix(cmd, sheet, crown, Stage::CrownDeep, crown_mark, face);
     // The tabs go over everything, numbered as the cards beside the chart and the keys.
     for (lane, exit) in offered.into_iter().flatten().enumerate() {
-        offer_tab(cmd, sheet, run, (lane, exit), plate.at(exit.stage), art);
+        let to = plate.at(exit.stage);
+        if run.screen() == Screen::Chart && run.stars() >= exit.stars {
+            let from = plate.at(run.stage);
+            cmd.spawn((
+                Lit {
+                    stage: exit.stage,
+                    part: Part::Halo,
+                },
+                Node {
+                    border_radius: BorderRadius::MAX,
+                    border: UiRect::all(px(2.)),
+                    ..absolute(to.x - 10., to.y - 10., 20., 20.)
+                },
+                BorderColor::all(PENCIL),
+                BackgroundColor(Color::NONE),
+                Visibility::Hidden,
+                ChildOf(sheet),
+            ));
+            cmd.spawn((
+                Lit {
+                    stage: exit.stage,
+                    part: Part::Pip { from, to },
+                },
+                Node {
+                    border_radius: BorderRadius::MAX,
+                    ..absolute(from.x - PIP / 2., from.y - PIP / 2., PIP, PIP)
+                },
+                BackgroundColor(PENCIL),
+                Visibility::Hidden,
+                ChildOf(sheet),
+            ));
+        }
+        offer_tab(cmd, sheet, run, (lane, exit), to, art);
     }
 }
 
@@ -534,6 +718,10 @@ fn offer_tab(
             ChartName,
             Action::Depart(sea),
             RelativeCursorPosition::default(),
+            Lit {
+                stage: sea,
+                part: Part::Tab,
+            },
         ));
     }
     let badge = cmd

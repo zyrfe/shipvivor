@@ -294,6 +294,10 @@ impl Compartment {
     pub fn breached(&self) -> bool {
         self.inrush > 0.
     }
+    /// Share of the space a breach has still to let the sea into.
+    pub fn inrush(&self) -> f32 {
+        self.inrush
+    }
     /// The sea pouring in through a breach this step of `dt` seconds, taken from what
     /// it has still to let in.
     pub(crate) fn pour(&mut self, dt: f32) -> f32 {
@@ -803,12 +807,18 @@ impl Ship {
     /// the hole, and her pumps clear it afterwards. A ship that does not leak, or a
     /// module already flooded, takes no more.
     pub fn breach(&mut self, aft: f32) {
+        self.breach_by(aft, 1.);
+    }
+
+    /// A breach that lets in only `share` of the sea a full one does: a torpedo spent
+    /// against her bulges.
+    pub fn breach_by(&mut self, aft: f32, share: f32) {
         if self.foundered || !self.design.leaks {
             return;
         }
         let hold = &mut self.holds[self.design.module_at(aft)];
         if !hold.wrecked {
-            hold.inrush = (hold.inrush + BREACH).min(1.);
+            hold.inrush = (hold.inrush + BREACH * share.clamp(0., 1.)).min(1.);
         }
     }
 

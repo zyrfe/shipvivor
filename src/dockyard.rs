@@ -843,6 +843,7 @@ fn proposal_box(run: &Campaign, job: DockJob) -> Option<(Vec3, Vec3)> {
         | DockJob::Calibre { .. }
         | DockJob::Barrels { .. }
         | DockJob::Barbette { .. }
+        | DockJob::Railgun { .. }
             if fits =>
         {
             // A turret's own refit outlines it, standing as it would. Shells and gear
@@ -850,7 +851,8 @@ fn proposal_box(run: &Campaign, job: DockJob) -> Option<(Vec3, Vec3)> {
             let bay = match job {
                 DockJob::Calibre { at, .. }
                 | DockJob::Barrels { at, .. }
-                | DockJob::Barbette { at, .. } => at,
+                | DockJob::Barbette { at, .. }
+                | DockJob::Railgun { at } => at,
                 _ => run.dock_module,
             };
             let projected = run.projected_design(job);
@@ -1254,7 +1256,7 @@ fn job_name(job: DockJob, run: &Campaign) -> String {
             Some(next) => format!("{} hull", next.name()),
             None => "Heaviest hull".into(),
         },
-        DockJob::Fitting(card) => cards::face(card, run.fittings, run.ship.design())
+        DockJob::Fitting(card) => cards::face(card, run.fittings, run.ship.design(), run.hull.protection())
             .name
             .into(),
         DockJob::Calibre { to, .. } => format!("{to}-inch guns"),
@@ -1282,6 +1284,7 @@ fn job_name(job: DockJob, run: &Campaign) -> String {
             }
             .into()
         }
+        DockJob::Railgun { .. } => "Bow railgun".into(),
     }
 }
 fn button_paint(selected: bool, confirm: bool, hover: bool) -> Color {
@@ -2739,7 +2742,9 @@ fn test_briefing(cmd: &mut Commands, column: Entity, run: &Campaign) {
         19.,
         paper(),
     );
-    let sector = shipvivor_sim::Sector::of(stage, run.grade).with_strength(run.strength());
+    let sector = shipvivor_sim::Sector::of(stage, run.grade)
+        .with_strength(run.strength())
+        .with_squadrons(run.squadrons());
     let air = if run.under_air_cover() {
         ", under air cover"
     } else {

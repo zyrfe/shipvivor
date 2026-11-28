@@ -10,6 +10,18 @@ pub const CRUISER_GUNNERY: [Card; 3] = [
     Card::PlungingFire,
 ];
 
+/// The light cruiser's air defence: search radar and close-in weapon systems. Fitted
+/// only on her line.
+pub const CRUISER_AIR: [Card; 2] = [Card::SearchRadar, Card::Ciws];
+
+/// The heavy destroyer's brawling refits: torpedo bulges, and the work on her heavy
+/// bombard. Fitted only on her line.
+pub const DESTROYER_REFITS: [Card; 3] = [
+    Card::TorpedoBulges,
+    Card::BombardLoaders,
+    Card::BombardShells,
+];
+
 /// The hulls a run can start in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum StartingHull {
@@ -126,15 +138,30 @@ impl StartingHull {
     }
 
     /// The yard builds a section of `module` into a ship of her line. Missile racks are
-    /// the light cruiser's alone.
+    /// the light cruiser's alone, and the heavy bombard the heavy destroyer's.
     pub fn builds(self, module: DockModule) -> bool {
-        self == Self::LightCruiser || module != DockModule::Missiles
+        match module {
+            DockModule::Missiles => self == Self::LightCruiser,
+            DockModule::Bombard => self == Self::HeavyDestroyer,
+            _ => true,
+        }
+    }
+
+    /// Her line can rebuild her bow turret as a railgun: the light cruiser's.
+    pub fn rails(self) -> bool {
+        self == Self::LightCruiser
     }
 
     /// A ship of her line can be fitted with `card`. The cruiser's long-range gunnery
-    /// is hers alone.
+    /// is hers alone, and the destroyer's bulges and bombard work hers.
     pub fn takes(self, card: Card) -> bool {
-        self == Self::LightCruiser || !CRUISER_GUNNERY.contains(&card)
+        if CRUISER_GUNNERY.contains(&card) || CRUISER_AIR.contains(&card) {
+            self == Self::LightCruiser
+        } else if DESTROYER_REFITS.contains(&card) {
+            self == Self::HeavyDestroyer
+        } else {
+            true
+        }
     }
 }
 

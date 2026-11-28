@@ -1,9 +1,13 @@
 //! Breakwater's light anti-aircraft guns. Each fires a time-fused round that bursts where
 //! the crew leads an enemy aircraft to be, and an aircraft inside the burst takes its
 //! damage. Bursts scatter about the aim, so a steady pass is hit often but not always.
+//!
+//! The light cruiser's close-in weapon systems work the same mounts another way: each
+//! fires a burst of rounds twenty a second, laid straight at its aircraft with little
+//! scatter, and an aircraft they bring down comes apart as it falls.
 use super::{
     AntiAir, Battery, Battle, Effect, EffectKind, Events, Orders, body,
-    projectile::{AA_SPEED, FlightPath},
+    projectile::{AA_SPEED, CIWS_SPEED, FlightPath},
 };
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use shipvivor_compass::direction;
@@ -26,6 +30,16 @@ pub(super) const REPLACEMENT: f32 = 45.;
 const TRAINING: f32 = 100_f32.to_radians();
 /// Metres above the waterline of an AA mount's trunnions.
 const MOUNT_HEIGHT: f32 = 3.5;
+/// Metres from where a close-in weapon system's round reaches its aim inside which an
+/// aircraft is hit: the stream is tight, so a round must pass near.
+pub const CIWS_RADIUS: f32 = 4.5;
+/// Metres its rounds scatter about the aim, a third of a pom-pom's.
+const CIWS_SCATTER: f32 = 3.;
+/// Seconds a close-in weapon system fires in one burst, and rests between bursts.
+pub const CIWS_BURST: f32 = 1.1;
+const CIWS_REST: f32 = 0.35;
+/// Radians per second it trains and elevates: radar-laid, on a light mount.
+const CIWS_TRAINING: f32 = 170_f32.to_radians();
 
 /// What kind of aircraft went down.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +67,10 @@ pub struct AaMount {
     elevation: f32,
     /// Rounds fired, which sets where the next one scatters.
     rounds: u32,
+    /// A close-in weapon system's seconds left in the burst it is firing, and seconds
+    /// left resting before it may open another.
+    burst: f32,
+    rest: f32,
 }
 impl AaMount {
     /// A mount standing at `station`, trained out on its beam: see
@@ -65,6 +83,8 @@ impl AaMount {
             train: station.abeam.signum() * std::f32::consts::FRAC_PI_2,
             elevation: 0.35,
             rounds: 0,
+            burst: 0.,
+            rest: 0.,
         }
     }
     /// Stand at `station`, where the yard has moved it, keeping its load and laying.
@@ -85,6 +105,10 @@ impl AaMount {
     }
     pub fn elevation(&self) -> f32 {
         self.elevation
+    }
+    /// A close-in weapon system firing a burst, its barrels spinning.
+    pub fn firing(&self) -> bool {
+        self.burst > 0.
     }
     fn pivot(&self, player: Vec2, heading: f32) -> Vec3 {
         (player + direction(heading).perp() * self.abeam + direction(heading) * self.fore)
@@ -177,8 +201,28 @@ impl Battle {
         let quarry = self.aircraft_aloft();
         let fit = self.anti_air;
         let power = self.gun_train_rate;
+        let (battery, speed, spread, training) = if fit.ciws {
+            (Battery::Ciws, CIWS_SPEED, CIWS_SCATTER / SCATTER, CIWS_TRAINING)
+        } else {
+            (Battery::AntiAir, AA_SPEED, 1., TRAINING)
+        };
         for (i, mount) in self.aa_mounts.iter_mut().enumerate() {
-            mount.reload = (mount.reload - dt).max(0.);
+            // A burst runs out on its own clock, and the mount rests before the next.
+            if mount.burst > 0. {
+                mount.burst -= dt;
+                if mount.burst <= 0. {
+                    mount.burst = 0.;
+                    mount.rest = CIWS_REST;
+                }
+            } else {
+                mount.rest = (mount.rest - dt).max(0.);
+            }
+            // A pom-pom's load waits at nothing; a gatling's rounds run on from the last.
+            mount.reload = if fit.ciws {
+                mount.reload - dt
+            } else {
+                (mount.reload - dt).max(0.)
+            };
             let pivot = mount.pivot(orders.player, orders.heading);
             let Some(target) = quarry
                 .iter()
@@ -188,52 +232,95 @@ impl Battle {
                         .total_cmp(&b.at.distance_squared(pivot))
                 })
             else {
+                // Nothing left in reach: a burst stops short.
+                if mount.burst > 0. {
+                    mount.burst = 0.;
+                    mount.rest = CIWS_REST;
+                }
+                mount.reload = mount.reload.max(0.);
                 continue;
             };
             if power <= 0. {
+                mount.reload = mount.reload.max(0.);
                 continue;
             }
             // Lead the aircraft along its present track for the round's time of flight.
             let mut aim = target.at;
             for _ in 0..3 {
-                let flight = aim.xz().distance(pivot.xz()) / AA_SPEED;
+                let flight = aim.xz().distance(pivot.xz()) / speed;
                 aim = target.at + (target.way * flight).extend(0.).xzy();
             }
             let offset = aim - pivot;
             let bearing = shipvivor_compass::heading(offset.xz()) - orders.heading;
             let elevation = offset.y.atan2(offset.xz().length());
-            let step = TRAINING * dt * power;
+            let step = training * dt * power;
             let on_bearing = super::mounts::train_full(&mut mount.train, bearing, step);
             mount.elevation = mount.elevation + (elevation - mount.elevation).clamp(-step, step);
             let elevated = (elevation - mount.elevation).abs() <= 0.0001;
-            if !(on_bearing && elevated) || mount.reload > 0. {
+            if !(on_bearing && elevated) {
+                mount.reload = mount.reload.max(0.);
                 continue;
             }
-            mount.rounds += 1;
-            let burst = aim + scatter(mount.rounds, i);
-            if let Some(path) = FlightPath::to(pivot, burst, Battery::AntiAir) {
+            if fit.ciws {
+                if mount.burst <= 0. {
+                    if mount.rest > 0. {
+                        mount.reload = mount.reload.max(0.);
+                        continue;
+                    }
+                    // Open a burst: heard and flashed once, as the barrels wind up.
+                    mount.burst = CIWS_BURST;
+                    mount.reload = mount.reload.max(0.);
+                    self.effects.push(Effect {
+                        body: body(&mut self.serial, pivot.xz(), orders.heading + bearing),
+                        height: pivot.y,
+                        kind: EffectKind::Muzzle(Battery::Ciws),
+                        age: 0.,
+                    });
+                }
+            } else if mount.reload > 0. {
+                continue;
+            }
+            // Every round due this tick: a gatling may fire several in a long one.
+            while mount.reload <= 0. {
+                mount.rounds += 1;
+                let burst = aim + scatter(mount.rounds, i) * spread;
+                let Some(path) = FlightPath::to(pivot, burst, battery) else {
+                    mount.reload = mount.reload.max(0.);
+                    break;
+                };
                 path.launch(
                     &mut self.shots,
                     &mut self.effects,
                     &mut self.serial,
-                    Battery::AntiAir,
+                    battery,
                     fit.damage,
                 );
-                mount.reload = fit.reload;
+                mount.reload += fit.reload;
             }
         }
     }
 
     /// A fused round bursts. Every enemy aircraft inside it takes the damage, and one
-    /// with nothing left goes down.
-    pub(super) fn burst_flak(&mut self, at: Vec3, damage: u16, events: &mut Events) {
-        self.effects.push(Effect {
-            body: body(&mut self.serial, at.xz(), 0.),
-            height: at.y,
-            kind: EffectKind::Flak,
-            age: 0.,
-        });
-        let caught = |plane: Vec3| plane.distance_squared(at) <= BURST_RADIUS * BURST_RADIUS;
+    /// with nothing left goes down. A close-in weapon system's round leaves no puff,
+    /// hits only what it passes close to, and tears apart what it brings down.
+    pub(super) fn burst_flak(&mut self, at: Vec3, damage: u16, ciws: bool, events: &mut Events) {
+        let radius = if ciws { CIWS_RADIUS } else { BURST_RADIUS };
+        if !ciws {
+            self.effects.push(Effect {
+                body: body(&mut self.serial, at.xz(), 0.),
+                height: at.y,
+                kind: EffectKind::Flak,
+                age: 0.,
+            });
+        }
+        let fell = |frame| {
+            if ciws {
+                EffectKind::Shredded(frame)
+            } else {
+                EffectKind::Downed(frame)
+            }
+        };
+        let caught = |plane: Vec3| plane.distance_squared(at) <= radius * radius;
         if let Some(station) = &mut self.air_station
             && let Some(plane) = &mut station.aircraft
             && caught(plane.position_3d())
@@ -247,7 +334,7 @@ impl Battle {
                 self.effects.push(Effect {
                     body: body(&mut self.serial, pos, heading),
                     height,
-                    kind: EffectKind::Downed(Airframe::Attack),
+                    kind: fell(Airframe::Attack),
                     age: 0.,
                 });
             }
@@ -263,7 +350,7 @@ impl Battle {
                 self.effects.push(Effect {
                     body: body(&mut self.serial, plane.position, plane.heading),
                     height: plane.altitude,
-                    kind: EffectKind::Downed(Airframe::Spotter),
+                    kind: fell(Airframe::Spotter),
                     age: 0.,
                 });
             }
@@ -284,7 +371,7 @@ impl Battle {
             self.effects.push(Effect {
                 body: body(&mut self.serial, pos, heading),
                 height,
-                kind: EffectKind::Downed(Airframe::Harrier),
+                kind: fell(Airframe::Harrier),
                 age: 0.,
             });
         }
@@ -294,6 +381,13 @@ impl Battle {
                 plane.health = plane.health.saturating_sub(damage);
                 if plane.health == 0 {
                     self.down_warplane(n, events);
+                    // It falls where `down_warplane` left it, in pieces.
+                    if ciws
+                        && let Some(fx) = self.effects.last_mut()
+                        && let EffectKind::Downed(frame) = fx.kind
+                    {
+                        fx.kind = EffectKind::Shredded(frame);
+                    }
                 }
             }
         }

@@ -78,6 +78,36 @@ pub fn choose(
                 book.changed();
             }
         }
+        // The career captain of the run just ended takes a card from its hand.
+        (Screen::Won(_) | Screen::Lost, Action::Recruit(at)) => {
+            let Some(id) = run.captain.as_ref().map(|c| c.id.clone()) else {
+                return None;
+            };
+            if let Some(career) = book.roster.get_mut(&id)
+                && career.take(at, wardroom)
+            {
+                book.changed();
+            }
+        }
+        (Screen::Career, Action::Recruit(at) | Action::Appoint(at)) => {
+            let Some(picked) = wardroom.captains.get(book.captain).map(|c| c.id.clone()) else {
+                return None;
+            };
+            let Some(career) = book.roster.get_mut(&picked) else {
+                return None;
+            };
+            let done = match action {
+                Action::Recruit(_) => career.take(at, wardroom),
+                _ => match career.officers.get(at).map(|r| r.officer.clone()) {
+                    // Seat them to sail, or stand them down if they're seated.
+                    Some(officer) => career.toggle_seat(&officer, wardroom),
+                    None => false,
+                },
+            };
+            if done {
+                book.changed();
+            }
+        }
         (Screen::Career, Action::Launch) => {
             let Some(captain) = wardroom.captains.get(book.captain) else {
                 return None;
@@ -146,16 +176,22 @@ pub fn draw(
         .id();
     let face = &art.display_face;
     let wardroom = &crew.wardroom;
+    // A dark backing under every column, so headings and loose lines read over the sky and
+    // the ship behind; the cards on it sit a shade lighter.
     let columns = cmd
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: percent(4.),
-                top: percent(6.),
+                left: percent(3.),
+                top: percent(4.),
                 column_gap: px(22),
+                padding: UiRect::all(px(20)),
+                border: UiRect::all(px(1)),
                 align_items: AlignItems::FlexStart,
                 ..default()
             },
+            BackgroundColor(backing()),
+            BorderColor::all(brass().with_alpha(0.25)),
             ChildOf(root),
         ))
         .id();
@@ -186,6 +222,20 @@ pub fn draw(
         ))
         .id();
     hull_column(&mut cmd, hulls, face, &book);
+    let officers = cmd
+        .spawn((
+            Node {
+                width: px(330),
+                ..column(7.)
+            },
+            ChildOf(columns),
+        ))
+        .id();
+    let career = wardroom
+        .captains
+        .get(book.captain)
+        .and_then(|c| book.roster.get(&c.id));
+    super::wardroom::wardroom_column(&mut cmd, officers, face, career, wardroom);
     launch_bar(&mut cmd, root, face);
 }
 
@@ -236,6 +286,16 @@ fn tile(
     title::keycap(cmd, tile, shortcut, ink());
 }
 
+/// The near-opaque backing behind a page of cards over the 3D scene.
+pub(super) fn backing() -> Color {
+    Color::srgba_u8(4, 12, 18, 236)
+}
+
+/// A card on that backing: opaque, a shade lighter than it.
+pub(super) fn card_fill() -> Color {
+    Color::srgb_u8(14, 34, 44)
+}
+
 /// A preview card: a dark panel with a thin brass edge.
 fn card(cmd: &mut Commands, parent: Entity) -> Entity {
     cmd.spawn((
@@ -245,7 +305,7 @@ fn card(cmd: &mut Commands, parent: Entity) -> Entity {
             ..column(8.)
         },
         BorderColor::all(brass().with_alpha(0.55)),
-        BackgroundColor(Color::srgba_u8(10, 28, 37, 226)),
+        BackgroundColor(card_fill()),
         ChildOf(parent),
     ))
     .id()
@@ -440,7 +500,7 @@ fn captain_column(
                         } else {
                             ink().with_alpha(0.25)
                         }),
-                        BackgroundColor(title::fill(Action::Career, false)),
+                        BackgroundColor(title::fill(Action::Raise(at), false)),
                         ChildOf(line),
                     ))
                     .id();
@@ -748,5 +808,58 @@ mod tests {
             start.captain.skills,
             roster.get(&marrack.id).unwrap().skills
         );
+    }
+
+    #[test]
+    fn a_waiting_hand_is_taken_on_the_career_page_and_officers_change_places() {
+        use shipvivor_campaign::career::Dealt;
+        let wardroom = Wardroom::stock();
+        let mut app = app();
+        let thorne = &wardroom.captains[2];
+        {
+            let mut book = book(&mut app);
+            let career = book.roster.enlist(thorne);
+            career.hand = Some(Dealt {
+                seed: 9,
+                stars: 4,
+                cards: vec!["rao".into(), "marsk".into()],
+                taken: None,
+            });
+            book.roster.last = Some(thorne.id.clone());
+        }
+        press(&mut app, Action::Career);
+        press(&mut app, Action::Recruit(1));
+        let career = book(&mut app).roster.get(&thorne.id).cloned().unwrap();
+        assert!(!career.hand.as_ref().unwrap().waiting());
+        assert_eq!(career.officers.len(), 1);
+        assert!(career.recruit("marsk").unwrap().appointed);
+        // A second card can't be taken from the same hand.
+        press(&mut app, Action::Recruit(0));
+        assert_eq!(book(&mut app).roster.get(&thorne.id).unwrap().officers.len(), 1);
+
+        // Rao joins from a later hand in reserve, replacing no one; appointed, Rao takes
+        // engineering, and Marsk can be put back.
+        book(&mut app).roster.get_mut(&thorne.id).unwrap().hand = Some(Dealt {
+            seed: 10,
+            stars: 4,
+            cards: vec!["rao".into()],
+            taken: None,
+        });
+        press(&mut app, Action::Recruit(0));
+        let career = book(&mut app).roster.get(&thorne.id).cloned().unwrap();
+        assert!(!career.recruit("rao").unwrap().appointed);
+        assert!(career.recruit("marsk").unwrap().appointed);
+        press(&mut app, Action::Appoint(1));
+        let career = book(&mut app).roster.get(&thorne.id).cloned().unwrap();
+        assert!(career.recruit("rao").unwrap().appointed);
+        assert!(!career.recruit("marsk").unwrap().appointed);
+        press(&mut app, Action::Appoint(0));
+        let career = book(&mut app).roster.get(&thorne.id).cloned().unwrap();
+        assert!(career.recruit("marsk").unwrap().appointed);
+        assert!(!career.recruit("rao").unwrap().appointed);
+        // Clicked again, a seated officer stands down and the post sails empty.
+        press(&mut app, Action::Appoint(0));
+        let career = book(&mut app).roster.get(&thorne.id).cloned().unwrap();
+        assert_eq!(career.seated(), 0);
     }
 }

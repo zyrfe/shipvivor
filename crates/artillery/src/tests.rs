@@ -189,6 +189,8 @@ fn a_faster_round_carries_farther() {
     let reaches: Vec<f32> = (0..5)
         .map(|velocity| MainShell { velocity, ..stock }.reach())
         .collect();
+    assert_eq!(reaches[1], 1170.);
+    assert_eq!(reaches[3], 1560.);
     assert!(reaches.windows(2).all(|pair| pair[1] > pair[0]));
     // A heavier bore alone does not change the reach.
     assert_eq!(MainShell { bore: 8, ..stock }.reach(), stock.reach());

@@ -150,11 +150,18 @@ impl Insignia {
             Card::SuppressingFire => &self.suppression,
             Card::LongBaseRangefinders => &self.rangefinders,
             Card::PlungingFire => &self.plunging,
+            // No stencils of their own yet: the rangefinder's and the heavy flak's.
+            Card::SearchRadar => &self.rangefinders,
+            Card::Ciws => &self.aa_shells,
             // A legendary card wears its ordinary card's stencil, in its own glow.
             Card::Overdrive => &self.turbines,
             Card::BattleshipPlate => return self.fitting(Card::Armor),
             Card::SuperchargedShells => &self.velocity,
             Card::AutoLoaders => &self.loader,
+            // No stencils of their own yet: plate, loader and bore stand in.
+            Card::TorpedoBulges => return self.fitting(Card::Armor),
+            Card::BombardLoaders => &self.loader,
+            Card::BombardShells => &self.shells,
         }
         .clone()
     }

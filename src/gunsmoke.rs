@@ -352,11 +352,26 @@ pub(crate) fn gather(
             mushroom(&mut smoke.puffs, fx.body.id, at, depot);
             continue;
         }
+        // A bombard shell bursting ashore: a flash thrown upward and a tall column of
+        // dust and smoke.
+        if fx.kind == EffectKind::Bombarded {
+            let at = Vec3::new(fx.body.pos.x, fx.height, fx.body.pos.y);
+            smoke.flashes.push(Flash {
+                at,
+                aim: Vec3::Y,
+                age: 0.,
+                heavy: true,
+                shore: true,
+            });
+            mushroom(&mut smoke.puffs, fx.body.id, at, false);
+            continue;
+        }
         let EffectKind::Muzzle(battery) = fx.kind else {
             continue;
         };
-        let heavy = battery == Battery::Heavy;
-        let shore = matches!(battery, Battery::Shore | Battery::Heavy);
+        // Her bombard's flash and smoke are a heavy gun's.
+        let heavy = matches!(battery, Battery::Heavy | Battery::Bombard);
+        let shore = matches!(battery, Battery::Shore | Battery::Heavy | Battery::Bombard);
         let forward = fx.body.forward();
         let aim = Vec3::new(forward.x, 0., forward.y);
         let at = Vec3::new(fx.body.pos.x, fx.height, fx.body.pos.y);

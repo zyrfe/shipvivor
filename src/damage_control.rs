@@ -66,6 +66,7 @@ fn label(gear: Gear) -> &'static str {
         Gear::Magazine => "MAG",
         Gear::Catapult => "CAT",
         Gear::MissileRack => "MSL",
+        Gear::Bombard => "BMB",
     }
 }
 

@@ -281,6 +281,8 @@ fn want(run: &Run, job: DockJob) -> Option<u32> {
         } => 95,
         DockJob::Replace { .. } if job.adds_turret(run) => 94,
         DockJob::WidenBeam => 90,
+        // The cruiser's railgun, once her hull carries it: a big buy worth saving for.
+        DockJob::Railgun { .. } => 88,
         DockJob::Barrels { from, to, .. } => (to > from).then_some(85)?,
         DockJob::Fitting(card) => match card {
             Armor => 75,
@@ -295,9 +297,16 @@ fn want(run: &Run, job: DockJob) -> Option<u32> {
             MoreSecondaries | TwinSecondaries | HeavySecondaries | QuickSecondaries
             | SecondaryRange => 30,
             MoreAntiAir | HeavyAntiAir | QuickAntiAir => 25,
+            // The cruiser's air defence: the gatlings matter most under an air wing.
+            SearchRadar => 30,
+            Ciws => 45,
             // Her tubes are a destroyer's weapon, and guidance makes them hers.
             GuidedTorpedoes => 50,
             QuickTubes | LongRunningTorpedoes => 30,
+            // The destroyer's brawling: bulges keep her afloat in a torpedo fight, and
+            // the bombard's refits bring a base down sooner.
+            TorpedoBulges => 55,
+            BombardLoaders | BombardShells => 35,
             // The cruiser's long-range gunnery, for a captain who keeps her guns' reach.
             SuppressingFire | PlungingFire => 45,
             LongBaseRangefinders => 40,
@@ -305,6 +314,10 @@ fn want(run: &Run, job: DockJob) -> Option<u32> {
         },
         DockJob::Insert {
             module: DockModule::Missiles,
+            ..
+        } => 50,
+        DockJob::Insert {
+            module: DockModule::Bombard,
             ..
         } => 50,
         DockJob::Insert {

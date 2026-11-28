@@ -3,7 +3,11 @@
 //! keeps their own career in the [`Roster`]; taking another captain to sea loses
 //! nothing. The captain's skills work
 //! ship-wide on every run they command, through the [`CaptainPerks`] the run carries.
-use crate::crew::{Captain, CareerRules, Skill, Wardroom};
+//!
+//! A career also keeps the captain's wardroom: every officer a leader hand has brought
+//! aboard, with the experience each of their skills holds, and which of them holds each
+//! post. A hand is dealt as each run ends, won or lost, and waits until one is taken.
+use crate::crew::{Captain, CareerRules, Officer, Skill, Wardroom};
 use crate::{Phase, Run, StartingHull};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -94,7 +98,105 @@ pub struct Career {
     /// What the last run commanded has paid so far, so a run rewound and ended again
     /// pays only what it adds.
     pub last_run: Option<Paid>,
+    /// Every officer leader hands have brought aboard, appointed or ashore.
+    pub officers: Vec<Recruit>,
+    /// The last leader hand dealt, taken or still waiting.
+    pub hand: Option<Dealt>,
 }
+
+/// An officer a leader hand brought into a captain's wardroom, kept from run to run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recruit {
+    /// The officer's id in the crew data.
+    pub officer: String,
+    /// The experience each of their skills holds, in the order the crew data lists them.
+    pub experience: Vec<(Skill, u32)>,
+    /// Holds their post aboard. One officer holds each post; the rest wait in reserve.
+    pub appointed: bool,
+}
+
+impl Recruit {
+    /// `officer` as they join, in reserve: each skill holding the experience of its
+    /// starting tier.
+    pub fn new(officer: &Officer, wardroom: &Wardroom) -> Self {
+        Self {
+            officer: officer.id.clone(),
+            experience: officer
+                .skills
+                .iter()
+                .map(|&(skill, tier)| (skill, wardroom.growth.floor(tier)))
+                .collect(),
+            appointed: false,
+        }
+    }
+
+    /// Each skill with the tier it has reached and the highest it can reach, or nothing if
+    /// the crew data no longer has the officer.
+    pub fn skills(&self, wardroom: &Wardroom) -> Vec<(Skill, u8, u8)> {
+        let Some(officer) = wardroom.officer(&self.officer) else {
+            return Vec::new();
+        };
+        self.experience
+            .iter()
+            .map(|&(skill, experience)| {
+                let cap = officer.cap(skill);
+                let tier = wardroom.skill(skill).tier_at(&wardroom.growth, experience);
+                (skill, tier.min(cap).max(1), cap)
+            })
+            .collect()
+    }
+
+    /// The skill tiers held, all skills together, which set the officer's rank.
+    pub fn tiers(&self, wardroom: &Wardroom) -> u32 {
+        self.skills(wardroom)
+            .iter()
+            .map(|&(_, tier, _)| u32::from(tier))
+            .sum()
+    }
+
+    /// Every skill at its cap: nothing more to learn.
+    pub fn capped(&self, wardroom: &Wardroom) -> bool {
+        self.skills(wardroom)
+            .iter()
+            .all(|&(_, tier, cap)| tier >= cap)
+    }
+
+    /// Add `experience` to every skill below its cap, stopping at the cap.
+    pub fn train(&mut self, experience: u32, wardroom: &Wardroom) {
+        let Some(officer) = wardroom.officer(&self.officer) else {
+            return;
+        };
+        for (skill, held) in &mut self.experience {
+            let most = wardroom.growth.floor(officer.cap(*skill));
+            if *held < most {
+                *held = held.saturating_add(experience).min(most);
+            }
+        }
+    }
+}
+
+/// A leader hand dealt as a run ended: officers asking to come aboard, one to be taken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dealt {
+    /// The seed of the run that dealt it.
+    pub seed: u64,
+    /// The stars the run had earned when it dealt, its win counted in.
+    pub stars: u32,
+    /// Officer ids, by place in the hand.
+    pub cards: Vec<String>,
+    /// The place of the card taken, once one is.
+    pub taken: Option<usize>,
+}
+
+impl Dealt {
+    /// Still waiting for a card to be taken.
+    pub fn waiting(&self) -> bool {
+        self.taken.is_none() && !self.cards.is_empty()
+    }
+}
+
+/// Keeps the leader hands' stream apart from every other draw on a run's seed.
+const OFFICER_STREAM: u64 = 0x6f66_6669_6365_7200;
 
 /// What one run has paid a career.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +220,193 @@ impl Career {
             wins: 0,
             stars: 0,
             last_run: None,
+            officers: Vec::new(),
+            hand: None,
         }
+    }
+
+    /// The officer with this id in the wardroom, if a hand has brought them aboard.
+    pub fn recruit(&self, officer: &str) -> Option<&Recruit> {
+        self.officers.iter().find(|r| r.officer == officer)
+    }
+
+    /// The officer holding each post, in the crew data's order of posts.
+    pub fn appointed<'a>(&'a self, wardroom: &'a Wardroom) -> Vec<Option<&'a Recruit>> {
+        (0..wardroom.posts.len())
+            .map(|post| {
+                self.officers.iter().find(|r| {
+                    r.appointed && wardroom.officer(&r.officer).is_some_and(|o| o.post == post)
+                })
+            })
+            .collect()
+    }
+
+    /// Upgrades this career has won over a stock ship with no crew: each tier the
+    /// captain's own skills have been raised past where they started, and each tier the
+    /// officers holding a post have reached. They ease the first patrols: see
+    /// [`crate::easing`].
+    pub fn upgrades(&self, wardroom: &Wardroom) -> u32 {
+        let start = wardroom.captains.iter().find(|c| c.id == self.captain);
+        let raised: u32 = (self.skills.iter())
+            .map(|&(skill, tier)| {
+                let from = start
+                    .and_then(|c| c.skills.iter().find(|&&(s, _)| s == skill))
+                    .map_or(0, |&(_, from)| from);
+                u32::from(tier.saturating_sub(from))
+            })
+            .sum();
+        let crew: u32 = (self.appointed(wardroom).into_iter().flatten())
+            .map(|recruit| recruit.tiers(wardroom))
+            .sum();
+        raised + crew
+    }
+
+    /// The hand a run ending with `stars` deals this captain: officers drawn by rarity as
+    /// the band for those stars weighs them, leaned rarer by the captain's reputation.
+    /// Each officer is dealt once a hand, and an officer already at every cap not at all.
+    /// The same seed and stars always deal the same hand.
+    pub fn deal(&self, seed: u64, stars: u32, won: bool, wardroom: &Wardroom) -> Vec<String> {
+        let band = wardroom.hand.band(stars, won);
+        let lean = CaptainPerks::of(wardroom, &self.skills).hand_lean;
+        let mut pool: Vec<&Officer> = wardroom
+            .officers
+            .iter()
+            .filter(|o| !self.recruit(&o.id).is_some_and(|r| r.capped(wardroom)))
+            .collect();
+        let mut state = crate::mix(seed ^ OFFICER_STREAM);
+        let mut hand = Vec::with_capacity(band.cards);
+        while hand.len() < band.cards && !pool.is_empty() {
+            // A rarity's weight is shared among the officers of it left, so the odds of
+            // each rarity hold however many officers it has.
+            let weight = |officer: &Officer| {
+                let alike = pool.iter().filter(|o| o.rarity == officer.rarity).count();
+                band.weight_leaning(officer.rarity, lean) / alike as f32
+            };
+            let weights: Vec<f32> = pool.iter().map(|o| weight(o)).collect();
+            let total: f32 = weights.iter().sum();
+            let roll = (crate::next(&mut state) >> 40) as f32 / (1u64 << 24) as f32;
+            let pick = if total > 0. {
+                let mut left = roll * total;
+                weights
+                    .iter()
+                    .position(|&w| {
+                        left -= w;
+                        left < 0.
+                    })
+                    .unwrap_or(pool.len() - 1)
+            } else {
+                // Only rarities this band never deals are left: deal them evenly.
+                ((roll * pool.len() as f32) as usize).min(pool.len() - 1)
+            };
+            hand.push(pool.remove(pick).id.clone());
+        }
+        hand
+    }
+
+    /// Deal the hand for `run`, once it is over and if this captain commanded it. A run
+    /// deals once; rewound and ended again with more stars, it deals afresh only if its
+    /// hand is still waiting. A hand not taken is gone when the next run deals. True if a
+    /// hand was dealt.
+    pub fn deal_hand(&mut self, run: &Run, wardroom: &Wardroom) -> bool {
+        let over = matches!(run.phase(), Phase::Won(_) | Phase::Lost);
+        let ours = run.captain.as_ref().is_some_and(|c| c.id == self.captain);
+        if !over || !ours {
+            return false;
+        }
+        let won = matches!(run.phase(), Phase::Won(_));
+        let stars = u32::from(run.previous_stars) + u32::from(run.stars());
+        let counted = stars + if won { wardroom.hand.win_stars } else { 0 };
+        if let Some(dealt) = &self.hand
+            && dealt.seed == run.seed
+            && (!dealt.waiting() || dealt.stars >= counted)
+        {
+            return false;
+        }
+        self.hand = Some(Dealt {
+            seed: run.seed,
+            stars: counted,
+            cards: self.deal(run.seed, stars, won, wardroom),
+            taken: None,
+        });
+        true
+    }
+
+    /// Take the card at `at` from the waiting hand. A new officer joins the wardroom,
+    /// adding to it and replacing no one: they take a seat if their post has none and a
+    /// seat is free, and otherwise wait in reserve to be seated. An officer already aboard trains
+    /// instead, by the hand's `training`. False if there is no such card.
+    pub fn take(&mut self, at: usize, wardroom: &Wardroom) -> bool {
+        let Some(dealt) = self.hand.as_mut().filter(|d| d.waiting()) else {
+            return false;
+        };
+        let Some(id) = dealt.cards.get(at).cloned() else {
+            return false;
+        };
+        let Some(officer) = wardroom.officer(&id) else {
+            return false;
+        };
+        dealt.taken = Some(at);
+        match self.officers.iter_mut().find(|r| r.officer == id) {
+            Some(recruit) => recruit.train(wardroom.hand.training, wardroom),
+            None => {
+                let vacant = self.appointed(wardroom)[officer.post].is_none();
+                self.officers.push(Recruit::new(officer, wardroom));
+                if vacant {
+                    self.appoint(&id, wardroom);
+                }
+            }
+        }
+        true
+    }
+
+    /// How many officers are seated to sail with the captain.
+    pub fn seated(&self) -> usize {
+        self.officers.iter().filter(|r| r.appointed).count()
+    }
+
+    /// Whether `officer` could be seated now: they're in the wardroom, and either seated
+    /// already, or their post has someone to stand down, or a seat is free.
+    pub fn can_seat(&self, officer: &str, wardroom: &Wardroom) -> bool {
+        let Some(post) = wardroom.officer(officer).map(|o| o.post) else {
+            return false;
+        };
+        let Some(recruit) = self.recruit(officer) else {
+            return false;
+        };
+        recruit.appointed
+            || self.appointed(wardroom)[post].is_some()
+            || self.seated() < wardroom.career.seats
+    }
+
+    /// Seat `officer` to sail, or stand them down to the reserve if seated already.
+    /// False if nothing changed: they aren't in the wardroom, or every seat is taken and
+    /// their post has no one to stand down.
+    pub fn toggle_seat(&mut self, officer: &str, wardroom: &Wardroom) -> bool {
+        match self.officers.iter_mut().find(|r| r.officer == officer) {
+            Some(recruit) if recruit.appointed => {
+                recruit.appointed = false;
+                true
+            }
+            Some(_) => self.appoint(officer, wardroom),
+            None => false,
+        }
+    }
+
+    /// Seat `officer` in their post, standing down whoever held it to the reserve. False
+    /// if they aren't in the wardroom, or their post is empty and every seat is taken.
+    pub fn appoint(&mut self, officer: &str, wardroom: &Wardroom) -> bool {
+        let Some(post) = wardroom.officer(officer).map(|o| o.post) else {
+            return false;
+        };
+        if !self.can_seat(officer, wardroom) {
+            return false;
+        }
+        for recruit in &mut self.officers {
+            if wardroom.officer(&recruit.officer).is_some_and(|o| o.post == post) {
+                recruit.appointed = recruit.officer == officer;
+            }
+        }
+        true
     }
 
     /// The tier `skill` stands at, or `None` if the captain lacks it.
@@ -234,13 +522,34 @@ impl Career {
                 .iter()
                 .map(|&(skill, tier)| (skill.id().to_string(), tier))
                 .collect(),
+            officer: self
+                .officers
+                .iter()
+                .map(|r| KeptRecruit {
+                    id: r.officer.clone(),
+                    appointed: r.appointed,
+                    experience: r
+                        .experience
+                        .iter()
+                        .map(|&(skill, xp)| (skill.id().to_string(), xp))
+                        .collect(),
+                })
+                .collect(),
+            hand: self.hand.as_ref().map(|d| KeptHand {
+                seed: format!("{:016x}", d.seed),
+                stars: d.stars,
+                cards: d.cards.clone(),
+                taken: d.taken.map(|t| t as u32),
+            }),
         }
     }
 
     /// A career as the save file kept it, checked against `wardroom`: a captain or a
     /// skill the crew data no longer has is refused, and a tier past a skill's last is
     /// brought down to it.
-    fn from_kept(kept: Kept, wardroom: &Wardroom) -> Result<Self, String> {
+    /// An officer the crew data no longer has is left out of the wardroom, and named in
+    /// `notes`; one it still has keeps the experience of the skills they still bring.
+    fn from_kept(kept: Kept, wardroom: &Wardroom, notes: &mut Vec<String>) -> Result<Self, String> {
         if wardroom.captain(&kept.captain).is_none() {
             return Err(format!(
                 "no captain called {} in the crew data",
@@ -267,7 +576,43 @@ impl Career {
             }),
             None => None,
         };
-        Ok(Self {
+        let mut officers: Vec<Recruit> = Vec::new();
+        for one in kept.officer {
+            let Some(officer) = wardroom.officer(&one.id) else {
+                notes.push(format!(
+                    "{}'s officer {} left out: not in the crew data",
+                    kept.captain, one.id
+                ));
+                continue;
+            };
+            if officers.iter().any(|r| r.officer == one.id) {
+                continue;
+            }
+            let mut recruit = Recruit::new(officer, wardroom);
+            for (skill, held) in &mut recruit.experience {
+                if let Some(&xp) = one.experience.get(skill.id()) {
+                    *held = xp.min(wardroom.growth.floor(officer.cap(*skill)));
+                }
+            }
+            recruit.appointed = one.appointed;
+            officers.push(recruit);
+        }
+        let hand = match kept.hand {
+            Some(hand) => Some(Dealt {
+                seed: u64::from_str_radix(&hand.seed, 16)
+                    .map_err(|_| format!("hand.seed {} is not a run's seed", hand.seed))?,
+                stars: hand.stars,
+                // A card for an officer the data has dropped can't be taken.
+                cards: hand
+                    .cards
+                    .into_iter()
+                    .filter(|id| wardroom.officer(id).is_some())
+                    .collect(),
+                taken: hand.taken.map(|t| t as usize),
+            }),
+            None => None,
+        };
+        let mut career = Self {
             last_run,
             captain: kept.captain,
             name: kept.name,
@@ -276,7 +621,31 @@ impl Career {
             runs: kept.runs,
             wins: kept.wins,
             stars: kept.stars,
-        })
+            officers,
+            hand,
+        };
+        // One officer a post, should the file hold two.
+        let held: Vec<String> = career
+            .officers
+            .iter()
+            .filter(|r| r.appointed)
+            .map(|r| r.officer.clone())
+            .collect();
+        for id in held.iter().rev() {
+            if career.recruit(id).is_some_and(|r| r.appointed) {
+                career.appoint(id, wardroom);
+            }
+        }
+        // No more seated than there are seats, should the file (or a change to the crew
+        // data) hold more: the last seated stand down.
+        let mut over = career.seated().saturating_sub(wardroom.career.seats);
+        for recruit in career.officers.iter_mut().rev() {
+            if over > 0 && recruit.appointed {
+                recruit.appointed = false;
+                over -= 1;
+            }
+        }
+        Ok(career)
     }
 }
 
@@ -353,7 +722,7 @@ impl Roster {
         let mut problems = Vec::new();
         for one in kept.career {
             let captain = one.captain.clone();
-            match Career::from_kept(one, wardroom) {
+            match Career::from_kept(one, wardroom, &mut problems) {
                 Ok(career) if roster.get(&career.captain).is_none() => roster.careers.push(career),
                 Ok(_) => problems.push(format!("{captain}'s career is kept twice")),
                 Err(why) => problems.push(format!("{captain}'s career left out: {why}")),
@@ -386,6 +755,28 @@ struct Kept {
     stars: u32,
     skills: BTreeMap<String, u8>,
     last_run: Option<LastRun>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hand: Option<KeptHand>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    officer: Vec<KeptRecruit>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeptRecruit {
+    id: String,
+    appointed: bool,
+    experience: BTreeMap<String, u32>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeptHand {
+    /// In hex, as `last_run.seed`.
+    seed: String,
+    stars: u32,
+    cards: Vec<String>,
+    taken: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -401,7 +792,7 @@ struct LastRun {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::LegEnd;
+    use crate::{LegEnd, Rarity};
 
     fn ashby(wardroom: &Wardroom) -> Career {
         Career::new(wardroom.captain("ashby").unwrap())
@@ -492,7 +883,7 @@ mod tests {
             (12, 1, 1, 7)
         );
         // The file keeps what the last run paid, seed and all.
-        let kept = Career::from_kept(career.kept(), &wardroom).unwrap();
+        let kept = Career::from_kept(career.kept(), &wardroom, &mut vec![]).unwrap();
         assert_eq!(kept, career);
         // The next run is a new one.
         run.seed = 3;
@@ -528,6 +919,176 @@ mod tests {
         assert!(plain.hull() < hull);
         plain.sink_torpedo_boats(1);
         assert_eq!(plain.experience, 5);
+    }
+
+    #[test]
+    fn a_poor_run_deals_a_small_plain_hand_and_a_good_one_leans_rarer() {
+        let wardroom = Wardroom::stock();
+        let career = ashby(&wardroom);
+        let rarity = |id: &String| wardroom.officer(id).unwrap().rarity;
+        let mut rares = [0; 2];
+        for seed in 0..400 {
+            let poor = career.deal(seed, 1, false, &wardroom);
+            assert_eq!(poor.len(), 2);
+            assert!(poor.iter().all(|id| rarity(id) == Rarity::Common), "{poor:?}");
+            let good = career.deal(seed, 18, true, &wardroom);
+            assert_eq!(good.len(), 3);
+            // Never the same officer twice in a hand.
+            assert!(good[0] != good[1] && good[1] != good[2] && good[0] != good[2]);
+            rares[0] += career
+                .deal(seed, 5, false, &wardroom)
+                .iter()
+                .filter(|id| rarity(id) == Rarity::Rare)
+                .count();
+            rares[1] += good.iter().filter(|id| rarity(id) == Rarity::Rare).count();
+        }
+        assert!(rares[1] > rares[0] * 4, "{rares:?}");
+        // The same seed and stars deal the same hand.
+        assert_eq!(
+            career.deal(77, 9, false, &wardroom),
+            career.deal(77, 9, false, &wardroom)
+        );
+    }
+
+    #[test]
+    fn four_seats_sail_one_a_post_and_a_full_wardroom_waits_in_reserve() {
+        let wardroom = Wardroom::stock();
+        assert_eq!(wardroom.career.seats, 4);
+        let mut career = ashby(&wardroom);
+        let take = |career: &mut Career, id: &str| {
+            career.hand = Some(Dealt {
+                seed: 1,
+                stars: 0,
+                cards: vec![id.into()],
+                taken: None,
+            });
+            assert!(career.take(0, &wardroom));
+        };
+        // One from each post: the first four take the four seats, the fifth waits.
+        for id in ["varenholt", "callender", "rao", "abernathy", "morrow"] {
+            take(&mut career, id);
+        }
+        assert_eq!(career.seated(), 4);
+        assert!(!career.recruit("morrow").unwrap().appointed);
+        assert!(!career.can_seat("morrow", &wardroom), "every seat taken");
+        assert!(!career.toggle_seat("morrow", &wardroom));
+        // Standing one down frees a seat for her.
+        assert!(career.toggle_seat("rao", &wardroom));
+        assert_eq!(career.seated(), 3);
+        assert!(career.toggle_seat("morrow", &wardroom));
+        assert_eq!(career.seated(), 4);
+        // With every seat full, a reserve officer for a seated post swaps in.
+        take(&mut career, "brask");
+        assert!(!career.recruit("brask").unwrap().appointed);
+        assert!(career.can_seat("brask", &wardroom));
+        assert!(career.toggle_seat("brask", &wardroom));
+        assert!(!career.recruit("varenholt").unwrap().appointed);
+        assert_eq!(career.seated(), 4);
+
+        // A save holding more seated than there are seats stands the last ones down.
+        for recruit in &mut career.officers {
+            recruit.appointed = true;
+        }
+        let kept = career.kept();
+        let mut notes = Vec::new();
+        let back = Career::from_kept(kept, &wardroom, &mut notes).unwrap();
+        assert_eq!(back.seated(), 4);
+    }
+
+    #[test]
+    fn taking_a_card_adds_the_officer_and_a_second_card_trains_them() {
+        let wardroom = Wardroom::stock();
+        let mut career = ashby(&wardroom);
+        let mut run = Run::default().with_captain_named("ashby");
+        run.seed = 41;
+        // Nothing is dealt while the run goes on, nor for another captain's run.
+        assert!(!career.deal_hand(&run, &wardroom));
+        run.phase = Phase::Lost;
+        assert!(!ashby(&wardroom).deal_hand(&Run::default().with_captain_named("thorne"), &wardroom));
+        assert!(career.deal_hand(&run, &wardroom));
+        // A run deals once, unless rewound to more stars while the hand still waits.
+        assert!(!career.deal_hand(&run, &wardroom));
+        run.previous_stars = 12;
+        assert!(career.deal_hand(&run, &wardroom));
+        assert_eq!(career.hand.as_ref().unwrap().cards.len(), 3);
+
+        // Hand-pick the cards, to know who is in them.
+        career.hand.as_mut().unwrap().cards = vec!["varenholt".into(), "brask".into()];
+        assert!(!career.take(5, &wardroom));
+        assert!(career.take(0, &wardroom));
+        assert!(!career.take(1, &wardroom), "one card a hand");
+        let gunnery = wardroom.posts.iter().position(|p| p.id == "gunnery").unwrap();
+        assert_eq!(
+            career.appointed(&wardroom)[gunnery].map(|r| r.officer.as_str()),
+            Some("varenholt")
+        );
+        let varenholt = career.recruit("varenholt").unwrap();
+        assert_eq!(
+            varenholt.skills(&wardroom),
+            vec![
+                (Skill::SpottingCorrections, 1, 4),
+                (Skill::RatePlot, 1, 3)
+            ]
+        );
+        assert_eq!(wardroom.rank(varenholt.tiers(&wardroom)).short, "Sub-Lt.");
+
+        // A new officer for a held post joins in reserve, and the holder keeps it until
+        // the captain appoints the newcomer.
+        career.hand = Some(Dealt {
+            seed: 1,
+            stars: 0,
+            cards: vec!["brask".into()],
+            taken: None,
+        });
+        assert!(career.take(0, &wardroom));
+        assert_eq!(career.officers.len(), 2);
+        assert_eq!(
+            career.appointed(&wardroom)[gunnery].map(|r| r.officer.as_str()),
+            Some("varenholt")
+        );
+        assert!(!career.recruit("brask").unwrap().appointed);
+        assert!(career.appoint("brask", &wardroom));
+        assert!(!career.recruit("varenholt").unwrap().appointed);
+        assert!(!career.appoint("sollum", &wardroom), "not in the wardroom");
+
+        // Dealt again, an officer trains, and stops at each cap.
+        for _ in 0..20 {
+            career.hand = Some(Dealt {
+                seed: 2,
+                stars: 0,
+                cards: vec!["varenholt".into()],
+                taken: None,
+            });
+            assert!(career.take(0, &wardroom));
+        }
+        let varenholt = career.recruit("varenholt").unwrap();
+        assert!(varenholt.capped(&wardroom));
+        assert_eq!(
+            varenholt.skills(&wardroom),
+            vec![
+                (Skill::SpottingCorrections, 4, 4),
+                (Skill::RatePlot, 3, 3)
+            ]
+        );
+        assert_eq!(wardroom.rank(varenholt.tiers(&wardroom)).short, "Lt. Cdr.");
+        // An officer at every cap is never dealt.
+        for seed in 0..200 {
+            assert!(!career.deal(seed, 2, false, &wardroom).contains(&"varenholt".to_string()));
+        }
+
+        // The wardroom and the hand survive the file.
+        let roster = Roster {
+            careers: vec![career.clone()],
+            last: Some("ashby".into()),
+        };
+        let (kept, problems) = Roster::parse(&roster.code(), &wardroom).unwrap();
+        assert_eq!((kept, problems), (roster.clone(), vec![]));
+        // An officer the data has dropped is left out, and named.
+        let gone = roster.code().replace("\"brask\"", "\"nobody\"");
+        let (kept, problems) = Roster::parse(&gone, &wardroom).unwrap();
+        assert!(kept.careers()[0].recruit("brask").is_none());
+        assert_eq!(kept.careers()[0].officers.len(), 1);
+        assert_eq!(problems.len(), 1, "{problems:?}");
     }
 
     impl Run {

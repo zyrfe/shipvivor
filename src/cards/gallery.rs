@@ -2,7 +2,12 @@
 use super::*;
 use shipvivor_campaign::{ShipBeam, StartingHull};
 use shipvivor_shipyard::{Frame as HullFrame, Module, TurretLayout};
-use std::{fmt::Write, fs, path::Path};
+use std::{
+    fmt::Write,
+    fs,
+    hash::{DefaultHasher, Hasher},
+    path::Path,
+};
 
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -11,22 +16,35 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn sample(card: Card, barrel_ranks: u16) -> (Face, Option<Rarity>) {
-    let hull = match card {
-        Card::QuickTubes | Card::LongRunningTorpedoes | Card::GuidedTorpedoes => {
-            StartingHull::HeavyDestroyer
-        }
-        _ => StartingHull::LightCruiser,
+fn sample(card: Card, owned: u16) -> (Face, Option<Rarity>) {
+    let tubes = matches!(
+        card,
+        Card::QuickTubes | Card::LongRunningTorpedoes | Card::GuidedTorpedoes
+    );
+    let hull = if tubes || !StartingHull::LightCruiser.takes(card) {
+        StartingHull::HeavyDestroyer
+    } else {
+        StartingHull::LightCruiser
     };
     let mut now = hull.fittings();
     if card == Card::TwinSecondaries {
-        now.wing_twin = barrel_ranks;
+        now.wing_twin = owned;
+    } else if card == Card::SearchRadar {
+        now.radar = owned;
+    }
+    if card == Card::Ciws {
+        now.aa_mounts = shipvivor_campaign::CIWS_AFTER;
     }
     let mut design = hull.design();
     if card.rarity().is_none() {
         now.beam = ShipBeam::Battleship;
         design.widen(now.beam.metres());
-        for part in [Component::Catapult, Component::MissileRack] {
+        let parts: &[Component] = match (hull, card) {
+            (StartingHull::LightCruiser, _) => &[Component::Catapult, Component::MissileRack],
+            (_, Card::BombardLoaders | Card::BombardShells) => &[Component::Bombard],
+            _ => &[],
+        };
+        for &part in parts {
             design
                 .insert(
                     Design::BREAKWATER_SPLICE,
@@ -43,9 +61,15 @@ fn sample(card: Card, barrel_ranks: u16) -> (Face, Option<Rarity>) {
     };
     let face = if let Some((from, to)) = barrels {
         now.turrets = from;
-        face_to(card, now, Fittings { turrets: to, ..now }, &design)
+        face_to(
+            card,
+            now,
+            Fittings { turrets: to, ..now },
+            &design,
+            hull.protection(),
+        )
     } else {
-        face(card, now, &design)
+        face(card, now, &design, hull.protection())
     };
     (face, now.rarity(card))
 }
@@ -59,22 +83,25 @@ fn crop_style(rect: Rect, sheet: Vec2) -> String {
     )
 }
 
-fn render(card: Card, f: &Face, rarity: Option<Rarity>, out: &mut String) {
-    let style = match f.kind.plate(card) {
+fn render(card: Card, f: &Face, rarity: Option<Rarity>, atlas_url: &str, out: &mut String) {
+    let style = match f.plate(card) {
         Plate::BilgePump => "background-image:url('../../../src/ui/bilge-pump.png')".to_owned(),
-        Plate::Sheet(rect) => crop_style(rect, Vec2::new(1536., 1024.)),
+        Plate::Sheet(rect) => format!(
+            "background-image:url('{atlas_url}');{}",
+            crop_style(rect, PLATE_CELL * Vec2::new(4., 10.))
+        ),
         Plate::DeckGunMount(rect) => format!(
             "background-image:url('../../../src/ui/deck-gun-mounts.png');{}",
             crop_style(rect, Vec2::new(768., 1152.))
         ),
     };
-    let id = if card == Card::TwinSecondaries && f.rank.0 > 0 {
+    let id = if matches!(card, Card::TwinSecondaries | Card::SearchRadar) && f.rank.0 > 0 {
         format!("{card:?}-rank-{}", f.rank.0 + 1)
     } else {
         format!("{card:?}")
     };
     let category = f.kind.label();
-    let icon = crop_style(f.icon_rect(card), Vec2::new(768., 384.));
+    let icon = crop_style(f.icon_rect(card), Vec2::new(768., 480.));
     let rarity = rarity.map_or("Dockyard", Rarity::name);
     writeln!(
         out,
@@ -113,6 +140,22 @@ fn render(card: Card, f: &Face, rarity: Option<Rarity>, out: &mut String) {
 }
 
 #[test]
+fn main_battery_fittings_have_distinct_illustrations() {
+    let mut seen = Vec::new();
+    for card in Card::ALL {
+        let (face, _) = sample(card, 0);
+        if face.kind == Kind::Gunnery {
+            let plate = face.plate(card);
+            assert!(
+                !seen.contains(&plate),
+                "{card:?} repeats a main battery illustration"
+            );
+            seen.push(plate);
+        }
+    }
+}
+
+#[test]
 #[ignore = "writes the offline fitting catalogue"]
 fn export_refit_gallery() {
     let path =
@@ -134,13 +177,19 @@ fn export_refit_gallery() {
         )
     });
     let mut html = String::new();
+    let mut revision = DefaultHasher::new();
+    revision.write(include_bytes!("../ui/refit-plates.png"));
+    let atlas_url = format!("../../../src/ui/refit-plates.png?v={:x}", revision.finish());
     for (card, (f, rarity)) in cards {
-        render(card, &f, rarity, &mut html);
-        if card == Card::TwinSecondaries {
-            for owned in 1..limits::WING_BARRELS {
-                let (f, rarity) = sample(card, owned);
-                render(card, &f, rarity, &mut html);
-            }
+        render(card, &f, rarity, &atlas_url, &mut html);
+        let variants = match card {
+            Card::TwinSecondaries => limits::WING_BARRELS,
+            Card::SearchRadar => limits::RADAR,
+            _ => 1,
+        };
+        for owned in 1..variants {
+            let (f, rarity) = sample(card, owned);
+            render(card, &f, rarity, &atlas_url, &mut html);
         }
     }
     fs::write(

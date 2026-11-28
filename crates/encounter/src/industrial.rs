@@ -58,15 +58,11 @@ const ROCKS: &[(f32, f32, f32, f32)] = &[
     (36., -14., 13., 3.2),
     (-50., 92., 11., 2.1),
     (63., 46., 12., 2.4),
-    (-31., 8., 12., 2.8),
-    (28., -1., 11., 2.9),
+    (-53., 8., 12., 2.8),
+    (52., -1., 11., 2.9),
     (-55., -26., 16., 9.),
     (44., -45., 20., 22.),
-    (43., -64., 15., 32.),
-    // High shoulders flank the gallery mouth and tie it into the main headland.
-    (32., -53., 8., 37.),
-    (56., -54., 8., 35.),
-    (29., -56., 14., 13.),
+    (43., -64., 15., 3.2),
 ];
 
 pub(super) fn batteries(heading: f32) -> Vec<ShoreTurret> {
@@ -109,6 +105,16 @@ impl Port {
             .map(|&(x, y, radius, top)| (self.local(Vec2::new(x, y)), radius, top))
     }
 
+    /// Bays already lost to damage, followed by the final timed collapse.
+    pub fn industrial_stage(&self) -> u8 {
+        let timed = (3.9 * (self.collapse.unwrap_or(0.) / 2.8).clamp(0., 1.)) as u8;
+        let damaged = self
+            .production_works()
+            .iter()
+            .any(|f| f.state() != crate::YardState::Working);
+        timed.max(u8::from(damaged))
+    }
+
     /// Seconds since the second governor fell and the machinery let go.
     pub fn industrial_collapse(&self) -> Option<f32> {
         self.collapse
@@ -128,7 +134,7 @@ impl Port {
         }
     }
 
-    /// Large, untargetable masses of the works stop shells and the gunsight. Leave
+    /// The solid parts of the works intercept shells aimed at the machinery. Leave
     /// daylight through the press frame and under the raised hopper, even while
     /// their silhouettes are still standing.
     pub(super) fn industrial_contacts(
@@ -143,7 +149,7 @@ impl Port {
             return;
         }
         let progress = (self.collapse.unwrap_or(0.) / 2.8).clamp(0., 1.);
-        let stage = (3.9 * progress) as usize;
+        let stage = usize::from(self.industrial_stage());
         let mut solid = |side: f32, depth, width, low: f32, high: f32| {
             let at = centre + self.body.forward().perp() * side;
             if let Some(span) = self.building_span(at, (depth, width), a, b) {

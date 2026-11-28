@@ -28,6 +28,9 @@ pub struct Sector {
     /// How many times over its bases moor and launch their ships: 2 on a punishing
     /// passage (see [`Sector::with_strength`]).
     strength: usize,
+    /// The round whose squadrons its bases moor: its own, or a later one's on a hard
+    /// first patrol (see [`Sector::with_squadrons`]).
+    squadrons: usize,
     /// The channel the waters are charted as.
     kind: Kind,
     /// What the waters are like. Each run charts them afresh from its seed.
@@ -318,8 +321,8 @@ fn sea(stage: Stage) -> (Kind, Plan, Climate) {
 }
 
 impl Sector {
-    /// The sea `stage` as sailed at `grade`. An anchorage and Crown Deep are sailed the
-    /// same whatever the grade.
+    /// The sea `stage` as sailed at `grade`. Crown Deep is sailed the same whatever the
+    /// grade; a tough anchorage only raids sooner and quicker.
     pub fn of(stage: Stage, grade: Grade) -> Self {
         let (kind, plan, (sea, wind, overcast, raid_interval)) = sea(stage);
         let (waypoints, degrees, spacing) = kind.lay();
@@ -331,8 +334,9 @@ impl Sector {
             },
             _ => kind.waters().staged(plan),
         };
-        // A tough passage's raids begin further along and come out quicker.
-        let tough = stage.enters_air_cover(grade);
+        // A tough passage's raids begin further along and come out quicker, and so do a
+        // tough anchorage's.
+        let tough = stage.raids_tough(grade);
         let head_start = (HEAD_START_PER_ROUND * (stage.round() - 1) as f32).min(MOST_HEAD_START)
             + if tough { TOUGH_HEAD_START } else { 0. };
         let pace = if tough { TOUGH_RAID_PACE } else { 1. } * doctrine(stage.fleet()).raid_pace();
@@ -340,6 +344,7 @@ impl Sector {
             stage,
             grade,
             strength: 1,
+            squadrons: stage.round(),
             kind,
             waters,
             weather: Weather {
@@ -358,12 +363,24 @@ impl Sector {
     /// These waters as a passage `exit` sails them: at its grade, and punishing if the
     /// captain set it so.
     pub fn sailed(exit: &Exit) -> Self {
-        Self::of(exit.stage, exit.grade).with_strength(exit.strength())
+        Self::of(exit.stage, exit.grade)
+            .with_strength(exit.strength())
+            .with_squadrons(exit.squadrons())
     }
-    /// Bases that moor and launch `times` the ships: see [`Battle::with_strength`]. An
-    /// anchorage and Crown Deep are never punishing.
+    /// Bases that moor the squadrons of round `round` in place of their own round's, and
+    /// never a round earlier's.
+    pub fn with_squadrons(mut self, round: usize) -> Self {
+        self.squadrons = round.max(self.stage.round());
+        self
+    }
+    /// The round whose squadrons its bases moor.
+    pub fn squadrons(&self) -> usize {
+        self.squadrons
+    }
+    /// Bases that moor and launch `times` the ships: see [`Battle::with_strength`]. Crown
+    /// Deep is never punishing; an anchorage is when its first patrol is billed hardest.
     pub fn with_strength(mut self, times: usize) -> Self {
-        if (2..=PATROLS).contains(&self.stage.round()) {
+        if (1..=PATROLS).contains(&self.stage.round()) {
             self.strength = times.max(1);
         }
         self
@@ -544,7 +561,7 @@ impl Sector {
                 Some(surprise) => held.with_surprise(surprise),
                 None => held,
             }
-            .with_squadrons(self.stage.round())
+            .with_squadrons(self.squadrons)
             .with_strength(self.strength)
         };
         match (self.stage, self.boss()) {

@@ -33,6 +33,8 @@ impl Plugin for CareerPlugin {
                 settle,
                 dress_title,
                 crate::ui::career::draw.after(crate::ui::rebuild_screen),
+                crate::ui::departure::draw.after(crate::ui::rebuild_screen),
+                crate::ui::wardroom::draw_hand.after(settle),
                 sail_launch,
             ),
         );
@@ -247,7 +249,7 @@ fn keep(roster: &Roster) {
     }
 }
 
-/// Bank a run that has ended under the career captain.
+/// Bank a run that has ended under the career captain, and deal its leader hand.
 fn settle(run: Res<Campaign>, mut book: ResMut<CareerBook>, crew: Res<CrewBook>) {
     if !matches!(run.screen(), Screen::Won(_) | Screen::Lost) || run.captain.is_none() {
         return;
@@ -258,9 +260,16 @@ fn settle(run: Res<Campaign>, mut book: ResMut<CareerBook>, crew: Res<CrewBook>)
     let Some(career) = book.roster.get_mut(&id) else {
         return;
     };
-    if let Some(points) = career.settle(&run, &crew.wardroom.career) {
+    let banked = career.settle(&run, &crew.wardroom.career);
+    let dealt = career.deal_hand(&run, &crew.wardroom);
+    if dealt && let Some(hand) = &career.hand {
+        info!("{} is dealt a leader hand: {}", career.name, hand.cards.join(", "));
+    }
+    if let Some(points) = banked {
         info!("{} banks {points} career points", career.name);
         book.last_banked = Some((id, points));
+    }
+    if banked.is_some() || dealt {
         book.changed();
     }
 }

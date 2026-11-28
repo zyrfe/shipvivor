@@ -57,16 +57,16 @@ pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
         .id();
     for (action, label, detail, shortcut) in [
         (
-            Action::Start,
-            "New run",
-            "Choose your first patrol on the chart",
-            "ENTER",
-        ),
-        (
             Action::Career,
             "Career",
             "A captain who carries over from run to run, and a hull of your choosing",
-            "K",
+            "ENTER",
+        ),
+        (
+            Action::Start,
+            "New run",
+            "Choose your first patrol on the chart",
+            "N",
         ),
         (
             Action::Trial,
@@ -94,7 +94,7 @@ pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
         ),
     ] {
         let button = button(cmd, choices, action, face, label, shortcut);
-        let foreground = if action == Action::Start {
+        let foreground = if action == Action::Career {
             Color::srgb_u8(24, 43, 47)
         } else {
             ink()
@@ -133,7 +133,7 @@ pub(super) struct Button {
     pub labels: Entity,
 }
 
-/// A title button: a label on the left and its key on the right. `New run` is filled
+/// A title button: a label on the left and its key on the right. `Career` is filled
 /// with brass; the rest are outlined.
 pub(super) fn button(
     cmd: &mut Commands,
@@ -143,7 +143,7 @@ pub(super) fn button(
     label: &str,
     shortcut: &str,
 ) -> Button {
-    let primary = matches!(action, Action::Start | Action::Launch);
+    let primary = matches!(action, Action::Career | Action::Launch);
     let node = cmd
         .spawn((
             Node {
@@ -227,8 +227,8 @@ pub(super) fn backdrop(cmd: &mut Commands, root: Entity) {
 
 pub(super) fn fill(action: Action, hovered: bool) -> Color {
     match (action, hovered) {
-        (Action::Start | Action::Launch, true) => Color::srgb_u8(255, 224, 146),
-        (Action::Start | Action::Launch, false) => Color::srgb_u8(236, 188, 99),
+        (Action::Career | Action::Launch, true) => Color::srgb_u8(255, 224, 146),
+        (Action::Career | Action::Launch, false) => Color::srgb_u8(236, 188, 99),
         (_, true) => button_color(true),
         (_, false) => Color::srgba_u8(16, 39, 49, 213),
     }

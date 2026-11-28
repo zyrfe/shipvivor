@@ -294,11 +294,7 @@ impl Bot {
                 let factories = (0..p.production_works().len())
                     .filter(|&i| p.production_works()[i].live())
                     .map(move |i| {
-                        let height = if p.industrial_yard().is_some() {
-                            (p.factory_bottom(i) + p.factory_top(i)) * 0.5
-                        } else {
-                            p.factory_top(i) * 0.5
-                        };
+                        let height = (p.factory_bottom(i) + p.factory_top(i)) * 0.5;
                         (p, p.factory_position(i), height)
                     });
                 // An airfield stands until its hangars are down as well.

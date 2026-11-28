@@ -2,6 +2,7 @@ mod alert;
 mod battle_view;
 mod berth;
 mod blueprint;
+mod railgun;
 mod brass;
 mod camera;
 mod captain;
@@ -40,6 +41,8 @@ mod sound;
 mod state;
 mod streak;
 mod strike_craft;
+mod bombard;
+mod bulges;
 mod surfaces;
 mod telemetry;
 mod teletype;
@@ -71,6 +74,7 @@ fn main() {
         .add_plugins(berth::BerthPlugin)
         .add_plugins(seascape::SeascapePlugin)
         .add_plugins(blueprint::BlueprintPlugin)
+        .add_plugins(railgun::RailgunPlugin)
         .add_plugins(cards::FramePlugin)
         .add_plugins(GamePlugin)
         .add_plugins(sound::SoundPlugin)
@@ -149,6 +153,8 @@ impl Plugin for GamePlugin {
                     strike_craft::fly.after(camera::follow),
                     strike_craft::trail,
                     strike_craft::fall,
+                    bombard::lay,
+                    bulges::dress,
                 ),
             )
             .add_systems(
@@ -219,6 +225,8 @@ impl Plugin for GamePlugin {
                     (
                         scene::place_wing_guns,
                         scene::place_aa_guns,
+                        scene::dress_aa_guns,
+                        scene::radar::show,
                         scene::place_tower,
                         blueprint::draft.after(scene::refit_hull),
                         dockyard::fans,
@@ -270,7 +278,7 @@ impl Plugin for GamePlugin {
                         gunnery::update,
                         damage_control::update,
                         fire_control::update_marks,
-                        ui::hover,
+                        (ui::hover, ui::passage_chart::rollover),
                         (cards::animate, cards::fade).chain(),
                         cards::park_pointer,
                     )
@@ -316,7 +324,9 @@ impl Voyage<'_, '_> {
     /// sails waters charted from the run's seed. The trial and the title keep fixed charts.
     fn outfit(&mut self, run: &mut Campaign) {
         run.watch = Default::default();
-        let passage = Passage::graded(run.stage, run.grade).with_strength(run.strength());
+        let passage = Passage::graded(run.stage, run.grade)
+            .with_strength(run.strength())
+            .with_squadrons(run.squadrons());
         let chart = match run.mode {
             Mode::Trial => {
                 *self.course = TrialCourse::default();
@@ -423,15 +433,21 @@ fn apply_action(In(action): In<Option<ui::Action>>, mut run: ResMut<Campaign>, m
             }
         }
         (Screen::Departure, Action::Depart(stage)) if stage.is_opening() => {
+            // The patrol as its strip billed it, from the chart of anchorages she saw.
+            let opening = shipvivor_campaign::openings(run.seed)
+                .into_iter()
+                .find(|exit| exit.stage == stage)
+                .unwrap_or_else(|| shipvivor_campaign::Threat::Moderate.opening(stage));
             let career = run.career.take();
             *run = Campaign::new(Mode::Patrol);
-            run.stage = stage;
-            run.origin = stage;
             run.seed = voyage.seeds.draw();
             if let Some(veteran) = dev_start(run.seed) {
                 *run = Campaign::with_run(Mode::Patrol, veteran);
-            } else if let Some(career) = career {
-                run.board(career);
+            } else {
+                if let Some(career) = career {
+                    run.board(career);
+                }
+                run.open(&opening);
             }
             voyage.outfit(&mut run);
         }

@@ -3,44 +3,47 @@ use crate::scene::Facets;
 use bevy::prelude::*;
 
 pub const SHELL_MESH_DIAMETER: f32 = 0.76;
+/// Local +Z is aft. The paint, recessed face and tracer share this plane.
+pub const SHELL_BASE_Z: f32 = 0.72;
+const DIMPLE_RADIUS: f32 = 0.045;
 
 /// Revolve the painted silhouette around its direction of travel (local -Z).
 pub fn shell() -> Mesh {
-    let steel = Color::srgb_u8(83, 101, 108);
-    let cap = Color::srgb_u8(202, 207, 195);
-    let band = Color::srgb_u8(211, 149, 72);
-    let base = Color::srgb_u8(45, 57, 65);
+    let olive = Color::srgb_u8(82, 89, 65);
+    let band = Color::srgb_u8(168, 125, 78);
+    let base = Color::srgb_u8(64, 69, 56);
+    let recess = Color::srgb_u8(38, 42, 35);
     lathe(
         &[
-            (-1.08, 0., cap),
-            (-0.89, 0.13, cap),
-            (-0.62, 0.28, steel),
-            (-0.32, 0.355, steel),
-            (0.37, 0.355, band),
-            (0.40, 0.38, band),
-            (0.52, 0.38, steel),
-            (0.56, 0.35, steel),
-            (0.72, SHELL_BASE.1, base),
-            (SHELL_BASE.0, 0., base),
+            (-1.80, 0., olive),
+            (-1.62, 0.105, olive),
+            (-1.37, 0.217, olive),
+            (-1.08, 0.31, olive),
+            (-0.79, 0.36, olive),
+            (-0.65, 0.37, olive),
+            (0.36, 0.37, band),
+            (0.37, SHELL_MESH_DIAMETER * 0.5, band),
+            (0.46, SHELL_MESH_DIAMETER * 0.5, band),
+            (0.47, 0.37, olive),
+            (0.66, 0.35, base),
+            (SHELL_BASE_Z, 0.33, base),
+            (SHELL_BASE_Z, DIMPLE_RADIUS, recess),
+            (SHELL_BASE_Z - 0.018, DIMPLE_RADIUS * 0.7, recess),
+            (SHELL_BASE_Z - 0.018, 0., recess),
         ],
         false,
     )
 }
 
-/// Where the shell's flat base sits along its axis, and its radius there.
-const SHELL_BASE: (f32, f32) = (0.72, 0.31);
-
-/// The tracer burning in a shell's base: white hot and as wide as the base where it
-/// leaves her, thinning and fading to nothing astern. Its wide, bright end has to be
-/// the shell's end, or the trail reads as a pointed body flying tail first.
+/// A narrow streak at the centre of the aft face, fading astern.
 pub fn trail(tint: Color) -> Mesh {
     // Brighter than white, so the tone mapping leaves it glowing instead of painted.
     let hot = Color::linear_rgb(4., 3.4, 2.2);
     let burn = |gain: f32, alpha: f32| Color::from(tint.to_linear() * gain).with_alpha(alpha);
-    let (z, r) = SHELL_BASE;
+    let (z, r) = (SHELL_BASE_Z, DIMPLE_RADIUS);
     lathe(
         &[
-            (z, r * 0.9, hot),
+            (z, r, hot),
             (z + 0.45, r * 0.86, burn(2.2, 1.)),
             (z + 3.6, r * 0.55, burn(1.6, 0.7)),
             (z + 8., r * 0.18, burn(1.2, 0.)),
@@ -190,4 +193,42 @@ pub fn cruiser_gunhouse() -> Mesh {
         );
     }
     facets.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tracer_starts_at_the_recess_in_the_aft_face() {
+        fn positions(mesh: &Mesh) -> &[[f32; 3]] {
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                .unwrap()
+                .as_float3()
+                .unwrap()
+        }
+        let shell = shell();
+        let body = positions(&shell);
+        assert!(body.iter().all(|p| p[2] <= SHELL_BASE_Z));
+        let aft_centre = body
+            .iter()
+            .filter(|[x, y, z]| *x == 0. && *y == 0. && *z > 0.)
+            .map(|p| p[2])
+            .reduce(f32::max)
+            .unwrap();
+        assert!(aft_centre < SHELL_BASE_Z);
+
+        let trail = trail(Color::WHITE);
+        let streak = positions(&trail);
+        assert_eq!(
+            streak.iter().map(|p| p[2]).reduce(f32::min),
+            Some(SHELL_BASE_Z)
+        );
+        assert!(
+            streak
+                .iter()
+                .filter(|p| p[2] == SHELL_BASE_Z)
+                .all(|p| body.contains(p))
+        );
+    }
 }

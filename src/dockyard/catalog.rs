@@ -37,6 +37,8 @@ pub(super) fn stock_art(module: DockModule, art: &Insignia) -> Handle<Image> {
         DockModule::EngineRoom => art.fitting(Card::Turbines),
         DockModule::Floatplane => art.floatplane.clone(),
         DockModule::Missiles => art.missile.clone(),
+        // No pictogram of its own yet: the bore's stands in.
+        DockModule::Bombard => art.fitting(Card::Shells),
         DockModule::Reserve => art.add_bay.clone(),
     }
 }
@@ -48,6 +50,7 @@ pub(super) fn stock_caption(module: DockModule) -> &'static str {
         DockModule::EngineRoom => "Engine",
         DockModule::Floatplane => "Plane",
         DockModule::Missiles => "Missiles",
+        DockModule::Bombard => "Bombard",
         DockModule::Reserve => "Bay",
     }
 }
@@ -73,7 +76,9 @@ fn row_of(job: DockJob) -> Row {
     match job {
         DockJob::Replace { .. } | DockJob::Move { .. } | DockJob::Tubes { .. } => Row::Bay,
         DockJob::Calibre { .. } => Row::Bore,
-        DockJob::Barrels { .. } | DockJob::Barbette { .. } => Row::Turret,
+        DockJob::Barrels { .. } | DockJob::Barbette { .. } | DockJob::Railgun { .. } => {
+            Row::Turret
+        }
         DockJob::Fitting(TripleTurrets | QuadTurrets | Caps | Velocity | Loader | Shells) => {
             Row::Guns
         }
@@ -128,6 +133,8 @@ pub(super) fn tile_art(job: DockJob, run: &Campaign, art: &Insignia) -> Handle<I
         DockJob::Fitting(card) => art.fitting(card),
         DockJob::Calibre { .. } => art.fitting(Card::Shells),
         DockJob::Tubes { .. } => art.tubes.clone(),
+        // No pictogram of its own yet: the long, fast round's stands in for it.
+        DockJob::Railgun { .. } => art.fitting(Card::Velocity),
     }
 }
 
@@ -183,6 +190,7 @@ pub(super) fn caption(job: DockJob, run: &Campaign) -> &'static str {
         DockJob::Barbette { .. } => "Lower",
         DockJob::Calibre { .. } => "",
         DockJob::Tubes { .. } => "Tubes",
+        DockJob::Railgun { .. } => "Railgun",
         DockJob::Fitting(card) => match card {
             TripleTurrets => "Triple",
             QuadTurrets => "Quad",
@@ -229,10 +237,15 @@ pub(super) fn caption(job: DockJob, run: &Campaign) -> &'static str {
             SuppressingFire => "Suppress",
             LongBaseRangefinders => "Finder",
             PlungingFire => "Plunge",
+            SearchRadar => "Radar",
+            Ciws => "CIWS",
             Overdrive => "Overdrive",
             BattleshipPlate => "Plate",
             SuperchargedShells => "Super",
             AutoLoaders => "Auto",
+            TorpedoBulges => "Bulges",
+            BombardLoaders => "Reload",
+            BombardShells => "Shells",
         },
     }
 }

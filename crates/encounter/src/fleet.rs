@@ -585,7 +585,7 @@ pub struct SecondaryMount {
     arc: (f32, f32),
     reload: f32,
     /// The module she stands on. The gun goes with it when it is wrecked.
-    module: usize,
+    pub(super) module: usize,
 }
 impl SecondaryMount {
     pub fn live(&self) -> bool {
@@ -658,6 +658,8 @@ pub struct Raider {
     pub(super) attack: Option<super::torpedo_boat::Attack>,
     /// Her part in her squadron this tick, if she sails in one (see `formation`).
     pub(super) order: Option<super::formation::Order>,
+    /// The tunnels railgun slugs have bored through her: see [`super::RailHole`].
+    pub(super) rail_holes: Vec<super::RailHole>,
 }
 impl Raider {
     pub(super) fn new(body: Body, class: EnemyClass) -> Self {
@@ -761,6 +763,7 @@ impl Raider {
             ram_rest: 0.,
             attack: None,
             order: None,
+            rail_holes: Vec::new(),
         }
     }
     /// Built `factor` times as stout before a round has touched her: every module's
@@ -789,7 +792,7 @@ impl Raider {
         }
     }
     /// Bring the guns and the director into line with the ship's condition.
-    fn sync(&mut self) {
+    pub(super) fn sync(&mut self) {
         for gun in &mut self.guns {
             gun.out = self.ship.state(gun.berth) == State::Out;
         }

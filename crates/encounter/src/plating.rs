@@ -203,6 +203,18 @@ impl Raider {
     pub fn strakes(&self) -> &[Strake] {
         &self.plate.strakes
     }
+    /// Tear away every strake still hung over any of `points` on her side, in her deck's
+    /// frame, as a railgun slug does going through. The strakes torn away, by index.
+    pub(super) fn tear_strakes(&mut self, points: &[Vec2]) -> Vec<usize> {
+        let mut torn = Vec::new();
+        for (i, s) in self.plate.strakes.iter_mut().enumerate() {
+            if s.on() && points.iter().any(|&p| s.covers(p)) {
+                s.strength = 0.;
+                torn.push(i);
+            }
+        }
+        torn
+    }
     /// The middle of her strake `index`, in the world.
     pub fn strake_at(&self, index: usize) -> Vec3 {
         let s = &self.plate.strakes[index];

@@ -34,12 +34,16 @@ impl Par {
     pub fn of(stage: Stage, grade: Grade) -> Self {
         Self::at(stage.round(), grade)
     }
-    /// Par for `round`, from 1 to [`ROUNDS`], reached by passages of `lanes`. Every sea
-    /// of a round holds as many bases, so one stands for them all.
+    /// Par for `round`, from 1 to [`ROUNDS`], reached by passages of `lanes` from a
+    /// moderate anchorage. Every sea of a round holds as many bases, so one stands for
+    /// them all.
     pub fn at(round: usize, lanes: Grade) -> Self {
         let round = round.clamp(1, ROUNDS);
         let points = (1..round)
-            .map(|earlier| Sector::of(POOLS[earlier - 1][0], lanes).most_points() + CARGO)
+            .map(|earlier| {
+                let grade = if earlier == 1 { Grade::Moderate } else { lanes };
+                Sector::of(POOLS[earlier - 1][0], grade).most_points() + CARGO
+            })
             .sum();
         let level = LEVELS[round - 1];
         let arrivals = match lanes {

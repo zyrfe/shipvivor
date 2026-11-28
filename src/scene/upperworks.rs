@@ -26,9 +26,9 @@ const BRIDGE_AFT: f32 = 0.87;
 const BRIDGE_HALF: f32 = 1.83;
 const WING_DECK: f32 = 3.04;
 const BRIDGE_ROOF: f32 = 4.57;
-const MAST_Z: f32 = -0.85;
+pub(super) const MAST_Z: f32 = -0.85;
 /// The bridge model's masthead and yard, as it is built.
-const MAST_HEAD: f32 = 8.2;
+pub(super) const MAST_HEAD: f32 = 8.2;
 const MAST_YARD: (f32, f32) = (6.71, 1.68);
 /// Metres from the centreline to her waist rail at the stock beam.
 const RAIL: f32 = 2.55;
@@ -242,7 +242,10 @@ impl Look {
                 && !modules[i].fit.iter().any(|c| {
                     matches!(
                         c,
-                        Component::MainGun | Component::Catapult | Component::MissileRack
+                        Component::MainGun
+                            | Component::Catapult
+                            | Component::MissileRack
+                            | Component::Bombard
                     )
                 })
         };

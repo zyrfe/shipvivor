@@ -43,8 +43,12 @@ fn each_round_builds_to_its_boss_and_a_tough_passage_comes_sooner_and_pays_more(
             assert_eq!(battle.boss(), boss, "{sea:?}");
             assert_eq!(battle.flagship().is_some(), boss.is_some(), "{sea:?}");
             assert!(matches!(battle.flagship(), None | Some(Sortie::Due(_))));
-            let extra = if round > 0 { TOUGH_HEAD_START } else { 0. };
-            assert_eq!(tough.head_start(), moderate.head_start() + extra, "{sea:?}");
+            // A tough anchorage (a challenging first patrol) raids sooner too.
+            assert_eq!(
+                tough.head_start(),
+                moderate.head_start() + TOUGH_HEAD_START,
+                "{sea:?}"
+            );
             for (grade, sector) in [(Grade::Moderate, &moderate), (Grade::Tough, &tough)] {
                 assert_eq!(sector.boss(), boss, "{sea:?}");
                 // Every star, the clock's star's worth, and every base.
@@ -63,7 +67,7 @@ fn each_round_builds_to_its_boss_and_a_tough_passage_comes_sooner_and_pays_more(
         );
         let (moderate, tough) = pay[0];
         if round == 0 {
-            assert_eq!(moderate, tough);
+            assert!(moderate < tough, "round 1: {pay:?}");
         } else {
             let share = f32::from(moderate) / f32::from(tough);
             assert!(
@@ -263,5 +267,5 @@ fn torpedo_cards_reach_the_battle_she_fights() {
     assert!(battle.guidance().guided() && battle.guidance().fan);
     assert_eq!(battle.guidance().spread, FULL_SPREAD);
     assert!((battle.tube_reload() - TUBE_RELOAD * shipvivor_campaign::drilled(1)).abs() < 1e-4);
-    assert!((battle.torpedo_range() - TORPEDO_RANGE * 1.4).abs() < 1e-3);
+    assert!((battle.torpedo_range() - TORPEDO_RANGE * 1.8).abs() < 1e-3);
 }

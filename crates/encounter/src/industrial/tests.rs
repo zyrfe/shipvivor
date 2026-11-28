@@ -59,7 +59,7 @@ fn governors_bring_down_the_machine_and_the_cliff_guns_run_out_before_firing() {
         let wall = b.ports[0].industrial_center().extend(5.5).xzy();
         let behind = wall + Vec3::Z * 90.;
         let masonry = b.sight(behind, -Vec3::Z, wall.xz());
-        assert!(masonry.factory.is_none() && masonry.point.z > wall.z + 5.);
+        assert!(masonry.factory.is_some() && masonry.point.z > wall.z + 5.);
         shell(&mut b, behind, wall);
         assert_eq!(b.ports[0].live_factories(), 2);
         let mark = b.ports[0].turrets()[cliff]
@@ -71,9 +71,19 @@ fn governors_bring_down_the_machine_and_the_cliff_guns_run_out_before_firing() {
         assert_eq!(b.sight(eye, Vec3::Z, mark.xz()).shore_turret, None);
         shell(&mut b, eye, mark);
         assert_eq!(b.ports[0].turrets()[cliff].strength(), before);
-        strike_factory(&mut b, 0);
-        assert_eq!(b.ports[0].industrial_collapse(), None);
-        strike_factory(&mut b, 1);
+        assert_eq!(b.ports[0].industrial_stage(), 1);
+        // Clear the outlying stores, then shell each exposed control works.
+        for store in 3..5 {
+            b.ports[0].damage_factory(store, u16::MAX);
+        }
+        for governor in 0..2 {
+            assert_eq!(b.ports[0].industrial_collapse(), None);
+            for _ in 0..3 {
+                if b.ports[0].factories()[governor].live() {
+                    strike_factory(&mut b, governor);
+                }
+            }
+        }
         assert_eq!(b.ports[0].industrial_collapse(), Some(0.));
         assert!(
             b.effects

@@ -21,6 +21,7 @@ use std::borrow::Cow;
 
 const KNOTS_PER_MPS: f32 = 1.94384;
 const WIDTH: f32 = 320.;
+const PLATE_CELL: Vec2 = Vec2::new(576., 288.);
 /// Seconds between one card landing and the next.
 const STAGGER: f32 = 0.045;
 const DEAL: f32 = 0.22;
@@ -56,32 +57,75 @@ impl Kind {
             Self::Torpedoes => "TORPEDOES",
         }
     }
-    fn plate(self, card: Card) -> Plate {
-        if card == Card::Pumps {
-            return Plate::BilgePump;
-        }
-        let (col, row) = match self {
-            Self::DeckGuns(barrels @ 2..=4) => {
-                // The mount sheet stacks the twin, triple and quad from top to bottom.
-                let y = (barrels - 2) as f32 * 384.;
+}
+
+impl Face {
+    fn plate(&self, card: Card) -> Plate {
+        use Card::*;
+        // Match the fitting itself: e.g. the sight, magazine and extra emplacement
+        // all belong to the deck guns but each has its own equipment plate.
+        let (col, row) = match card {
+            HeavySecondaries => (0, 0),
+            MoreSecondaries => (1, 0),
+            QuickSecondaries => (2, 0),
+            SecondaryRange => (3, 0),
+            HeavyAntiAir => (0, 1),
+            MoreAntiAir => (1, 1),
+            QuickAntiAir => (2, 1),
+            TrainingGear => (3, 1),
+            Loader => (0, 2),
+            AutoLoaders => (1, 2),
+            TripleTurrets => (2, 2),
+            QuadTurrets => (3, 2),
+            LongBaseRangefinders => (0, 3),
+            SuppressingFire => (1, 3),
+            PlungingFire => (2, 3),
+            SecondaryTurrets => (3, 3),
+            Shells => (0, 4),
+            Caps => (1, 4),
+            Velocity => (2, 4),
+            SuperchargedShells => (3, 4),
+            MoreLaunchers => (0, 5),
+            MoreMissiles => (1, 5),
+            MorePlanes => (2, 5),
+            MoreBombs => (3, 5),
+            GuidedTorpedoes => (0, 6),
+            LongRunningTorpedoes => (1, 6),
+            QuickTubes => (2, 6),
+            Hardening => (3, 6),
+            Turbines => (0, 7),
+            Armor => (1, 7),
+            Overdrive => (2, 7),
+            BattleshipPlate => (3, 7),
+            TorpedoBulges => (0, 8),
+            BombardLoaders => (1, 8),
+            BombardShells => (2, 8),
+            SearchRadar => match self.rank.0 {
+                0 => (3, 8),
+                1 => (1, 9),
+                _ => (2, 9),
+            },
+            Ciws => (0, 9),
+            Pumps => return Plate::BilgePump,
+            TwinSecondaries => {
+                let y = match self.kind {
+                    Kind::DeckGuns(4) => 768.,
+                    Kind::DeckGuns(3) => 384.,
+                    _ => 0.,
+                };
                 return Plate::DeckGunMount(Rect::new(0., y, 768., y + 384.));
             }
-            Self::Ammunition => (0, 0),
-            Self::Gunnery => (1, 0),
-            Self::Machinery => (2, 0),
-            Self::Protection => (0, 1),
-            Self::DeckGuns(_) => (1, 1),
-            Self::Secondaries => (2, 1),
-            Self::AntiAir => (0, 2),
-            Self::StrikeCraft => (1, 2),
-            Self::Torpedoes => (2, 2),
         };
-        let x = col as f32 * 512.;
-        let y = row as f32 * (1024. / 3.);
-        Plate::Sheet(Rect::new(x + 2., y + 66., x + 510., y + 320.))
+        let origin = Vec2::new(col as f32, row as f32) * PLATE_CELL;
+        // Sample inside the cell so linear filtering cannot pull in its neighbour.
+        Plate::Sheet(Rect {
+            min: origin + 0.5,
+            max: origin + PLATE_CELL - 0.5,
+        })
     }
 }
 
+#[derive(Debug, PartialEq)]
 enum Plate {
     Sheet(Rect),
     BilgePump,
@@ -196,6 +240,11 @@ impl Face {
             GuidedTorpedoes => (5, 3),
             QuickTubes => (6, 3),
             LongRunningTorpedoes => (7, 3),
+            TorpedoBulges => (0, 4),
+            BombardLoaders => (1, 4),
+            BombardShells => (2, 4),
+            SearchRadar => (3, 4),
+            Ciws => (4, 4),
         };
         let min = Vec2::new(col as f32, row as f32) * 96.;
         Rect {
@@ -264,7 +313,7 @@ fn share(part: f32) -> String {
 }
 /// The widest round a sound plate turns aside.
 fn inches(calibre: f32) -> String {
-    format!("{calibre:.0} in")
+    format!("{calibre} in")
 }
 /// The least structure a module can keep and still be held dry by the crew's pumps alone,
 /// with these fittings: its leak grows with the cube of the structure lost.
@@ -273,9 +322,9 @@ fn holds_dry(f: Fittings) -> String {
     share(1. - (pumping / INFLOW).min(1.).cbrt())
 }
 /// Damage the first such fitting aboard takes before it fails, with these fittings.
-fn strength(design: &Design, f: Fittings, part: Component) -> String {
+fn strength(design: &Design, f: Fittings, part: Component, stock: Protection) -> String {
     design
-        .protected(f.protection(Protection::BREAKWATER))
+        .protected(f.protection(stock))
         .strength(part)
         .map_or_else(String::new, |points| format!("{points:.0}"))
 }
@@ -365,7 +414,7 @@ fn piercing_stats(now: Fittings, next: Fittings) -> Vec<Stat> {
     stats
 }
 
-pub(crate) fn face(card: Card, now: Fittings, design: &Design) -> Face {
+pub(crate) fn face(card: Card, now: Fittings, design: &Design, stock: Protection) -> Face {
     // A legendary card shows its ordinary card's figures for all the ranks it fits at
     // once, under its own name.
     if let Some((base, ranks)) = card.legend() {
@@ -387,23 +436,20 @@ pub(crate) fn face(card: Card, now: Fittings, design: &Design) -> Face {
                 "A contraption of chains and rams that loads faster than the crew can say \"is that safe\".",
             ),
         };
-        let mut face = face_to(base, now, now.with(card), design);
+        let mut face = face_to(base, now, now.with(card), design, stock);
         face.name = name;
         face.flavour = flavour;
-        if base == Card::Armor {
-            face.rank.1 = Some(now.beam.most_armor());
-        }
         let remaining = face.rank.1.unwrap_or(u16::MAX).saturating_sub(face.rank.0);
         let ranks = ranks.min(remaining);
         let at_once = stat("Ranks at once", "", format!("x{ranks}"), Change::Gain);
         face.stats.insert(0, at_once);
         return face;
     }
-    face_to(card, now, now.with(card), design)
+    face_to(card, now, now.with(card), design, stock)
 }
 
 /// The face of an ordinary card, going from `now` to `next`.
-fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
+fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design, stock: Protection) -> Face {
     use Change::*;
     let (wing, wing_next) = (now.secondaries(), next.secondaries());
     let deck_guns = Kind::DeckGuns(wing_next.barrels);
@@ -418,7 +464,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
         // [`face`] dresses a legendary card as its ordinary one.
         Card::Overdrive | Card::BattleshipPlate | Card::SuperchargedShells | Card::AutoLoaders => {
             let base = card.legend().map_or(Card::Turbines, |(base, _)| base);
-            face_to(base, now, next, design)
+            face_to(base, now, next, design, stock)
         }
         // Turrets of different bores load at their own pace, so each bore aboard has
         // its own line.
@@ -589,14 +635,11 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             flavour: "Stronger motors swing every gunhouse onto a new bearing, and lay its guns, sooner.",
         },
         Card::Armor => {
-            let (a, b) = (
-                now.protection(Protection::BREAKWATER),
-                next.protection(Protection::BREAKWATER),
-            );
+            let (a, b) = (now.protection(stock), next.protection(stock));
             Face {
                 kind: Kind::Protection,
                 name: "Armor Plate",
-                rank: (now.armor, Some(limits::ARMOR)),
+                rank: (now.armor, Some(now.beam.most_armor())),
                 stats: vec![
                     stat("Plate", share(a.plating), share(b.plating), Gain),
                     stat("Stops", inches(a.thickness), inches(b.thickness), Gain),
@@ -611,14 +654,14 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             stats: vec![
                 stat(
                     "Engine",
-                    strength(design, now, Component::Engine),
-                    strength(design, next, Component::Engine),
+                    strength(design, now, Component::Engine, stock),
+                    strength(design, next, Component::Engine, stock),
                     Gain,
                 ),
                 stat(
                     "Turret",
-                    strength(design, now, Component::MainGun),
-                    strength(design, next, Component::MainGun),
+                    strength(design, now, Component::MainGun, stock),
+                    strength(design, next, Component::MainGun, stock),
                     Gain,
                 ),
             ],
@@ -762,6 +805,42 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
             )]),
             flavour: "Spare torpedoes on trolleys beside the tubes, and a crew drilled to reload them.",
         },
+        Card::TorpedoBulges => {
+            let left = |f: Fittings| share(f.torpedo_share());
+            Face {
+                kind: Kind::Protection,
+                name: "Torpedo Bulges",
+                rank: (now.bulges, Some(limits::BULGES)),
+                stats: vec![
+                    stat("Torpedo blow", left(now), left(next), Gain),
+                    stat("Sea let in", left(now), left(next), Gain),
+                ],
+                flavour: "Hollow blisters along her waterline. A torpedo spends itself on them before it reaches the hull.",
+            }
+        }
+        Card::BombardLoaders => Face {
+            kind: Kind::Gunnery,
+            name: "Bombard Loaders",
+            rank: (now.bombard_loaders, Some(limits::BOMBARD_LOADERS)),
+            stats: quicker([(
+                "Bombard".into(),
+                now.bombard().reload,
+                next.bombard().reload,
+            )]),
+            flavour: "A shell hoist and a crew that swings the next round in while the smoke clears.",
+        },
+        Card::BombardShells => Face {
+            kind: Kind::Ammunition,
+            name: "Bombard Shells",
+            rank: (now.bombard_shells, Some(limits::BOMBARD_SHELLS)),
+            stats: vec![stat(
+                "Damage to works",
+                now.bombard().damage,
+                next.bombard().damage,
+                Gain,
+            )],
+            flavour: "Heavier, thick-walled shells that burrow into concrete before they burst.",
+        },
         Card::LongRunningTorpedoes => Face {
             kind: Kind::Torpedoes,
             name: "Long-Running Torpedoes",
@@ -827,6 +906,54 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design) -> Face {
                 flavour: "Laid high, her far rounds come down steep through the deck, where the plate is thinnest.",
             }
         }
+        Card::SearchRadar => {
+            // The chart is drawn 2400 m across at the stock span.
+            let chart = |f: Fittings| metres(1200. * f.chart_span());
+            let (name, flavour) = match next.radar {
+                ..=1 => (
+                    "Search Radar",
+                    "A rectangular aerial sweeps from the masthead. Distant contacts appear on the chart and the AA opens fire sooner.",
+                ),
+                2 => (
+                    "Air Search Radar",
+                    "A broader, curved aerial turns above the mast, picking up aircraft farther out.",
+                ),
+                _ => (
+                    "Phased-Array Radar",
+                    "Four fixed panels watch every bearing from the bridge roof while the air-search aerial turns overhead.",
+                ),
+            };
+            Face {
+                kind: Kind::AntiAir,
+                name,
+                rank: (now.radar, Some(limits::RADAR)),
+                stats: vec![
+                    stat("Chart reach", chart(now), chart(next), Gain),
+                    stat(
+                        "AA reach",
+                        metres(flak.range),
+                        metres(flak_next.range),
+                        Gain,
+                    ),
+                ],
+                flavour,
+            }
+        }
+        Card::Ciws => Face {
+            kind: Kind::AntiAir,
+            name: "Close-In Weapon Systems",
+            rank: (now.ciws, Some(limits::CIWS)),
+            stats: vec![
+                stat(
+                    "Rounds a second",
+                    format!("{:.1}", 1. / flak.reload),
+                    format!("{:.0}", 1. / flak_next.reload),
+                    Gain,
+                ),
+                stat("Reach", metres(flak.range), metres(flak_next.range), Gain),
+            ],
+            flavour: "Radar-laid gatlings take the pom-poms' place. A burst saws an aircraft apart before it lines up its run.",
+        },
     }
 }
 
@@ -1007,7 +1134,7 @@ pub fn hand(
     let offers = run.offers();
     let middle = (offers.len() as f32 - 1.) * 0.5;
     for (slot, card) in offers.into_iter().enumerate() {
-        let face = face(card, run.fittings, run.ship.design());
+        let face = face(card, run.fittings, run.ship.design(), run.hull.protection());
         let dealt = Dealt {
             slot,
             side: slot as f32 - middle,
@@ -1114,7 +1241,7 @@ fn spawn_card(
             ..default()
         },
     );
-    let (image, rect) = match face.kind.plate(card) {
+    let (image, rect) = match face.plate(card) {
         Plate::Sheet(rect) => (art.refit_plates.clone(), Some(rect)),
         Plate::BilgePump => (art.bilge_pump.clone(), None),
         Plate::DeckGunMount(rect) => (art.deck_gun_mounts.clone(), Some(rect)),
@@ -1630,12 +1757,30 @@ mod tests {
     use shipvivor_shipyard::Gunhouse;
 
     #[test]
+    fn armor_card_shows_the_plating_of_the_ship_being_refitted() {
+        use shipvivor_campaign::StartingHull::{HeavyDestroyer, LightCruiser};
+        for (hull, expected) in [
+            (LightCruiser, ["0.75 in", "1.125 in"]),
+            (HeavyDestroyer, ["1.5 in", "1.875 in"]),
+        ] {
+            let card = face(
+                Card::Armor,
+                hull.fittings(),
+                &hull.design(),
+                hull.protection(),
+            );
+            let stops = &card.stats[1];
+            assert_eq!([stops.before.as_str(), stops.after.as_str()], expected);
+        }
+    }
+
+    #[test]
     fn legendary_armor_shows_the_ranks_that_fit_this_hull() {
         let mut fitted = Fittings::default();
         let cap = fitted.beam.most_armor();
         fitted.armor = cap - 1;
         let card = Card::BattleshipPlate;
-        let offer = face(card, fitted, &Design::breakwater());
+        let offer = face(card, fitted, &Design::breakwater(), Protection::BREAKWATER);
         assert_eq!(offer.stats[0].after, "x1");
         assert_eq!(offer.rank_label(card), format!("RANK {cap} / {cap}"));
     }
@@ -1646,15 +1791,12 @@ mod tests {
         let mut fitted = Fittings::default();
         let upgrade = Card::TwinSecondaries;
         let loaders = Card::QuickSecondaries;
-        assert!(matches!(
-            face(loaders, fitted, &design).kind.plate(loaders),
-            Plate::Sheet(_)
-        ));
+        let loading_tray = face(loaders, fitted, &design, Protection::BREAKWATER).plate(loaders);
         for (row, name) in ["Twin Deck Guns", "Triple Deck Guns", "Quad Deck Guns"]
             .into_iter()
             .enumerate()
         {
-            let offered = face(upgrade, fitted, &design);
+            let offered = face(upgrade, fitted, &design, Protection::BREAKWATER);
             assert_eq!(offered.name, name);
             assert_eq!(offered.stats[0].after, (row + 2).to_string());
             let left = (4 + row) as f32 * 96.;
@@ -1665,12 +1807,11 @@ mod tests {
             fitted = fitted.with(upgrade);
             let top = row as f32 * 384.;
             let expected = Rect::new(0., top, 768., top + 384.);
-            for plate in [
-                offered.kind.plate(upgrade),
-                face(loaders, fitted, &design).kind.plate(loaders),
-            ] {
-                assert!(matches!(plate, Plate::DeckGunMount(rect) if rect == expected));
-            }
+            assert_eq!(offered.plate(upgrade), Plate::DeckGunMount(expected));
+            assert_eq!(
+                face(loaders, fitted, &design, Protection::BREAKWATER).plate(loaders),
+                loading_tray
+            );
         }
     }
 
@@ -1685,7 +1826,7 @@ mod tests {
             ..Fittings::default()
         };
         let figures = |card| {
-            face(card, now, &design)
+            face(card, now, &design, Protection::BREAKWATER)
                 .stats
                 .iter()
                 .map(|s| (s.label.to_string(), s.before.clone(), s.after.clone()))
@@ -1725,7 +1866,7 @@ mod tests {
     fn torpedo_cards_show_what_each_rank_brings() {
         let design = Design::heavy_destroyer();
         let figures = |card, now: Fittings| {
-            face(card, now, &design)
+            face(card, now, &design, Protection::BREAKWATER)
                 .stats
                 .iter()
                 .map(|s| (s.label.to_string(), s.before.clone(), s.after.clone()))
@@ -1751,7 +1892,7 @@ mod tests {
         assert_eq!(
             guided(now)[1..],
             [
-                row("Seeker", "120 m, 50 deg", "170 m, 80 deg"),
+                row("Seeker", "120 m, 50 deg", "220 m, 80 deg"),
                 row("Fans out across", "3 ships", "5 ships"),
                 row("Spread", "3", "5"),
             ]
@@ -1766,7 +1907,7 @@ mod tests {
         );
         assert_eq!(
             figures(Card::LongRunningTorpedoes, now),
-            [row("Run", "420 m", "504 m")]
+            [row("Run", "420 m", "588 m")]
         );
     }
 }

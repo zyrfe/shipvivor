@@ -1,0 +1,12 @@
+# Wardrobe ladder: ten stages from a raw officer to a living legend. Each stage is grander
+# and bolder than the last. {kit} is the officer's signature kit; {post} their post colour.
+1|A raw junior officer in working rig: a plain, slightly too-big navy working jacket with no braid, a single thin gold stripe on the cuff, plain dark buttons, worn gloves. Modest, practical, a little shabby. Her signature kit is old and scuffed.
+2|Smartened up: a properly tailored navy service jacket with polished brass buttons and one gold cuff stripe, a clean collar, her signature kit cleaned and cared for. Neat but still plain, no medals.
+3|Two gold cuff stripes, crimson piping at the collar, a {post} lanyard on the shoulder (her post's colour), a first campaign ribbon on the breast. Growing pride in the uniform.
+4|A double-breasted navy reefer with gold cuff lace and gilt anchor buttons, two medal ribbons, a short brown leather jacket worn over the shoulders like a cape. Confident, a touch of swagger.
+5|A gold-braided navy dress tunic with gold epaulettes, crimson silk lining showing at the lapels, a sword belt with a slim dress sword, a row of ribbons and a first medal. A proper senior officer.
+6|Bolder: a dramatic navy boat cloak with crimson silk lining thrown back over one shoulder, gold aiguillettes, a sheepskin-collared jacket under it, her cap or helmet worn at a rakish angle. Dashing.
+7|Daring: heavy gold frogging across the chest, a crimson sash with the star of an order, a fur-trimmed half-cape slung off one shoulder, gold-embroidered gauntlet gloves, a long streaming silk scarf. Flamboyant and fearless.
+8|Flamboyant: a long navy greatcoat with a huge pale fur collar and gold-embroidered cuffs up to the elbow, several orders and stars, gold aiguillettes, gilded fittings on her signature kit, a deliberately rakish asymmetric look.
+9|Theatrical: a high-collared dress coat lined in {post} silk, gilded epaulettes with heavy bullion fringe sweeping wide, a sweeping cape, a jewelled order at the throat, an ornate ceremonial sword hilt, her signature kit chased in gold.
+10|Fully upgraded, a living legend: fleet-admiral grandeur pushed to the limit. A cloth-of-gold embroidered dress coat, a sweeping crimson-and-{post} cape with white fur trim, a constellation of orders and stars, gold aiguillettes, her signature kit gilded and magnificent, a warm golden rim light. Unmistakably the most magnificent officer in the fleet, yet still practical enough to do her job.

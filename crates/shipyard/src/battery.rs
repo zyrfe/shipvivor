@@ -660,6 +660,7 @@ impl Design {
                         | Component::TorpedoRack
                         | Component::Catapult
                         | Component::MissileRack
+                        | Component::Bombard
                 )
             })
     }

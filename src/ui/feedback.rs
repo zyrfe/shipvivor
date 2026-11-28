@@ -272,7 +272,7 @@ mod tests {
         let mut app = game();
         let w = app.world_mut();
         w.resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::Enter);
+            .press(KeyCode::KeyN);
         w.run_schedule(PreUpdate);
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
         w.run_schedule(Update);

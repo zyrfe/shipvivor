@@ -151,6 +151,11 @@ pub enum Sound {
     /// dull thuds on a steady beat, the action clacking home and spent cases ringing on
     /// the deck between them. Nothing else she carries has a beat.
     PomPom,
+    /// The light cruiser's close-in weapon system firing one burst: the barrels winding
+    /// up on their motor, seventy-odd rounds a second torn off so close together they
+    /// run into one ripping BRRRT, and the barrels spinning down after. Nothing else she
+    /// carries fires fast enough to buzz.
+    Ciws,
     /// One character on the radio room's teleprinter: the typebar whacking ribbon and
     /// paper onto the rubber platen, its rattle home into the basket, the carriage's
     /// escapement stepping on, and the selector clicking off the next character's
@@ -183,9 +188,28 @@ pub enum Sound {
     Quack,
     /// A freighter's air horn under fire: short, deep honks.
     Honk,
+    /// The heavy destroyer's heavy bombard: a short barrel and a huge charge, so less of
+    /// a long gun's crack and far more push, a deep WHOOMP that thumps the chest, the
+    /// recoil running the barrel back out with a clank, and a long roll off the shore.
+    /// Kept last, with every sound added after it, so the sounds before keep the takes
+    /// their seeds give them.
+    Bombard,
+    /// A bombard shell bursting among works ashore: a blow that shakes the ground, then
+    /// stone, brick and steel raining down for seconds after, and a long rumble.
+    BombardBurst,
+    /// The light cruiser's railgun firing: the capacitor bank dumping into the rails in
+    /// a crackling arc, the slug's crack as it leaves far faster than sound, the plasma
+    /// at the muzzle going off in a short, hard boom, the rails ringing, and the air the
+    /// slug tore open rolling away.
+    RailShot,
+    /// The railgun's capacitors charging for the next slug: a whine climbing out of the
+    /// transformer's hum, and the click of the contactor as it comes ready.
+    RailCharge,
+    /// A brick wall breaking up and its fragments settling on the apron.
+    BrickFall,
 }
 impl Sound {
-    pub const ALL: [Self; 58] = [
+    pub const ALL: [Self; 64] = [
         Self::MainGun,
         Self::SecondaryGun,
         Self::RaiderGun,
@@ -233,6 +257,7 @@ impl Sound {
         Self::Gutted,
         Self::Shudder,
         Self::PomPom,
+        Self::Ciws,
         Self::Typebar,
         Self::Carriage,
         Self::PrinterBell,
@@ -244,6 +269,11 @@ impl Sound {
         Self::Triumph,
         Self::Quack,
         Self::Honk,
+        Self::Bombard,
+        Self::BombardBurst,
+        Self::RailShot,
+        Self::RailCharge,
+        Self::BrickFall,
     ];
 
     /// Level of the detail, body and rumble layers at close range.
@@ -265,6 +295,7 @@ impl Sound {
             Self::Trumpet => [0.22, 0.45, 0.12],
             Self::Kick => [0.1, 0.22, 0.1],
             Self::Collapse => [0.5, 0.9, 0.7],
+            Self::BrickFall => [0.92, 0.98, 0.50],
             Self::Ruin => [0.55, 1., 0.9],
             Self::Fanfare => [0.26, 0.66, 0.48],
             Self::Breaker => [0.5, 0.64, 0.08],
@@ -279,6 +310,10 @@ impl Sound {
             Self::Klaxon => [0.35, 0.6, 0.],
             Self::Chime => [0.2, 0.42, 0.],
             Self::HeavyGun => [0.7, 2.4, 3.],
+            // Her own bombard is the heaviest thing she fires, and its shells ashore the
+            // heaviest blows the player sees land.
+            Self::Bombard => [0.6, 2.2, 3.],
+            Self::BombardBurst => [0.7, 2., 2.6],
             Self::Column => [0.5, 1., 0.9],
             Self::TorpedoLaunch => [0.5, 0.62, 0.3],
             Self::TorpedoAlarm => [0.3, 0.5, 0.],
@@ -300,6 +335,9 @@ impl Sound {
             Self::Gutted => [0.2, 0.75, 0.9],
             Self::Shudder => [0.14, 0.4, 0.34],
             Self::PomPom => [0.42, 0.4, 0.1],
+            // A burst rips over her own noise: it is how the player hears the air wing
+            // being cut down.
+            Self::Ciws => [0.5, 0.5, 0.16],
             // The radio room is a deck below the bridge: clear over the engines, never
             // over a gun.
             Self::Typebar => [0.24, 0.34, 0.08],
@@ -316,6 +354,10 @@ impl Sound {
             // A coaster's horn is soft. A freighter's carries.
             Self::Quack => [0.42, 0.78, 0.1],
             Self::Honk => [0.3, 0.6, 0.5],
+            // As loud as anything she carries, and harder at the front.
+            Self::RailShot => [1.1, 1., 0.7],
+            // Heard over the engines, never over a gun.
+            Self::RailCharge => [0.22, 0.18, 0.],
         }
     }
 
@@ -327,6 +369,7 @@ impl Sound {
             Self::Recoil
                 | Self::Kick
                 | Self::Trumpet
+                | Self::RailCharge
                 | Self::Fanfare
                 | Self::Flourish
                 | Self::Rally
@@ -394,6 +437,8 @@ impl Sound {
                 | Self::RaiderGun
                 | Self::ShoreGun
                 | Self::HeavyGun
+                | Self::Bombard
+                | Self::BombardBurst
                 | Self::Wreck
                 | Self::Ruin
                 | Self::Calving

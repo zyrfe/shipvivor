@@ -283,6 +283,22 @@ fn pitch(layer: &[f32]) -> f32 {
 }
 
 #[test]
+fn the_bombard_pushes_as_long_as_a_heavy_gun_and_rings_no_more_than_one() {
+    let bank = Bank::standard();
+    let body = |sound, take: usize| &bank.cast(Bank::index(sound, take as u64)).layers[1];
+    let heavy = (0..foundry::VARIATIONS)
+        .map(|take| pitch(body(Sound::HeavyGun, take)))
+        .fold(0_f32, f32::max);
+    for take in 0..foundry::VARIATIONS {
+        let bombard = pitch(body(Sound::Bombard, take));
+        assert!(bombard <= heavy + 0.05, "take {take}: {bombard} against {heavy}");
+        // The ground-shaking roll lasts longer than any gun aboard.
+        let roll = &bank.cast(Bank::index(Sound::Bombard, take as u64)).layers[2];
+        assert!(roll.len() as f32 / RATE > 8.);
+    }
+}
+
+#[test]
 fn a_gun_is_a_blast_and_not_a_note() {
     let bank = Bank::standard();
     for sound in [
@@ -291,6 +307,7 @@ fn a_gun_is_a_blast_and_not_a_note() {
         Sound::RaiderGun,
         Sound::ShoreGun,
         Sound::PomPom,
+        Sound::BombardBurst,
     ] {
         for take in 0..foundry::VARIATIONS as u64 {
             let body = &bank.cast(Bank::index(sound, take)).layers[1];
@@ -307,6 +324,19 @@ fn a_gun_is_a_blast_and_not_a_note() {
         })
         .collect();
     assert!(pitch(&drum) > 0.4, "{}", pitch(&drum));
+}
+
+#[test]
+fn a_close_in_weapon_system_buzzes_where_a_pom_pom_thuds() {
+    let bank = Bank::standard();
+    for take in 0..foundry::VARIATIONS as u64 {
+        let ciws = &bank.cast(Bank::index(Sound::Ciws, take)).layers[1];
+        // Once the barrels are up to speed its reports repeat 75 times a second.
+        let steady = &ciws[(0.4 * RATE) as usize..];
+        assert!(pitch(steady) > 0.4, "take {take}: {}", pitch(steady));
+        // A second of fire, and the barrels running down after it.
+        assert!(ciws.len() as f32 / RATE > 1.4);
+    }
 }
 
 /// Ears on the bridge, where the sea below can answer.

@@ -864,7 +864,8 @@ mod tests {
             | QuickAntiAir | Pumps | MoreLaunchers | MoreMissiles | MorePlanes | MoreBombs
             | SecondaryTurrets | GuidedTorpedoes | QuickTubes | LongRunningTorpedoes
             | Overdrive | BattleshipPlate | SuperchargedShells | AutoLoaders | SuppressingFire
-            | LongBaseRangefinders | PlungingFire => {}
+            | LongBaseRangefinders | PlungingFire | SearchRadar | Ciws | TorpedoBulges
+            | BombardLoaders | BombardShells => {}
         }
     }
 }

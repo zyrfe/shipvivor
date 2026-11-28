@@ -470,6 +470,46 @@ pub(super) fn details(
             Some(why) => refusal(cmd, spec, art, why),
             None => note(cmd, spec, art, "Fully fitted"),
         },
+        DockJob::Railgun { at } => {
+            if let Some(why) = run.refusal(job) {
+                refusal(cmd, spec, art, why);
+            }
+            note(cmd, spec, art, "One slug, clean through every ship in line");
+            note(cmd, spec, art, "Wrecks every fitting in each section it crosses");
+            let bore = design.modules().get(at).map_or(4, |m| m.gunhouse.bore);
+            // Against a shell's damage at this bore, the slug's to each section.
+            let shell = shipvivor_encounter::MainShell {
+                bore: bore.saturating_sub(4),
+                ..run.fittings.round()
+            };
+            figure(
+                cmd,
+                spec,
+                art,
+                Mark::Word("Hit".into()),
+                shell.breach_force().to_string(),
+                format!("{:.0} a section", shipvivor_encounter::rail_blow(bore)),
+                Change::New.color(),
+            );
+            figure(
+                cmd,
+                spec,
+                art,
+                Mark::Word("Reach".into()),
+                format!("{:.0} m", shell.reach()),
+                format!("{:.0} m", shell.reach() * shipvivor_encounter::RAIL_REACH),
+                Change::Gain.color(),
+            );
+            figure(
+                cmd,
+                spec,
+                art,
+                Mark::Icon(art.fitting(Card::Loader)),
+                format!("{:.1} s", run.fittings.reload_for(bore)),
+                format!("{:.0} s", shipvivor_encounter::RAIL_RELOAD),
+                Change::Cost.color(),
+            );
+        }
         DockJob::Tubes { at } => {
             let last = design.modules().len() - 1;
             note(
@@ -508,7 +548,7 @@ pub(super) fn details(
             );
         }
         DockJob::Fitting(card) => {
-            for stat in cards::face(card, current, design).stats {
+            for stat in cards::face(card, current, design, run.hull.protection()).stats {
                 let mark = stat_art(&stat.label, card, art)
                     .map_or_else(|| Mark::Word(stat.label.clone()), Mark::Icon);
                 // A figure with nothing before it is new, unless it is the gain itself,
@@ -574,6 +614,20 @@ fn stock_details(cmd: &mut Commands, spec: Entity, art: &Insignia, module: DockM
                     yard::MISSILE_DAMAGE,
                     yard::MISSILE_RELOAD
                 ),
+            );
+        }
+        // Its reach against shore works, and the damage of each shell to them.
+        DockModule::Bombard => {
+            let fit = yard::Bombardment::STOCK;
+            new(
+                cmd,
+                art.fitting(Card::Shells),
+                format!("{:.0} m", fit.reach),
+            );
+            new(
+                cmd,
+                art.fitting(Card::HeavySecondaries),
+                format!("{} / {:.0} s", fit.damage, fit.reload),
             );
         }
         DockModule::Turret | DockModule::EngineRoom | DockModule::Reserve => {}

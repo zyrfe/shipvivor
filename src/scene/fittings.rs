@@ -684,3 +684,25 @@ pub(super) fn sponson() -> Mesh {
     mesh.finish()
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
 }
+
+/// Crossbar and two objective hoods. Both panes face local -Z, along the director sight.
+pub(super) fn rangefinder() -> Mesh {
+    let mut mesh = Facets::default();
+    let steel = Color::srgb_u8(79, 92, 95);
+    let rim = Color::srgb_u8(163, 140, 99);
+    let glass = Color::srgb_u8(55, 118, 143);
+    mesh.tube(Vec3::X * -1.32, Vec3::X * 1.32, 0.10, 0.10, steel);
+    for x in [-1.32, 1.32] {
+        let at = |z| Vec3::new(x, 0., z);
+        mesh.tube(at(0.14), at(-0.16), 0.19, 0.19, rim);
+        let lens = at(-0.162);
+        for i in 0..12 {
+            let edge = |n: usize| {
+                let (s, c) = (n as f32 * std::f32::consts::TAU / 12.).sin_cos();
+                lens + Vec3::new(c, s, 0.) * 0.145
+            };
+            mesh.triangle([lens, edge(i + 1), edge(i)], glass);
+        }
+    }
+    mesh.finish()
+}

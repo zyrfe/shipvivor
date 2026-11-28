@@ -265,7 +265,15 @@ impl MainMount {
     /// ship's own bore. A turret of another bore loads on the same curve, with the same
     /// drill.
     pub(super) fn reload(&self, orders: &Orders) -> f32 {
+        // A rail charges at its own slow pace, whatever drill her loaders have.
+        if self.position.gunhouse.rail {
+            return super::RAIL_RELOAD;
+        }
         orders.reload * self.round(orders.shell).load_seconds() / orders.shell.load_seconds()
+    }
+    /// This turret is a railgun: one slow rail whose slug goes clean through.
+    pub fn rail(&self) -> bool {
+        self.position.gunhouse.rail
     }
     /// Radians per second this gunhouse trains at full power. A heavier bore trains
     /// more slowly, and training gear wins it back.

@@ -1,8 +1,9 @@
 //! The radio room's teleprinter, under the chart. The fleet sends the ship her orders for
 //! each sea and word of what is happening in it: a flagship raising steam or sailing, a
 //! battle line forming, a base destroyed. Each message prints as a 1930s fleet broadcast
-//! does: a precedence and date-time group, the text as it came down the wire in groups
-//! of five letters, and under it the decoding officer's plain English. Paper rolls up
+//! does: a precedence and date-time group, the text as it came down the wire, enciphered
+//! and in groups of five, in the ribbon's red, and under it the decoding officer's plain
+//! English. Each run starts on a clean roll. Paper rolls up
 //! out of the machine, over the top of its roll and out of sight. The machine clatters
 //! on a steady beat as it prints, and rings its bell first for anything urgent.
 //!
@@ -107,14 +108,15 @@ impl Message {
         }
     }
 
-    /// The lines it prints as, sent at `dtg`: the heading, the groups, the plain text
-    /// and a blank line after it.
-    fn lines(&self, dtg: &str) -> Vec<(String, Ink)> {
+    /// The lines it prints as, sent at `dtg` under cipher `key`: the heading, the
+    /// enciphered groups, the plain text and a blank line after it.
+    fn lines(&self, dtg: &str, key: u64) -> Vec<(String, Ink)> {
         let mut lines = vec![(
             format!("{} {dtg} CTF 88", self.precedence.word()),
             Ink::Heading,
         )];
-        lines.extend(groups(&self.code).into_iter().map(|l| (l, Ink::Code)));
+        let cipher = encipher(&letters(&self.code), key);
+        lines.extend(groups(&cipher).into_iter().map(|l| (l, Ink::Code)));
         lines.extend(
             wrap(&self.plain.to_uppercase())
                 .into_iter()
@@ -125,9 +127,8 @@ impl Message {
     }
 }
 
-/// The letters and figures of `code` run together and cut into groups of five, the last
-/// filled out with X, as many groups to a line as fit.
-fn groups(code: &str) -> Vec<String> {
+/// The letters and figures of `code` run together, the last group filled out with X.
+fn letters(code: &str) -> Vec<char> {
     let mut letters: Vec<char> = code
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -136,6 +137,48 @@ fn groups(code: &str) -> Vec<String> {
     while !letters.len().is_multiple_of(GROUP) {
         letters.push('X');
     }
+    letters
+}
+
+/// What the cipher works in: the letters and the figures.
+const ALPHABET: &[u8; 36] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/// The cipher's running key from `key`: one shift along [`ALPHABET`] for each letter.
+fn keystream(key: u64) -> impl Iterator<Item = usize> {
+    let mut state = key;
+    std::iter::repeat_with(move || {
+        // splitmix64
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % ALPHABET.len() as u64) as usize
+    })
+}
+
+/// Each letter moved along the alphabet by the running key, as a cipher machine does,
+/// so the groups come down the wire as nonsense only the code room can read.
+fn encipher(letters: &[char], key: u64) -> Vec<char> {
+    let n = ALPHABET.len();
+    (letters.iter())
+        .zip(keystream(key))
+        .map(|(&c, shift)| match ALPHABET.iter().position(|&a| a as char == c) {
+            Some(at) => ALPHABET[(at + shift) % n] as char,
+            None => c,
+        })
+        .collect()
+}
+
+/// A message's key, from when it went out and what it says, so no two read alike.
+fn key(dtg: &str, code: &str, serial: u64) -> u64 {
+    (dtg.bytes().chain(code.bytes()))
+        .fold(0xcbf2_9ce4_8422_2325 ^ serial, |h, b| {
+            (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+        })
+}
+
+/// Letters cut into groups of five, as many groups to a line as fit.
+fn groups(letters: &[char]) -> Vec<String> {
     let groups: Vec<String> = letters.chunks(GROUP).map(|g| g.iter().collect()).collect();
     let per_line = (COLUMNS + 1) / (GROUP + 1);
     groups.chunks(per_line).map(|line| line.join(" ")).collect()
@@ -167,7 +210,7 @@ impl Ink {
     fn color(self) -> Color {
         match self {
             Self::Heading => Color::srgb_u8(112, 104, 96),
-            Self::Code => Color::srgb_u8(30, 28, 32),
+            Self::Code => Color::srgb_u8(172, 34, 28),
             Self::Plain => Color::srgb_u8(28, 54, 122),
         }
     }
@@ -207,6 +250,8 @@ pub struct Teletype {
     /// Seconds since the paper last fed a line.
     fed: f32,
     serial: u64,
+    /// The run and round the roll was last loaded for: its seed and round.
+    voyage: Option<(u64, usize)>,
     watch: Watch,
 }
 impl Default for Teletype {
@@ -218,6 +263,7 @@ impl Default for Teletype {
             paper: VecDeque::from([(String::new(), Ink::Code)]),
             fed: 1.,
             serial: 0,
+            voyage: None,
             watch: Watch::default(),
         }
     }
@@ -258,8 +304,9 @@ impl Teletype {
                 let Some(message) = self.queue.pop_front() else {
                     return;
                 };
+                let dtg = dtg();
                 self.job = Some(Job {
-                    lines: message.lines(&dtg()),
+                    lines: message.lines(&dtg, key(&dtg, &message.code, self.serial)),
                     line: 0,
                     column: 0,
                     bells: message.precedence.bells(),
@@ -298,17 +345,34 @@ impl Teletype {
 }
 
 /// A new voyage: whatever was coming over is cut off, and the next look sends her
-/// orders. The roll carries on from the last sea.
-pub fn embark(_: On<Embarked>, mut tty: ResMut<Teletype>) {
-    tty.queue.clear();
-    if tty.job.take().is_some() || tty.paper.back().is_some_and(|line| !line.0.is_empty()) {
-        tty.feed();
+/// orders. The roll carries on from one sea to the next of a run, and a new run starts
+/// on a clean roll: a run seed not seen before, or a round no later than the last.
+pub fn embark(_: On<Embarked>, run: Res<Campaign>, mut tty: ResMut<Teletype>) {
+    tty.embark(run.seed, run.stage.round());
+}
+
+impl Teletype {
+    fn embark(&mut self, seed: u64, round: usize) {
+        self.queue.clear();
+        let same_run = self
+            .voyage
+            .is_some_and(|(last_seed, last_round)| last_seed == seed && round > last_round);
+        self.voyage = Some((seed, round));
+        if !same_run {
+            self.job = None;
+            self.paper = VecDeque::from([(String::new(), Ink::Code)]);
+            self.fed = 1.;
+        } else if self.job.take().is_some()
+            || self.paper.back().is_some_and(|line| !line.0.is_empty())
+        {
+            self.feed();
+        }
+        self.wait = 0.;
+        self.watch = Watch {
+            fresh: true,
+            ..default()
+        };
     }
-    tty.wait = 0.;
-    tty.watch = Watch {
-        fresh: true,
-        ..default()
-    };
 }
 
 /// The machine is on the bulkhead while she is at sea on patrol.
@@ -917,9 +981,9 @@ mod tests {
 
     #[test]
     fn code_runs_together_in_groups_of_five_filled_out_with_x() {
-        assert_eq!(groups("ADVISE SHIP AHEAD"), ["ADVIS ESHIP AHEAD"]);
-        assert_eq!(groups("BRG 040, RNG 1200"), ["BRG04 0RNG1 200XX"]);
-        let long = groups(&"ENEMY BATTLE LINE ".repeat(4));
+        assert_eq!(groups(&letters("ADVISE SHIP AHEAD")), ["ADVIS ESHIP AHEAD"]);
+        assert_eq!(groups(&letters("BRG 040, RNG 1200")), ["BRG04 0RNG1 200XX"]);
+        let long = groups(&letters(&"ENEMY BATTLE LINE ".repeat(4)));
         assert!(long.len() > 1);
         assert!(long.iter().all(|line| line.len() <= COLUMNS));
         assert!(
@@ -927,6 +991,41 @@ mod tests {
                 .flat_map(|l| l.split(' '))
                 .all(|g| g.len() == GROUP)
         );
+    }
+
+    #[test]
+    fn the_cipher_scrambles_the_groups_and_the_key_reads_them_back() {
+        let sent = letters("PROCEED IRON NARROWS DESTROY 3 BASES");
+        let key = key("100612Z FEB", "PROCEED", 7);
+        let cipher = encipher(&sent, key);
+        assert_eq!(cipher.len(), sent.len());
+        assert!(cipher.iter().all(|c| ALPHABET.contains(&(*c as u8))));
+        let alike = sent.iter().zip(&cipher).filter(|(a, b)| a == b).count();
+        assert!(alike * 4 < sent.len(), "the cipher reads like the text");
+        let n = ALPHABET.len();
+        let read: Vec<char> = (cipher.iter())
+            .zip(keystream(key))
+            .map(|(&c, shift)| {
+                let at = ALPHABET.iter().position(|&a| a as char == c).unwrap();
+                ALPHABET[(at + n - shift) % n] as char
+            })
+            .collect();
+        assert_eq!(read, sent);
+        assert_ne!(encipher(&sent, key + 1), cipher, "each message keyed afresh");
+    }
+
+    #[test]
+    fn a_new_run_starts_on_a_clean_roll_and_the_next_sea_carries_on() {
+        let mut tty = Teletype::default();
+        tty.embark(5, 1);
+        tty.paper.back_mut().unwrap().0 = "ORDERS".into();
+        tty.embark(5, 2);
+        assert!(tty.paper.iter().any(|(l, _)| l == "ORDERS"), "kept into round 2");
+        tty.embark(9, 1);
+        assert!(tty.paper.iter().all(|(l, _)| l.is_empty()), "cleared for a new run");
+        tty.paper.back_mut().unwrap().0 = "ORDERS".into();
+        tty.embark(9, 1);
+        assert!(tty.paper.iter().all(|(l, _)| l.is_empty()), "cleared for a rerun");
     }
 
     #[test]
@@ -954,7 +1053,7 @@ mod tests {
         let board = Soundboard::default();
         let mut tty = Teletype::default();
         let message = Message::new(Precedence::Flash, "ADVISE SHIP AHEAD", "Advise ship ahead.");
-        let lines = message.lines("140612Z FEB");
+        let lines = message.lines("140612Z FEB", 0);
         tty.send(message);
         // Bells, every character, and each line's return, with a little to spare.
         let characters: usize = lines.iter().map(|(l, _)| l.chars().count()).sum();
@@ -970,15 +1069,11 @@ mod tests {
         }
         assert!(!tty.busy());
         let printed: Vec<&str> = tty.paper.iter().map(|(l, _)| l.as_str()).collect();
-        assert_eq!(
-            printed,
-            [
-                "FLASH 140612Z FEB CTF 88",
-                "ADVIS ESHIP AHEAD",
-                "ADVISE SHIP AHEAD.",
-                "",
-                ""
-            ]
-        );
+        assert_eq!(printed.len(), 5);
+        assert_eq!(printed[0], "FLASH 140612Z FEB CTF 88");
+        assert_eq!(printed[1].len(), "ADVIS ESHIP AHEAD".len());
+        assert_ne!(printed[1], "ADVIS ESHIP AHEAD", "the groups come enciphered");
+        assert_eq!(&printed[2..], ["ADVISE SHIP AHEAD.", "", ""]);
+        assert_eq!(tty.paper[1].1, Ink::Code);
     }
 }

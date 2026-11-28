@@ -89,6 +89,7 @@ impl Cast {
             Sound::Recoil => recoil(rng, 1.),
             Sound::Kick => recoil(rng, 0.55),
             Sound::Collapse => Fall::BUILDING.cast(rng),
+            Sound::BrickFall => brick_fall(rng),
             Sound::Ruin => Fall::YARD.cast(rng),
             Sound::Fanfare => fanfare(rng),
             Sound::Breaker => breaker(rng),
@@ -105,6 +106,8 @@ impl Cast {
             Sound::Chime => chime(),
             // A heavy gun pushes half as long again as the light shore guns.
             Sound::HeavyGun => gun(0.034, 0.9, 7.).cast(rng),
+            Sound::Bombard => bombard(rng),
+            Sound::BombardBurst => bombard_burst(rng),
             Sound::Column => splash(rng, 1.8),
             Sound::TorpedoLaunch => torpedo_launch(rng),
             Sound::TorpedoAlarm => torpedo_alarm(rng),
@@ -125,6 +128,7 @@ impl Cast {
             Sound::Gutted => gutted(rng),
             Sound::Shudder => shudder(rng),
             Sound::PomPom => pom_pom(rng),
+            Sound::Ciws => ciws(rng),
             Sound::Flourish => flourish(rng),
             Sound::Rally => rally(rng),
             Sound::Triumph => triumph(rng),
@@ -136,6 +140,8 @@ impl Cast {
             Sound::CaseDrop => case_drop(rng),
             Sound::CaseKnock => case_knock(rng),
             Sound::CasePlunk => case_plunk(rng),
+            Sound::RailShot => rail_shot(rng),
+            Sound::RailCharge => rail_charge(rng),
         }
         .map(finish);
         let longest = layers.iter().map(Vec::len).max().unwrap_or(0);
@@ -336,6 +342,114 @@ impl Gun {
     }
 }
 
+/// The heavy bombard firing. A short barrel lets the gas out before it has driven the
+/// shell to any great speed, so the shock front is softer and slower than a long gun's
+/// and the weight is in the push: half as long again as a heavy shore gun's. Under it
+/// the recoil cylinders run the barrel back out and the breech lands home with a deep
+/// clank, and the report rolls back off the shore for longer than anything aboard.
+fn bombard(rng: &mut Rng) -> [Vec<f32>; 3] {
+    /// The barrel and its cradle striking home on run-out: hertz, level and seconds each
+    /// rings. Low, heavy steel.
+    const RUN_OUT: [(f32, f32, f32); 4] = [
+        (148., 1., 0.22),
+        (231., 0.7, 0.16),
+        (377., 0.45, 0.1),
+        (612., 0.3, 0.06),
+    ];
+    // A heavy shore gun's push, as long as a gun's blast can have before it rings like
+    // a struck drum: the weight below that goes into the ground-shaking roll instead.
+    let [crack, body, mut roll] = Gun {
+        push: 0.034,
+        roar: 1.,
+        roll: 8.5,
+    }
+    .cast(rng);
+    // The crack is dulled: the round leaves slow and the muzzle is close to the deck.
+    let mut dull = Biquad::low_pass(1800., 0.7);
+    let mut detail: Vec<f32> = crack.into_iter().map(|x| 0.55 * dull.run(x)).collect();
+    detail.resize((1.4 * RATE) as usize, 0.);
+    let home = rng.within(0.55, 0.7);
+    strike(&mut detail, home, &RUN_OUT, (0.5, rng.within(0.95, 1.05), 0.55), rng);
+    // And the gas whooshes out of the fat muzzle behind the shell.
+    breath(
+        &mut detail,
+        0.01,
+        0.5,
+        &mut [Biquad::band_pass(420., 0.6)],
+        rng,
+        |t| 0.35 * (t / 0.01).min(1.) * (-t / 0.14).exp(),
+    );
+    // Gas tearing out of the fat muzzle all at once, broad and rough, so the push
+    // under it never settles into a drum's note.
+    let mut body = body;
+    let mut gas = [Biquad::high_pass(160., 0.7), Biquad::low_pass(2400., 0.6)];
+    for (n, x) in body.iter_mut().take((0.6 * RATE) as usize).enumerate() {
+        let t = n as f32 / RATE;
+        let air = gas[0].run(rng.noise());
+        *x += 6. * gas[1].run(air) * (t / 0.002).min(1.) * (-t / 0.12).exp();
+    }
+    // A deeper push under the gun's own: the ground-shaking part of the WHOOMP.
+    let mut deep = Biquad::low_pass(70., 0.6);
+    for (n, x) in roll.iter_mut().enumerate() {
+        let t = n as f32 / RATE;
+        *x += 1.2 * blast(t, 0.08) + 4. * deep.run(rng.noise()) * (-t / 0.45).exp();
+    }
+    [detail, body, roll]
+}
+
+/// A bombard shell bursting ashore among the works: a heavy blow, the ground thrown up,
+/// and then stone, brick and twisted steel raining down for a couple of seconds, the big
+/// pieces late and slow, before a long rumble settles.
+fn bombard_burst(rng: &mut Rng) -> [Vec<f32>; 3] {
+    const SECS: f32 = 4.;
+    let mut hiss = Biquad::high_pass(1800., 0.7);
+    let mut debris = render(SECS, |t| 0.8 * hiss.run(rng.noise()) * (-t / 0.03).exp());
+    // Rubble landing: dry knocks of stone and brick, thickest a second after the burst.
+    let falling = |at: f32| (-((at - 1.) / 0.6).powi(2)).exp() + 0.2 * (-at / 0.3).exp();
+    scatter(
+        &mut debris,
+        260,
+        (0.25, 3.),
+        (0.002, 0.009),
+        rng,
+        falling,
+        |_, colour, t| (TAU * (500. + 2600. * colour) * t).sin(),
+    );
+    // A few pieces of steel among it, ringing as they land.
+    for _ in 0..5 {
+        let at = rng.within(0.5, 2.4);
+        let pitch = rng.within(0.8, 1.4);
+        strike(
+            &mut debris,
+            at,
+            &[(870., 1., 0.09), (1430., 0.6, 0.06), (2310., 0.4, 0.04)],
+            (rng.within(0.12, 0.3), pitch, 0.5),
+            rng,
+        );
+    }
+    let blow = boom(0.034, 0.9, rng);
+    let mut crunch = Biquad::band_pass(260., 0.7);
+    let mut torn = [Biquad::high_pass(150., 0.7), Biquad::low_pass(2600., 0.6)];
+    let mut body = render(SECS, |t| {
+        let shove = blow.get((t * RATE) as usize).copied().unwrap_or(0.);
+        // Earth and masonry torn up by the blow, broad and rough.
+        let earth = torn[0].run(rng.noise());
+        let earth = 4.8 * torn[1].run(earth) * (t / 0.002).min(1.) * (-t / 0.14).exp();
+        // The heavier rubble thumps down in the low mids once it lands.
+        let landing = ((t - 0.25) / 0.2).clamp(0., 1.);
+        shove + earth + 0.9 * crunch.run(rng.noise()) * falling(t) * landing
+    });
+    body.truncate((SECS * RATE) as usize);
+    let mut deep = Biquad::low_pass(55., 0.7);
+    let mut heave = rumble(SECS + 2., 200., rng);
+    for (n, x) in heave.iter_mut().enumerate() {
+        let t = n as f32 / RATE;
+        let shove = (t / 0.005).min(1.) * (-t / 0.6).exp();
+        *x = 0.7 * *x + 1.1 * blast(t, 0.08) + 6. * deep.run(rng.noise()) * shove;
+    }
+    [debris, body, heave]
+}
+
 /// A pom-pom: a light automatic gun whose barrels fire in turn, three or four rounds
 /// to a burst on a steady beat of four or five a second. Its round leaves slowly, so
 /// each report is a dull, round thud with little crack, and behind it the action runs
@@ -421,6 +535,89 @@ fn pom_pom(rng: &mut Rng) -> [Vec<f32>; 3] {
         for (x, y) in layers[2][start..].iter_mut().zip(&roll) {
             *x += gain * y;
         }
+    }
+    layers
+}
+
+/// A close-in weapon system's burst. A six-barrelled 20 mm gatling fires about 4500
+/// rounds a minute, 75 a second, so each muzzle blast follows the last within 13 ms:
+/// the reports run together into a buzz near 75 Hz whose blasts, clipped against each
+/// other, give it the rasp of tearing cloth. The barrels are spun by a motor, which is
+/// heard winding up a moment before the first round, the rate climbing as the barrels
+/// come up to speed, and whirring down after the last. The detail layer is each round's
+/// crack and the motor, the body the buzz, and the rumble the burst rolling away.
+fn ciws(rng: &mut Rng) -> [Vec<f32>; 3] {
+    /// Rounds a second once the barrels are up to speed.
+    const FULL_RATE: f32 = 75.;
+    /// Seconds the motor turns before the first round, and the barrels' run-down after.
+    const WIND: f32 = 0.09;
+    const RUN_DOWN: f32 = 0.45;
+    let firing = rng.within(1.0, 1.12);
+    let secs = WIND + firing + RUN_DOWN + 0.4;
+    let mut layers = [(); 3].map(|_| vec![0.; (secs * RATE) as usize]);
+    // The motor and the barrel cluster: a whine whose pitch follows the spin, with the
+    // gear's second harmonic, up through the wind-up and down through the run-down.
+    let spin = |t: f32| {
+        if t < WIND {
+            (t / WIND).powf(0.7)
+        } else if t < WIND + firing {
+            1.
+        } else {
+            (-(t - WIND - firing) / (0.4 * RUN_DOWN)).exp()
+        }
+    };
+    let mut phase = 0_f32;
+    let mut grit = Biquad::band_pass(2400., 1.2);
+    for (n, x) in layers[0].iter_mut().enumerate() {
+        let t = n as f32 / RATE;
+        let s = spin(t);
+        phase += TAU * (180. + 640. * s) / RATE;
+        let whine = phase.sin() + 0.45 * (2. * phase).sin() + 0.2 * (3. * phase).sin();
+        *x += 0.05 * s * whine + 0.03 * s * grit.run(rng.noise());
+    }
+    // The rounds, the rate climbing for the first few hundredths as the barrels spool.
+    let mut at = WIND;
+    let mut rounds = 0_u32;
+    while at < WIND + firing {
+        let since = at - WIND;
+        let spool = 1. + 1.6 * (-since / 0.035).exp();
+        let start = (at * RATE) as usize;
+        let gain = rng.within(0.82, 1.);
+        // Each round's crack: a sharp, short shock with its gas, bright.
+        let crack = Shock::new(0.00035, 1, (0.0008, 0.003), rng);
+        for (k, x) in layers[0][start..].iter_mut().take((0.012 * RATE) as usize).enumerate() {
+            *x += 0.55 * gain * crack.pressure(k as f32 / RATE);
+        }
+        breath(
+            &mut layers[0],
+            at,
+            0.008,
+            &mut [Biquad::high_pass(3200., 0.7)],
+            rng,
+            |t| 0.22 * gain * (-t / 0.0018).exp(),
+        );
+        // The report's body: a longer push, which the next round's lands on.
+        let report = Shock::new(0.0028, 2, (0.003, 0.02), rng);
+        for (k, x) in layers[1][start..].iter_mut().take((0.06 * RATE) as usize).enumerate() {
+            *x += gain * report.pressure(k as f32 / RATE);
+        }
+        rounds += 1;
+        at += spool / FULL_RATE * (1. + 0.035 * rng.noise());
+    }
+    debug_assert!(rounds > 50);
+    // Clip the overlapping reports against each other into the rasp, and keep the
+    // chest of it without the hiss the clipping adds.
+    let mut chest = [Biquad::low_pass(2600., 0.7), Biquad::high_pass(45., 0.7)];
+    for x in layers[1].iter_mut() {
+        let torn = (2.2 * *x).tanh();
+        let warm = chest[0].run(torn);
+        *x = chest[1].run(warm);
+    }
+    // The burst rolls away over the water as one long tearing roar.
+    let roll = rumble(firing + RUN_DOWN, 220., rng);
+    let begin = (WIND * RATE) as usize;
+    for (x, y) in layers[2][begin..].iter_mut().zip(&roll) {
+        *x += y;
     }
     layers
 }
@@ -854,16 +1051,47 @@ impl Fall {
                 let start = (at * RATE) as usize;
                 for (i, (hz, ring)) in MODES.into_iter().enumerate() {
                     let layer = if hz < 900. { &mut mass } else { &mut clatter };
-                    let level = 0.45 * weight / (1. + i as f32).sqrt();
+                    let level = 1.05 * weight / (1. + i as f32).sqrt();
                     for (n, x) in layer.iter_mut().skip(start).enumerate() {
                         let t = n as f32 / RATE;
-                        *x += level * (TAU * pitch * hz * t).sin() * (-t / ring).exp();
+                        let strike =
+                            |age: f32| (TAU * pitch * hz * age).sin() * (-age / ring).exp();
+                        *x += level * (strike(t) + 0.43 * strike((t - 0.138).max(0.)));
                     }
                 }
             }
         }
         [clatter, mass, ground]
     }
+}
+
+/// Low, dry knocks as courses part, followed by loose chips skittering to a stop.
+fn brick_fall(rng: &mut Rng) -> [Vec<f32>; 3] {
+    let [mut chips, mut body, ground] = Fall::BUILDING.cast(rng);
+    for (start, end, weight) in [(0.02, 0.32, 0.75), (0.36, 0.87, 1.0), (0.92, 2.52, 0.65)] {
+        scatter(
+            &mut body,
+            18,
+            (start, end),
+            (0.008, 0.023),
+            rng,
+            |_| weight,
+            |rng, colour, t| {
+                let hz = 260. + 490. * colour;
+                (TAU * hz * t).sin() + 0.35 * rng.noise()
+            },
+        );
+        scatter(
+            &mut chips,
+            56,
+            (start, end),
+            (0.002, 0.011),
+            rng,
+            |at| weight * (1. - 0.72 * (at - start) / (end - start)),
+            |rng, colour, t| rng.noise() + 0.48 * (TAU * (850. + 970. * colour) * t).sin(),
+        );
+    }
+    [chips, body, ground]
 }
 
 /// Brass and drums for a base destroyed: three quick notes up to a held one, an answer,
@@ -2915,4 +3143,81 @@ fn printer_bell(rng: &mut Rng) -> [Vec<f32>; 3] {
         layers[0][n] += 0.7 * knock.run(rng.noise()) * (-t / 0.0012).exp();
     }
     layers.map(|layer| compartment(layer, 0.22))
+}
+
+/// The railgun firing. A capacitor bank dumps into the rails: the arc between rail and
+/// armature crackles and buzzes for a few hundredths of a second while the current
+/// falls away, a zap that drops in pitch. The slug leaves at several times the speed of
+/// sound and drags a hard crack behind it. The plasma blown out of the muzzle goes off
+/// in a short, hard boom, far shorter than a powder gun's push. The rails ring like a
+/// struck bar, and the air the slug tore open rolls away.
+fn rail_shot(rng: &mut Rng) -> [Vec<f32>; 3] {
+    let arc = rng.within(0.035, 0.05);
+    let mut crackle = Biquad::high_pass(1800., 0.7);
+    let mut sizzle = Biquad::band_pass(5200., 1.2);
+    // The rails' bar modes: high, inharmonic, and gone in under a second.
+    let ring = [(2310., 0.5), (3870., 0.34), (5690., 0.22), (7480., 0.15)]
+        .map(|(hz, life): (f32, f32)| (hz * rng.within(0.97, 1.03), life));
+    let long = rng.within(0.0007, 0.001);
+    let n_wave = |t: f32| if t < long { 1. - 2. * t / long } else { 0. };
+    let detail = render(0.9, |t| {
+        // The arc: noise that comes and goes in sparks, buzzing at the bank's ripple.
+        let spark = if rng.noise().abs() > 0.55 { 1. } else { 0.25 };
+        let buzz = 0.6 + 0.4 * (TAU * 360. * t).sin().signum();
+        let arcing = (crackle.run(rng.noise()) * spark * buzz + 0.5 * sizzle.run(rng.noise()))
+            * (-t / arc).exp();
+        let bar: f32 = ring
+            .iter()
+            .map(|(hz, life)| (TAU * hz * t).sin() * (-t / life).exp())
+            .sum();
+        1.4 * n_wave(t) + arcing + 0.16 * bar * (t / 0.004).min(1.)
+    });
+    // The zap as the current dies, a sweep down through the audible, over the plasma's
+    // boom: a hard, short thump with little roar behind it.
+    let mut thump = Biquad::low_pass(320., 0.7);
+    let mut phase = 0.;
+    let body = render(0.6, |t| {
+        let hz = 1900. * (-t / 0.035).exp() + 140.;
+        phase += TAU * hz / RATE;
+        let zap = phase.sin() * (-t / 0.09).exp();
+        let boom = 3.2 * thump.run(rng.noise()) * (-t / 0.07).exp() * (t / 0.002).min(1.);
+        let chest = (TAU * 52. * t).sin() * (-t / 0.16).exp();
+        (0.55 * zap + boom + 0.8 * chest).tanh()
+    });
+    [detail, body, rumble(2.6, 210., rng)]
+}
+
+/// The railgun's capacitors charging: a whine that climbs as the bank fills, like a
+/// flash's charging tone a hundred times over, over the hum of the transformer feeding
+/// it, and the contactor clicking home when it is ready.
+fn rail_charge(rng: &mut Rng) -> [Vec<f32>; 3] {
+    let secs = 1.6;
+    let mut phase = 0.;
+    let top = rng.within(5200., 6400.);
+    let whine = render(secs + 0.12, |t| {
+        let filled = (t / secs).min(1.);
+        // The pitch climbs fast at first and slower as the bank tops out.
+        let hz = 380. + (top - 380.) * (1. - (1. - filled).powf(2.2));
+        phase += TAU * hz / RATE;
+        let swell = (t / 0.25).min(1.) * (0.35 + 0.65 * filled);
+        let fade = if t < secs { 1. } else { (-(t - secs) / 0.02).exp() };
+        (phase.sin() + 0.3 * (2. * phase).sin()) * swell * fade
+    });
+    let mut click = Biquad::band_pass(2600., 1.5);
+    let mut hum_phase = 0.;
+    let hum = render(secs + 0.3, |t| {
+        hum_phase += TAU * 120. / RATE;
+        let filled = (t / secs).min(1.);
+        let mains = (hum_phase.sin() + 0.4 * (3. * hum_phase).sin()) * 0.35 * filled;
+        let live = if t < secs { mains } else { mains * (-(t - secs) / 0.05).exp() };
+        let at = t - secs;
+        let clack = if (0. ..0.03).contains(&at) {
+            4. * click.run(rng.noise()) * (-at / 0.004).exp()
+        } else {
+            0.
+        };
+        live + clack
+    });
+    // Nothing so small has any weight to roll.
+    [whine, hum, vec![0.; 64]]
 }

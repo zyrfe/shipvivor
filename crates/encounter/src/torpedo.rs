@@ -40,7 +40,7 @@ pub const WIDE_SEEKER_HALF_CONE: f32 = 40_f32.to_radians();
 /// at the launch, so a ship that turns hard as a long-range spread goes in has put
 /// herself off its course by the time it sees her again.
 pub const SEEKER_REACH: f32 = 120.;
-pub const WIDE_SEEKER_REACH: f32 = 170.;
+pub const WIDE_SEEKER_REACH: f32 = 220.;
 /// Torpedoes in a spread, and in the fuller spread of the last rank of guidance.
 pub const SPREAD: usize = 3;
 pub const FULL_SPREAD: usize = 5;

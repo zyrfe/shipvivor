@@ -34,7 +34,8 @@
 //! `cargo run -p shipvivor-acoustics --example audition -- brass.wav brass`
 //!
 //! With `aa` only her secondaries and her pom-poms are rendered, under way at half
-//! ahead: the secondaries alone, the pom-poms alone at an aeroplane passing, and both:
+//! ahead: the secondaries alone, the pom-poms alone at an aeroplane passing, both, and
+//! the light cruiser's close-in weapon systems at an aeroplane passing:
 //! `cargo run -p shipvivor-acoustics --example audition -- aa.wav aa`
 //!
 //! With `calls` only the calls for a chain of kills are rendered, one, a flourish, a
@@ -762,6 +763,25 @@ fn anti_air(stage: &mut Stage) {
         .chain([(12., Event::Plane(None))])
         .collect();
     stage.play("both at once", 13., true, &both);
+    // The light cruiser's close-in weapon systems, bursts from both beams as a raid
+    // crosses, a mount resting between its bursts.
+    let gatlings: Vec<(f32, Event)> = [(0., Event::Plane(Some(pass)))]
+        .into_iter()
+        .chain((0..5).flat_map(|n| {
+            let at = 1.5 + 1.45 * n as f32;
+            [
+                (at, Event::Sound(Sound::Ciws, mount(1.))),
+                (at + 0.7, Event::Sound(Sound::Ciws, mount(-1.))),
+            ]
+        }))
+        .chain([(12., Event::Plane(None))])
+        .collect();
+    stage.play(
+        "her close-in weapon systems, two mounts, at a plane passing",
+        13.,
+        true,
+        &gatlings,
+    );
 }
 
 /// The radio room's teleprinter printing a FLASH message as the game prints it: the bell
@@ -1103,7 +1123,7 @@ fn main() -> io::Result<()> {
             (0., Event::Alarm(Rotor::Shore, yard + Vec3::Y * 10., true)),
             (1., at_base(works, Sound::Burst)),
             (2.6, at_base(works, Sound::Burst)),
-            (4.2, at_base(works, Sound::Collapse)),
+            (4.2, at_base(works, Sound::BrickFall)),
             (9., at_base(yard, Sound::Burst)),
             (10.6, at_base(yard, Sound::Burst)),
             (12.2, at_base(yard, Sound::Ruin)),

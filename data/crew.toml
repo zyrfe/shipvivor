@@ -12,9 +12,10 @@
 # --- Ranking up --------------------------------------------------------------------------
 
 [growth]
-# Experience a skill needs to reach each tier past the first: tier II, then tier III.
-# A skill can't have more tiers than this list allows (one more than its length).
-experience = [100, 250]
+# Experience a skill needs to reach each tier past the first: tier II, III, IV, V, VI.
+# A skill can't have more tiers than this list allows (one more than its length), and an
+# officer's own cap on a skill can stop it sooner (see [[officer]]).
+experience = [100, 250, 450, 700, 1000]
 # Officer points each star of a leg pays, to spend in the yard on any skill.
 points_per_star = 1
 # Experience one officer point buys.
@@ -23,7 +24,8 @@ experience_per_point = 50
 # --- Rank --------------------------------------------------------------------------------
 # An officer's rank follows the skill tiers they hold, all skills together, so a skill
 # ranking up can bring a promotion. Lowest first; each needs more tiers than the last.
-# Officers who bring two skills top out at 6 tiers, three skills at 9.
+# Each officer tops out at the sum of their caps, so rarity sets how far they can rise:
+# the commons here reach Lt. Cdr., the uncommons Cdr., the rares Capt.
 #
 # lace is the gold on the shoulder board, from the outer end in: w a wide stripe, n a thin
 # one, b a commodore's broad band. The post's colour shows between the stripes.
@@ -44,34 +46,57 @@ tiers = 3
 name = "Lieutenant Commander"
 short = "Lt. Cdr."
 lace = "wnw"
-tiers = 4
+tiers = 5
 
 [[rank]]
 name = "Commander"
 short = "Cdr."
 lace = "www"
-tiers = 6
+tiers = 8
 
 [[rank]]
 name = "Captain"
 short = "Capt."
 lace = "wwww"
-tiers = 8
+tiers = 11
 
 # --- Leader hands ------------------------------------------------------------------------
+# A hand of officers asks to come aboard at the end of every career run, won or lost; the
+# captain takes one. How many cards, and how rare, follows the stars the whole run earned
+# (three a round): the highest band the run reaches deals. A poor run still deals a small
+# hand, just a plain one.
 
 [hand]
-# Cards in a leader hand.
-cards = 3
-# Chance of a leader hand after a leg, by stars earned: 0, 1, 2, 3.
-chance = [0.0, 0.4, 0.7, 1.0]
+# Stars a win counts for on top of the run's own, toward the band.
+win_stars = 4
+# Experience a card brings an officer already in the wardroom, to every skill below its
+# cap. An officer at every cap is never dealt.
+training = 150
 
-# How often each rarity is drawn, by stars earned on the leg: 0, 1, 2, 3.
-# Better legs lean rarer.
-[hand.weight]
-common = [70, 60, 45, 30]
-uncommon = [25, 30, 40, 45]
-rare = [5, 10, 15, 25]
+[[hand.band]]
+stars = 0
+cards = 2
+weight = { common = 100, uncommon = 0, rare = 0 }
+
+[[hand.band]]
+stars = 4
+cards = 3
+weight = { common = 75, uncommon = 22, rare = 3 }
+
+[[hand.band]]
+stars = 9
+cards = 3
+weight = { common = 55, uncommon = 35, rare = 10 }
+
+[[hand.band]]
+stars = 15
+cards = 3
+weight = { common = 35, uncommon = 45, rare = 20 }
+
+[[hand.band]]
+stars = 21
+cards = 3
+weight = { common = 20, uncommon = 45, rare = 35 }
 
 # --- Posts -------------------------------------------------------------------------------
 # One officer holds each post. A new officer for a post replaces the one there.
@@ -120,6 +145,9 @@ tiers = [
     { seconds = 10, reload = 0.5, cooldown = 60 },
     { seconds = 12, reload = 0.5, cooldown = 50 },
     { seconds = 15, reload = 0.5, cooldown = 40 },
+    { seconds = 15, reload = 0.45, cooldown = 35 },
+    { seconds = 18, reload = 0.45, cooldown = 30 },
+    { seconds = 20, reload = 0.4, cooldown = 25 },
 ]
 
 # Experience per hit from a salvo corrected by an earlier one at the same ship.
@@ -132,6 +160,9 @@ tiers = [
     { per_salvo = 0.15, most = 0.30 },
     { per_salvo = 0.20, most = 0.40 },
     { per_salvo = 0.25, most = 0.50 },
+    { per_salvo = 0.28, most = 0.55 },
+    { per_salvo = 0.31, most = 0.60 },
+    { per_salvo = 0.35, most = 0.65 },
 ]
 
 # Experience per hit on a ship making over half her speed.
@@ -144,6 +175,9 @@ tiers = [
     { scatter = 0.10 },
     { scatter = 0.20 },
     { scatter = 0.30 },
+    { scatter = 0.35 },
+    { scatter = 0.40 },
+    { scatter = 0.45 },
 ]
 
 # Experience per point of damage to a ship first seen on radar.
@@ -156,6 +190,9 @@ tiers = [
     { range = 1500, lay_guns = false },
     { range = 2500, lay_guns = false },
     { range = 2500, lay_guns = true, text = "Out to 2500 m, and the guns lay on radar contacts" },
+    { range = 3000, lay_guns = true, text = "Out to 3000 m, and the guns lay on radar contacts" },
+    { range = 3500, lay_guns = true, text = "Out to 3500 m, and the guns lay on radar contacts" },
+    { range = 4000, lay_guns = true, text = "Out to 4000 m, and the guns lay on radar contacts" },
 ]
 
 # Experience per point of damage to the marked threat.
@@ -167,6 +204,9 @@ tiers = [
     { show_aim = false, damage = 0.0, text = "Marks the most pressing threat" },
     { show_aim = true, damage = 0.0, text = "Also shows its aim and reload" },
     { show_aim = true, damage = 0.15, text = "+15% damage against it" },
+    { show_aim = true, damage = 0.20, text = "+20% damage against it" },
+    { show_aim = true, damage = 0.25, text = "+25% damage against it" },
+    { show_aim = true, damage = 0.30, text = "+30% damage against it" },
 ]
 
 # Experience per hit landed beyond the weapon's stock reach.
@@ -179,6 +219,9 @@ tiers = [
     { reach = 0.20 },
     { reach = 0.30 },
     { reach = 0.40 },
+    { reach = 0.45 },
+    { reach = 0.50 },
+    { reach = 0.55 },
 ]
 
 # Nothing to count: ranks up from officer points.
@@ -202,6 +245,9 @@ tiers = [
     { speed = 0.08 },
     { speed = 0.14 },
     { speed = 0.20 },
+    { speed = 0.24 },
+    { speed = 0.28 },
+    { speed = 0.32 },
 ]
 
 # Experience per second steamed on a cooked engine.
@@ -214,6 +260,9 @@ tiers = [
     { power = 0.35 },
     { power = 0.50 },
     { power = 0.70 },
+    { power = 0.78 },
+    { power = 0.85 },
+    { power = 0.90 },
 ]
 
 # Experience per enemy round that misses her through smoke.
@@ -227,6 +276,9 @@ tiers = [
     { seconds = 20, cooldown = 90 },
     { seconds = 30, cooldown = 75 },
     { seconds = 40, cooldown = 60 },
+    { seconds = 45, cooldown = 55 },
+    { seconds = 50, cooldown = 50 },
+    { seconds = 60, cooldown = 45 },
 ]
 
 # Nothing to count: ranks up from officer points.
@@ -239,6 +291,9 @@ tiers = [
     { rudder = 0.15 },
     { rudder = 0.25 },
     { rudder = 0.35 },
+    { rudder = 0.42 },
+    { rudder = 0.48 },
+    { rudder = 0.55 },
 ]
 
 # Experience per hull point the second crew mends.
@@ -250,6 +305,9 @@ tiers = [
     { power = 1.0, text = "A second repair party: twice the repair power" },
     { power = 1.25, text = "Each party +25%" },
     { power = 1.5, text = "Each party +50%" },
+    { power = 1.75, text = "Each party +75%" },
+    { power = 2.0, text = "Each party +100%" },
+    { power = 2.5, text = "Each party +150%" },
 ]
 
 # Experience per hull point mended by steady repairs.
@@ -262,6 +320,9 @@ tiers = [
     { repairs = 0.15 },
     { repairs = 0.30 },
     { repairs = 0.45 },
+    { repairs = 0.55 },
+    { repairs = 0.65 },
+    { repairs = 0.75 },
 ]
 
 # Experience per knocked-out part brought back.
@@ -274,6 +335,9 @@ tiers = [
     { restore = 0.25 },
     { restore = 0.40 },
     { restore = 0.60 },
+    { restore = 0.70 },
+    { restore = 0.80 },
+    { restore = 0.90 },
 ]
 
 # Experience per tonne of water pumped out.
@@ -286,6 +350,9 @@ tiers = [
     { drag = 0.25 },
     { drag = 0.40 },
     { drag = 0.60 },
+    { drag = 0.68 },
+    { drag = 0.75 },
+    { drag = 0.82 },
 ]
 
 # Experience per point of damage the bombers do to port facilities.
@@ -298,6 +365,9 @@ tiers = [
     { bombers = 6, per_round = 1, pick_target = false, text = "Once a round, 6 light bombers hit the nearest port facility" },
     { bombers = 9, per_round = 1, pick_target = true, text = "9 bombers, on the facility you mark" },
     { bombers = 9, per_round = 2, pick_target = true, text = "Twice a round" },
+    { bombers = 12, per_round = 2, pick_target = true, text = "12 bombers, twice a round" },
+    { bombers = 12, per_round = 3, pick_target = true, text = "Three times a round" },
+    { bombers = 16, per_round = 3, pick_target = true, text = "16 bombers, three times a round" },
 ]
 
 # Nothing to count: ranks up from officer points.
@@ -321,6 +391,9 @@ tiers = [
     { per_round = 1, barrels = 6, bore = 15, text = "Once a round, a heavy salvo from over the horizon on the mark" },
     { per_round = 2, barrels = 6, bore = 15, text = "Twice a round" },
     { per_round = 2, barrels = 9, bore = 16, text = "A heavier salvo" },
+    { per_round = 3, barrels = 9, bore = 16, text = "Three times a round" },
+    { per_round = 3, barrels = 12, bore = 16, text = "12 barrels a salvo" },
+    { per_round = 3, barrels = 12, bore = 18, text = "18-inch shells" },
 ]
 
 # Experience per plane the fighters bring down.
@@ -333,6 +406,9 @@ tiers = [
     { fighters = 2, every_raid = false },
     { fighters = 4, every_raid = false },
     { fighters = 4, every_raid = true, text = "4 fighters break up every air raid" },
+    { fighters = 6, every_raid = true, text = "6 fighters break up every air raid" },
+    { fighters = 8, every_raid = true, text = "8 fighters break up every air raid" },
+    { fighters = 10, every_raid = true, text = "10 fighters break up every air raid" },
 ]
 
 # --- Captain's skills --------------------------------------------------------------------
@@ -406,7 +482,11 @@ tiers = [
 ]
 
 # --- Officers ----------------------------------------------------------------------------
-# `skills` gives each skill the officer brings and the tier it starts at.
+# `skills` gives each skill the officer brings as "tier/cap": the tier it starts at, and
+# the highest it can ever reach for this officer, as a MechWarrior pilot's skills top out.
+# A bare number is a start with no cap but the skill's own last tier.
+# By rarity: a common brings 2 skills at tier 1 with low caps; an uncommon 2, the first at
+# tier 2, with a high cap on it; a rare 3 at tier 1, with high caps.
 # `portrait` is the painting's file name.
 
 [[officer]]
@@ -415,7 +495,7 @@ name = "Ilse Varenholt"
 post = "gunnery"
 rarity = "common"
 portrait = "gunnery.png"
-skills = { spotting_corrections = 1, rate_plot = 1 }
+skills = { spotting_corrections = "1/4", rate_plot = "1/3" }
 
 [[officer]]
 id = "brask"
@@ -423,7 +503,7 @@ name = "Augustin Brask"
 post = "gunnery"
 rarity = "uncommon"
 portrait = "gunnery-brask.png"
-skills = { gun_fury = 2, spotting_corrections = 1 }
+skills = { gun_fury = "2/6", spotting_corrections = "1/3" }
 
 [[officer]]
 id = "sollum"
@@ -431,7 +511,7 @@ name = "Henrik Sollum"
 post = "gunnery"
 rarity = "rare"
 portrait = "gunnery-sollum.png"
-skills = { gun_fury = 1, spotting_corrections = 1, rate_plot = 1 }
+skills = { gun_fury = "1/4", spotting_corrections = "1/5", rate_plot = "1/4" }
 
 [[officer]]
 id = "callender"
@@ -439,7 +519,7 @@ name = "Pip Callender"
 post = "signals"
 rarity = "common"
 portrait = "signals.png"
-skills = { radar_operator = 1, range_boost = 1 }
+skills = { radar_operator = "1/3", range_boost = "1/4" }
 
 [[officer]]
 id = "haddad"
@@ -447,7 +527,7 @@ name = "Noor Haddad"
 post = "signals"
 rarity = "uncommon"
 portrait = "signals-haddad.png"
-skills = { target_identification = 2, fall_of_shot = 1 }
+skills = { target_identification = "2/6", fall_of_shot = "1/3" }
 
 [[officer]]
 id = "wyck"
@@ -455,7 +535,7 @@ name = "Leopold Wyck"
 post = "signals"
 rarity = "rare"
 portrait = "signals-wyck.png"
-skills = { radar_operator = 1, target_identification = 1, range_boost = 1 }
+skills = { radar_operator = "1/5", target_identification = "1/4", range_boost = "1/4" }
 
 [[officer]]
 id = "rao"
@@ -463,7 +543,7 @@ name = "Devika Rao"
 post = "engineering"
 rarity = "common"
 portrait = "engineer.png"
-skills = { steam_held = 1, forced_draught = 1 }
+skills = { steam_held = "1/4", forced_draught = "1/3" }
 
 [[officer]]
 id = "marsk"
@@ -471,7 +551,7 @@ name = "Teodor Marsk"
 post = "engineering"
 rarity = "uncommon"
 portrait = "engineer-marsk.png"
-skills = { smoke_screen = 2, hard_over = 1 }
+skills = { smoke_screen = "2/6", hard_over = "1/3" }
 
 [[officer]]
 id = "brenner"
@@ -479,7 +559,7 @@ name = "Gunhild Brenner"
 post = "engineering"
 rarity = "rare"
 portrait = "engineer-brenner.png"
-skills = { forced_draught = 1, steam_held = 1, smoke_screen = 1 }
+skills = { forced_draught = "1/5", steam_held = "1/4", smoke_screen = "1/4" }
 
 [[officer]]
 id = "abernathy"
@@ -487,7 +567,7 @@ name = "Elias Abernathy"
 post = "damage_control"
 rarity = "common"
 portrait = "first-lieutenant.png"
-skills = { second_repair_crew = 1, shoring = 1 }
+skills = { second_repair_crew = "1/3", shoring = "1/4" }
 
 [[officer]]
 id = "dalisay"
@@ -495,7 +575,7 @@ name = "Marisol Dalisay"
 post = "damage_control"
 rarity = "uncommon"
 portrait = "firstlt-dalisay.png"
-skills = { drilled_party = 2, counterflooding = 1 }
+skills = { drilled_party = "2/6", counterflooding = "1/3" }
 
 [[officer]]
 id = "fuimaono"
@@ -503,7 +583,7 @@ name = "Tavita Fuimaono"
 post = "damage_control"
 rarity = "rare"
 portrait = "firstlt-fuimaono.png"
-skills = { second_repair_crew = 1, drilled_party = 1, shoring = 1 }
+skills = { second_repair_crew = "1/5", drilled_party = "1/4", shoring = "1/4" }
 
 [[officer]]
 id = "morrow"
@@ -511,7 +591,7 @@ name = "Kaede Morrow"
 post = "liaison"
 rarity = "common"
 portrait = "liaison.png"
-skills = { bomber_strike = 1, recon_flight = 1 }
+skills = { bomber_strike = "1/4", recon_flight = "1/3" }
 
 [[officer]]
 id = "vance"
@@ -519,7 +599,7 @@ name = "Aurelian Vance"
 post = "liaison"
 rarity = "uncommon"
 portrait = "liaison-vance.png"
-skills = { fleet_gunfire = 2, recon_flight = 1 }
+skills = { fleet_gunfire = "2/6", recon_flight = "1/3" }
 
 [[officer]]
 id = "quintero"
@@ -527,7 +607,7 @@ name = "Rafael Quintero"
 post = "liaison"
 rarity = "rare"
 portrait = "liaison-quintero.png"
-skills = { bomber_strike = 1, fighter_cover = 1, recon_flight = 1 }
+skills = { bomber_strike = "1/5", fighter_cover = "1/5", recon_flight = "1/3" }
 
 # --- Career ------------------------------------------------------------------------------
 # A career captain carries over from run to run, with their skill tiers. Each run, won or
@@ -540,6 +620,9 @@ points_per_star = 1
 points_for_a_win = 5
 # Career points to raise a captain's skill to tier II, then tier III.
 tier_cost = [6, 12]
+# Officers who sail with the captain each run, picked from the whole wardroom on the
+# career page. At most one a post, so with five posts and four seats one post sails empty.
+seats = 4
 
 # --- Captains ----------------------------------------------------------------------------
 # Who can be picked to start a career. Each brings captain's skills only, at the tier

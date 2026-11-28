@@ -74,6 +74,60 @@ pub fn plane() -> Mesh {
     airframe(false)
 }
 
+/// Metres aft of the nose's datum at which close-in fire tears the tail away, just
+/// abaft the wing's trailing edge, and metres out along the span at which a wing goes.
+const TAIL_TEAR: f32 = 2.3;
+const WING_TEAR: f32 = 2.2;
+
+/// The attack plane sawn apart, as close-in weapon systems leave it: the fore body
+/// with its port wing, the tail, and the starboard wing, each with the point it
+/// tumbles about. Laid together at one pose they make the whole aircraft.
+pub fn raider_pieces() -> [(Mesh, Vec3); 3] {
+    use bevy::mesh::{PrimitiveTopology, VertexAttributeValues};
+    let whole = raider();
+    let float3 = |id| match whole.attribute(id) {
+        Some(VertexAttributeValues::Float32x3(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    let positions = float3(Mesh::ATTRIBUTE_POSITION);
+    let normals = float3(Mesh::ATTRIBUTE_NORMAL);
+    let colors = match whole.attribute(Mesh::ATTRIBUTE_COLOR) {
+        Some(VertexAttributeValues::Float32x4(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    // Each triangle goes with the piece its middle lies in: positions, normals, colours.
+    type Piece = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 4]>);
+    let mut pieces: [Piece; 3] = Default::default();
+    for (t, tri) in positions.as_chunks::<3>().0.iter().enumerate() {
+        let middle = tri.iter().map(|&p| Vec3::from(p)).sum::<Vec3>() / 3.;
+        let piece = if middle.z > TAIL_TEAR {
+            1
+        } else if middle.x > WING_TEAR {
+            2
+        } else {
+            0
+        };
+        for (k, &corner) in tri.iter().enumerate() {
+            let at = 3 * t + k;
+            pieces[piece].0.push(corner);
+            pieces[piece].1.push(normals.get(at).copied().unwrap_or([0., 1., 0.]));
+            pieces[piece].2.push(colors.get(at).copied().unwrap_or([1.; 4]));
+        }
+    }
+    pieces.map(|(positions, normals, colors)| {
+        let middle = positions.iter().map(|&p| Vec3::from(p)).sum::<Vec3>()
+            / positions.len().max(1) as f32;
+        let mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+        (mesh, middle)
+    })
+}
+
 pub fn raider() -> Mesh {
     airframe(true)
 }

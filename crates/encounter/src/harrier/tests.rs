@@ -223,11 +223,11 @@ fn three_aa_hits_bring_a_harrier_down_and_each_one_downed_is_counted() {
     );
     let mut events = Events::default();
     for _ in 0..2 {
-        b.burst_flak(at, 1, &mut events);
+        b.burst_flak(at, 1, false, &mut events);
         assert!(b.harriers().iter().any(|p| p.body.id == id));
         assert_eq!(events.planes_downed, 0);
     }
-    b.burst_flak(at, 1, &mut events);
+    b.burst_flak(at, 1, false, &mut events);
     assert!(b.harriers().iter().all(|p| p.body.id != id));
     assert_eq!(events.planes_downed, 1);
     let falling = b

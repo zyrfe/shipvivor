@@ -20,7 +20,8 @@ fn islet(kind: LandmarkKind) -> Battle {
     b.ports.clear();
     b.floe.icebergs.clear();
     let at = body(&mut b.serial, Vec2::new(300., 0.), 0.);
-    b.landmarks.push(Landmark::new(at, ISLAND_RADIUS, kind));
+    b.landmarks
+        .push(Landmark::new(at, LANDMARK_MODEL_RADIUS, kind));
     b
 }
 
@@ -141,7 +142,7 @@ fn features_stand_on_the_shelf_and_spread_and_turn_with_the_island() {
     ] {
         for site in kind.sites() {
             assert!(
-                site.at.length() + site.width < 0.8 * ISLAND_RADIUS,
+                site.at.length() + site.width < 0.8 * LANDMARK_MODEL_RADIUS,
                 "{kind:?}"
             );
         }
@@ -152,7 +153,7 @@ fn features_stand_on_the_shelf_and_spread_and_turn_with_the_island() {
         Vec2::new(50., 50.),
         std::f32::consts::FRAC_PI_2,
     );
-    let island = Landmark::new(at, 2. * ISLAND_RADIUS, LandmarkKind::Stacks);
+    let island = Landmark::new(at, 2. * LANDMARK_MODEL_RADIUS, LandmarkKind::Stacks);
     let site = island.features[1].site;
     let spread = island.features[1].pos - island.body.pos;
     assert!(spread.distance(Vec2::from_angle(at.heading).rotate(2. * site.at)) < 1e-4);

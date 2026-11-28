@@ -116,6 +116,7 @@ impl Plan {
                         | DockJob::Barrels { .. }
                         | DockJob::Barbette { .. }
                         | DockJob::Calibre { .. }
+                        | DockJob::Railgun { .. }
                         | DockJob::Move { .. }
                 )
         })
@@ -151,7 +152,8 @@ impl Plan {
                         DockJob::Replace { .. }
                             | DockJob::Barrels { .. }
                             | DockJob::Barbette { .. }
-                            | DockJob::Calibre { .. },
+                            | DockJob::Calibre { .. }
+                            | DockJob::Railgun { .. },
                         DockJob::Replace { .. },
                     ) | (DockJob::Barrels { .. }, DockJob::Barrels { .. })
                         | (DockJob::Barbette { .. }, DockJob::Barbette { .. })
@@ -223,6 +225,7 @@ impl Plan {
             | DockJob::Barrels { at, .. }
             | DockJob::Barbette { at, .. }
             | DockJob::Calibre { at, .. }
+            | DockJob::Railgun { at }
             | DockJob::Move { from: at, .. } => self.ids.get(at).copied(),
             _ => None,
         }
@@ -245,6 +248,7 @@ impl Plan {
                 DockJob::Insert { at, module }
             }
             DockJob::Replace { with, .. } => DockJob::Replace { at: at()?, with },
+            DockJob::Railgun { .. } => DockJob::Railgun { at: at()? },
             DockJob::Move { from, to } => {
                 let here = at()?;
                 let there = if to < from {

@@ -167,7 +167,9 @@ impl Port {
         let wing = if slot.is_multiple_of(2) { -1. } else { 1. };
         let row = (slot / 2) as f32;
         let off = if self.docks().len() > 1 { 32. } else { 22. };
-        self.body.pos + f * (34. + row * MOORING_ROW) + f.perp() * (wing * ABREAST * 0.5 - off)
+        self.body.pos
+            + f * (super::QUAY_OFFSET + 34. + row * MOORING_ROW)
+            + f.perp() * (wing * ABREAST * 0.5 - off)
     }
 }
 

@@ -2,6 +2,7 @@ mod bridge;
 pub(crate) mod fittings;
 mod hull;
 mod paint;
+pub(crate) mod radar;
 pub(crate) mod spray;
 mod upperworks;
 use crate::seascape::Sea;
@@ -95,6 +96,7 @@ pub fn refit_hull(
             Without<SectionModel>,
             Without<RangeTower>,
             Without<Masthead>,
+            Without<radar::Radar>,
         ),
     >,
     mut previous: Local<(
@@ -358,6 +360,9 @@ fn deck_mount_scale(bore: f32) -> f32 {
 pub struct RangeTower;
 #[derive(Component)]
 pub struct TowerTier(u16);
+/// The optical crossbar on the director, wider with long-base optics fitted.
+#[derive(Component)]
+pub struct RangefinderBar;
 #[derive(Component, Default)]
 pub struct SpottingTop {
     /// Where the top is trained, in radians clockwise from the bow.
@@ -388,14 +393,19 @@ pub fn place_tower(
     time: Res<Time>,
     mut towers: Query<&mut Visibility, With<RangeTower>>,
     mut tiers: Query<(&TowerTier, &mut Visibility), Without<RangeTower>>,
-    mut tops: Query<(&mut SpottingTop, &mut Transform)>,
+    mut tops: Query<(&mut SpottingTop, &mut Transform), Without<RangefinderBar>>,
+    mut bars: Query<&mut Transform, With<RangefinderBar>>,
 ) {
     use crate::state::{Mode, Screen};
     use std::f32::consts::{PI, TAU};
-    let ranks = run
-        .display_fittings()
+    let fit = run.display_fittings();
+    let ranks = fit
         .wing_range
+        .max(u16::from(fit.rangefinders > 0))
         .min(TIER_TOPS.len() as u16);
+    for mut bar in &mut bars {
+        bar.scale.x = 1. + 0.26 * f32::from(fit.rangefinders);
+    }
     let raised = if ranks > 0 {
         Visibility::Inherited
     } else {
@@ -775,6 +785,146 @@ const AA_FLOOR: f32 = 3.04;
 /// The least a tub on a column stands above the deck under it.
 const AA_COLUMN: f32 = 0.5;
 
+/// A part of an AA mount's gear: the pom-pom's, or the close-in weapon system's that
+/// replaces it.
+#[derive(Component)]
+pub struct AaGear {
+    ciws: bool,
+}
+/// A close-in weapon system's barrel cluster, by its mount, which spins as it fires.
+#[derive(Component)]
+pub struct CiwsSpin(usize);
+/// The flame at a close-in weapon system's muzzle, by its mount, shown as it fires.
+#[derive(Component)]
+pub struct CiwsFlame(usize);
+
+/// Radians a second a close-in weapon system's barrels turn while it fires: six
+/// barrels firing 75 rounds a second between them.
+const CIWS_SPIN: f32 = 75. / 6. * std::f32::consts::TAU;
+
+/// A close-in weapon system on an AA mount's `cradle`: the white radome over the gun
+/// house, and six barrels in a cluster that spins, with the flame at its muzzle.
+#[allow(clippy::type_complexity)]
+fn ciws_gun(
+    commands: &mut Commands,
+    cradle: Entity,
+    i: usize,
+    (drum, cube, dome): (&Handle<Mesh>, &Handle<Mesh>, &Handle<Mesh>),
+    (white, pale, iron, steel): (
+        &Handle<StandardMaterial>,
+        &Handle<StandardMaterial>,
+        &Handle<StandardMaterial>,
+        &Handle<StandardMaterial>,
+    ),
+    flare: &Handle<StandardMaterial>,
+) {
+    let gear = commands
+        .spawn((
+            AaGear { ciws: true },
+            Transform::default(),
+            Visibility::Hidden,
+            ChildOf(cradle),
+        ))
+        .id();
+    for (mesh, mat, at, scale) in [
+        // The gun house, the ammunition drum under it, and the radome's barrel and top.
+        (cube, pale, Vec3::new(0., 0.02, 0.05), Vec3::new(0.34, 0.3, 0.6)),
+        (drum, iron, Vec3::new(0., -0.18, 0.18), Vec3::new(0.3, 0.2, 0.3)),
+        (drum, white, Vec3::new(0., 0.42, 0.12), Vec3::new(0.46, 0.42, 0.46)),
+        (dome, white, Vec3::new(0., 0.63, 0.12), Vec3::new(0.46, 0.4, 0.46)),
+    ] {
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(at).with_scale(scale),
+            ChildOf(gear),
+        ));
+    }
+    let cluster = commands
+        .spawn((
+            CiwsSpin(i),
+            Transform::from_xyz(0., 0.04, -0.25),
+            Visibility::Inherited,
+            ChildOf(gear),
+        ))
+        .id();
+    for k in 0..6 {
+        let (s, c) = (k as f32 * std::f32::consts::TAU / 6.).sin_cos();
+        commands.spawn((
+            Mesh3d(drum.clone()),
+            MeshMaterial3d(steel.clone()),
+            Transform::from_xyz(0.055 * c, 0.055 * s, -0.48)
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::new(0.032, 0.96, 0.032)),
+            ChildOf(cluster),
+        ));
+    }
+    // The clamp round the muzzles.
+    commands.spawn((
+        Mesh3d(drum.clone()),
+        MeshMaterial3d(iron.clone()),
+        Transform::from_xyz(0., 0., -0.82)
+            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+            .with_scale(Vec3::new(0.18, 0.05, 0.18)),
+        ChildOf(cluster),
+    ));
+    commands.spawn((
+        CiwsFlame(i),
+        Mesh3d(dome.clone()),
+        MeshMaterial3d(flare.clone()),
+        Transform::from_xyz(0., 0.04, -1.32).with_scale(Vec3::new(0.22, 0.22, 0.55)),
+        Visibility::Hidden,
+        bevy::light::NotShadowCaster,
+        ChildOf(gear),
+    ));
+}
+
+/// Her AA mounts wear the gear fitted: pom-poms, or close-in weapon systems once the
+/// yard has rebuilt them, which spin their barrels and flame at the muzzle as they fire.
+pub fn dress_aa_guns(
+    run: Res<Campaign>,
+    battle: Res<Encounter>,
+    time: Res<Time>,
+    mut gear: Query<(&AaGear, &mut Visibility), (Without<CiwsFlame>,)>,
+    mut spins: Query<(&CiwsSpin, &mut Transform), Without<CiwsFlame>>,
+    mut flames: Query<(&CiwsFlame, &mut Transform, &mut Visibility), Without<AaGear>>,
+) {
+    let yard = matches!(run.screen(), crate::state::Screen::Drydock(_));
+    let ciws = if yard {
+        run.display_fittings().anti_air().ciws
+    } else {
+        run.fittings.anti_air().ciws
+    };
+    for (part, mut shown) in &mut gear {
+        shown.set_if_neq(if part.ciws == ciws {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    let firing = |i: usize| !yard && battle.aa_mounts().get(i).is_some_and(|m| m.firing());
+    let dt = time.delta_secs();
+    for (spin, mut pose) in &mut spins {
+        if firing(spin.0) {
+            pose.rotate_local_z(CIWS_SPIN * dt);
+        }
+    }
+    let t = time.elapsed_secs();
+    for (flame, mut pose, mut shown) in &mut flames {
+        let lit = ciws && firing(flame.0);
+        shown.set_if_neq(if lit {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if lit {
+            // A flicker faster than the eye can count rounds.
+            let flick = 0.75 + 0.25 * (t * 97. + flame.0 as f32 * 1.7).sin();
+            pose.scale = Vec3::new(0.22, 0.22, 0.55) * flick;
+        }
+    }
+}
+
 /// Every AA station has a model. Only the mounts fitted are shown, trained and laid
 /// as the crews have them at sea, and turned outboard in the dock.
 #[allow(clippy::type_complexity)]
@@ -859,6 +1009,11 @@ pub fn animate_gun_tubes(
 ) {
     let preview = matches!(run.screen(), crate::state::Screen::Drydock(_))
         .then(|| (run.display_design().gun_stations(), run.display_fittings()));
+    // The light cruiser's long slim barrels, or the destroyer's stubby ones.
+    let long = preview
+        .as_ref()
+        .map_or(run.fittings.long_guns, |(_, fittings)| fittings.long_guns);
+    let (reach, slim) = if long { LONG_BARREL } else { SHORT_BARREL };
     for (tube, mut pose, mut visibility) in &mut barrels {
         let i = tube.station.index();
         let state = if let Some((stations, fittings)) = &preview {
@@ -883,13 +1038,24 @@ pub fn animate_gun_tubes(
             continue;
         };
         *visibility = Visibility::Inherited;
-        let barrel_width = shell.scale() / shell.mount_scale();
-        pose.scale = Vec3::new(barrel_width, barrel_width, 1.);
-        pose.translation.x = layout.barrel_x(tube.tube);
-        pose.translation.z = 0.64 * recoil;
+        let barrel_width = slim * shell.scale() / shell.mount_scale();
+        pose.scale = Vec3::new(barrel_width, barrel_width, reach);
         pose.rotation = Quat::from_rotation_x(pitch);
+        // Stretched from the trunnions, the breech would leave the gunhouse's face: it
+        // is drawn back to where it stands on a stock barrel.
+        let breech = pose.rotation * Vec3::new(0., 0., BREECH * (reach - 1.));
+        pose.translation = Vec3::new(layout.barrel_x(tube.tube), 0.63, 0.64 * recoil) + breech;
     }
 }
+
+/// The light cruiser's long main barrels, as multiples of the barrel mesh's length and
+/// width.
+const LONG_BARREL: (f32, f32) = (0.8, 0.8);
+/// The destroyer's main barrels: half the mesh's length, so they keep the cruiser's
+/// proportion to hers.
+const SHORT_BARREL: (f32, f32) = (0.5, 1.);
+/// Metres forward of the trunnions that a main barrel's breech stands.
+const BREECH: f32 = 0.9;
 
 #[derive(Component)]
 pub struct Horizon;
@@ -913,6 +1079,13 @@ pub fn setup(
     });
     let cube = meshes.add(Cuboid::default());
     let drum = meshes.add(Cylinder::new(0.5, 1.0).mesh().resolution(8));
+    let dome = meshes.add(Sphere::new(0.5).mesh().uv(14, 8));
+    let flare = materials.add(StandardMaterial {
+        base_color: Color::srgb(1., 0.82, 0.45),
+        emissive: LinearRgba::rgb(9., 5.5, 1.6),
+        unlit: true,
+        ..default()
+    });
     let mut paint = |r, g, b| materials.add(Color::srgb_u8(r, g, b));
     let steel = paint(108, 134, 142);
     let pale = paint(179, 196, 190);
@@ -921,6 +1094,7 @@ pub fn setup(
     let ivory = paint(222, 226, 192);
     let red = paint(213, 82, 62);
     let green = paint(61, 177, 151);
+    let soot = paint(24, 30, 34);
 
     spray::spawn(&mut commands, &mut meshes, &mut materials);
     let gear = crate::strike_craft::Parts::new(&mut meshes, &mut materials);
@@ -1157,25 +1331,6 @@ pub fn setup(
             Vec3::new(0., 0.42, -0.62),
             Vec3::new(0.8, 0.14, 0.1),
         ),
-        // The rangefinder arms, athwartships.
-        (
-            &cube,
-            &iron,
-            Vec3::new(0., 0.46, 0.15),
-            Vec3::new(2.7, 0.2, 0.26),
-        ),
-        (
-            &drum,
-            &brass,
-            Vec3::new(-1.37, 0.46, 0.15),
-            Vec3::new(0.26, 0.08, 0.26),
-        ),
-        (
-            &drum,
-            &brass,
-            Vec3::new(1.37, 0.46, 0.15),
-            Vec3::new(0.26, 0.08, 0.26),
-        ),
     ] {
         commands.spawn((
             Mesh3d(mesh.clone()),
@@ -1184,6 +1339,13 @@ pub fn setup(
             ChildOf(top),
         ));
     }
+    commands.spawn((
+        RangefinderBar,
+        Mesh3d(meshes.add(fittings::rangefinder())),
+        MeshMaterial3d(gunmetal.clone()),
+        Transform::from_xyz(0., 0.46, 0.15),
+        ChildOf(top),
+    ));
     commands.spawn((
         Masthead,
         DeckFitting {
@@ -1201,11 +1363,13 @@ pub fn setup(
         bevy::light::NotShadowCaster,
         ChildOf(ship),
     ));
+    radar::spawn(&mut commands, &mut meshes, &gunmetal, ship);
     for kind in [
         DockModule::Reserve,
         DockModule::EngineRoom,
         DockModule::Floatplane,
         DockModule::Missiles,
+        DockModule::Bombard,
     ] {
         for instance in 0..shipvivor_campaign::MAX_SECTIONS_PER_KIND {
             let section = commands
@@ -1309,6 +1473,26 @@ pub fn setup(
                         ))
                         .id();
                     crate::strike_craft::equip(&mut commands, fitted, kind, instance, &gear);
+                }
+                // The bombard keeps its proportions on a widened beam as the launcher
+                // does: it is a gun, not a deck.
+                DockModule::Bombard => {
+                    let fitted = commands
+                        .spawn((
+                            SectionModel(kind, instance),
+                            Unscaled,
+                            Transform::default(),
+                            Visibility::Hidden,
+                            ChildOf(ship),
+                        ))
+                        .id();
+                    crate::bombard::equip(
+                        &mut commands,
+                        fitted,
+                        instance,
+                        (&cube, &drum),
+                        (&steel, &iron, &soot),
+                    );
                 }
                 // Turrets stand on the gun stations.
                 DockModule::Turret => {}
@@ -1673,9 +1857,24 @@ pub fn setup(
             ),
         ] {
             commands.spawn((
+                AaGear { ciws: false },
                 Mesh3d(mesh.clone()),
                 MeshMaterial3d(mat.clone()),
                 Transform::from_translation(at).with_scale(scale),
+                ChildOf(train),
+            ));
+        }
+        // The close-in weapon system's pedestal and the mount it trains on.
+        for (mesh, mat, at, scale) in [
+            (&drum, &iron, Vec3::new(0., 0.1, 0.), Vec3::new(0.62, 0.2, 0.62)),
+            (&drum, &pale, Vec3::new(0., 0.3, 0.), Vec3::new(0.5, 0.22, 0.5)),
+        ] {
+            commands.spawn((
+                AaGear { ciws: true },
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(mat.clone()),
+                Transform::from_translation(at).with_scale(scale),
+                Visibility::Hidden,
                 ChildOf(train),
             ));
         }
@@ -1699,6 +1898,7 @@ pub fn setup(
                 [(-0.68, 0.075, 1.05, &steel), (-1.22, 0.11, 0.12, &iron)]
             {
                 commands.spawn((
+                    AaGear { ciws: false },
                     Mesh3d(drum.clone()),
                     MeshMaterial3d(mat.clone()),
                     Transform::from_xyz(side, 0.02, z)
@@ -1708,6 +1908,7 @@ pub fn setup(
                 ));
             }
         }
+        ciws_gun(&mut commands, cradle, i, (&drum, &cube, &dome), (&ivory, &pale, &iron, &steel), &flare);
     }
     for (index, gate) in course.gates().iter().enumerate() {
         for (p, color) in gate.buoys().into_iter().zip([&red, &green]) {

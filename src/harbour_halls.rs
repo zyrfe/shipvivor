@@ -9,13 +9,18 @@ const MORTAR: Color = Color::srgb(0.72, 0.65, 0.52);
 
 impl Works {
     /// Runs of galvanized roofing from ridge to eave. Different sheets carry old repairs.
-    fn sheet_roof(&mut self, ridge: Vec2, eave: Vec2, z_span: f32, painted: Color) {
+    fn sheet_roof(&mut self, ridge: Vec2, eave: Vec2, z_span: f32, painted: Color, damaged: bool) {
         let v = Vec3::new;
         let p = |xz: Vec2, z: f32| v(xz.x, xz.y, z);
         let sign = (eave.x - ridge.x).signum();
         for i in 0..8 {
             let z = sign * z_span * (i as f32 / 4. - 1.);
             let next = z + sign * z_span / 4.;
+            if damaged && (2..5).contains(&i) {
+                // The torn sheets expose the rafters and charred loft floor.
+                self.girder(p(ridge, z), p(eave, next), 0.16, CHAR);
+                continue;
+            }
             let sheet = match (i + usize::from(sign > 0.)) % 8 {
                 2 => OLD_ZINC,
                 4 => TIN,
@@ -77,7 +82,7 @@ impl Works {
         );
     }
 
-    pub(super) fn cannery(&mut self) {
+    pub(super) fn cannery(&mut self, damaged: bool) {
         let v = Vec3::new;
         let x = -1.2;
         let eaves = 4.56;
@@ -85,10 +90,16 @@ impl Works {
         self.slab(v(2.36, 1.52, 0.), v(2.64, 2.64, 6.96), OXIDE);
         let ridge = Vec2::new(x, 6.24);
         for side in [-1., 1.] {
-            self.sheet_roof(ridge, Vec2::new(x + side * 2.48, eaves), 3.67, TIN);
+            self.sheet_roof(ridge, Vec2::new(x + side * 2.48, eaves), 3.67, TIN, damaged);
             self.gable_end(x, eaves, 2.25, 1.68, side * 3.48, RED_LEAD);
         }
-        self.sheet_roof(Vec2::new(1.03, 3.98), Vec2::new(3.87, 2.82), 3.69, OLD_ZINC);
+        self.sheet_roof(
+            Vec2::new(1.03, 3.98),
+            Vec2::new(3.87, 2.82),
+            3.69,
+            OLD_ZINC,
+            damaged,
+        );
 
         for side in [-1., 1.] {
             let z = side * 3.51;
@@ -141,7 +152,7 @@ impl Works {
         }
     }
 
-    pub(super) fn tidal_mill(&mut self) {
+    pub(super) fn tidal_mill(&mut self, damaged: bool) {
         let v = Vec3::new;
         let whitewash = Color::srgb(0.70, 0.70, 0.59);
         self.slab(v(0., 1.99, 0.), v(7.3, 3.56, 7.02), whitewash);
@@ -154,6 +165,10 @@ impl Works {
             for i in 0..8 {
                 let x = -3.83 + i as f32 * 0.958;
                 let nx = x + 0.958;
+                if damaged && bay == 1 && (1..6).contains(&i) {
+                    self.girder(v(x, lo, a), v(nx, high, b), 0.14, CHAR);
+                    continue;
+                }
                 self.quad(
                     [v(x, lo, a), v(x, high, b), v(nx, high, b), v(nx, lo, a)],
                     match (i + 2 * bay) % 6 {
@@ -211,14 +226,14 @@ impl Works {
         }
     }
 
-    pub(super) fn foundry_hall(&mut self) {
+    pub(super) fn foundry_hall(&mut self, damaged: bool) {
         let v = Vec3::new;
         let eaves = 4.96;
         self.slab(v(0., 2.61, 0.), v(7.28, 4.70, 7.07), BRICK);
         let ridge = Vec2::new(0., 6.96);
         for side in [-1., 1.] {
             self.gable_end(0., eaves, 3.64, 2., side * 3.54, BRICK);
-            self.sheet_roof(ridge, Vec2::new(side * 3.87, eaves), 3.78, IRON);
+            self.sheet_roof(ridge, Vec2::new(side * 3.87, eaves), 3.78, IRON, damaged);
             let z = side * 3.58;
             // Furnace light behind a great arched iron sash and a row of three draw doors.
             self.sash(v(0., 3.72, z), Vec3::X * side, 4.92, 1.78, FURNACE);

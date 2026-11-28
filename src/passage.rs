@@ -46,6 +46,13 @@ impl Passage {
         self
     }
 
+    /// The same waters with bases that moor the squadrons of round `round`, as a hard
+    /// first patrol sails them.
+    pub fn with_squadrons(mut self, round: usize) -> Self {
+        self.sector = self.sector.with_squadrons(round);
+        self
+    }
+
     /// These waters as charted for one run. The same run seed always gives the same chart,
     /// and each leg of a run gets its own. Every candidate is surveyed before it is used,
     /// and if none passes the stage's hand-set chart stands in.

@@ -38,28 +38,28 @@ impl Coast {
         }
     }
 
-    /// The level yard apron and the bluff behind it follow the port's land volumes on the
-    /// chart, whose tiers step up this dome. Reshape one and the other must follow.
+    /// Only the glacier rises above the coastal shelf. Harbour aprons are level.
     fn crest(self, p: Vec2) -> f32 {
         if self == Self::Landmark(LandmarkKind::Glacier) {
             // The ice cap rises to the high ground the lookouts see across the water. On
             // one side its glacier runs down to the sea and ends in a cliff of ice.
             let tongue = (1. - (p.y.atan2(p.x) / 0.6).powi(2)).max(0.);
-            let r = p.length() / (ISLAND_RADIUS * (0.74 + 0.2 * tongue));
+            let r = p.length() / (self.model_radius() * (0.74 + 0.2 * tongue));
             return 26.8 * (1. - r * r).max(0.).sqrt();
         }
-        if matches!(self, Self::Landmark(_)) {
-            return 0.;
+        0.
+    }
+
+    fn model_radius(self) -> f32 {
+        match self {
+            Self::Yard(_) => ISLAND_RADIUS,
+            _ => shipvivor_encounter::LANDMARK_MODEL_RADIUS,
         }
-        let q = (p - Vec2::new(-5., 7.)) / Vec2::new(12.7, 10.2);
-        let saddle = (1. - q.length_squared()).max(0.);
-        let bench = 0.5 + 0.5 * (p.x * 0.83 - p.y * 0.33).sin();
-        saddle * (5.05 + 1.55 * bench)
     }
 
     fn radius(self, a: f32) -> f32 {
         let shift = self.seed() as f32 * 0.28;
-        ISLAND_RADIUS
+        self.model_radius()
             * (0.923
                 + 0.055 * (3. * a + shift).cos()
                 + 0.036 * (7. * a - shift).sin()
@@ -70,7 +70,7 @@ impl Coast {
     fn height(self, p: Vec2) -> f32 {
         let a = p.y.atan2(p.x);
         if self == Self::IndustrialRock {
-            return industrial_profile(p.length() / ISLAND_RADIUS, a);
+            return industrial_profile(p.length() / self.model_radius(), a);
         }
         let r = p.length() / self.radius(a);
         // An airfield's island is levelled nearly to its edge for the field.
@@ -119,9 +119,9 @@ fn industrial_profile(r: f32, a: f32) -> f32 {
 
 pub(super) fn industrial_rock_scale(radius: f32, height: f32) -> Vec3 {
     Vec3::new(
-        radius / ISLAND_RADIUS,
+        radius / Coast::IndustrialRock.model_radius(),
         height / INDUSTRIAL_CREST,
-        radius / ISLAND_RADIUS,
+        radius / Coast::IndustrialRock.model_radius(),
     )
 }
 
@@ -132,7 +132,7 @@ pub(super) fn industrial_rock() -> Mesh {
         let i = i % FACES;
         let a = (i as f32 + 0.46 * (sample(i, ring as u32, 181) - 0.5)) * TAU / FACES as f32;
         let (r, h) = rock_section(ring, a);
-        (Vec2::from_angle(a) * (r * ISLAND_RADIUS))
+        (Vec2::from_angle(a) * (r * Coast::IndustrialRock.model_radius()))
             .extend(INDUSTRIAL_CREST * h)
             .xzy()
     };
@@ -223,7 +223,7 @@ pub(super) fn material(images: &mut Assets<Image>) -> StandardMaterial {
 
 // The foundry's dredged slots run from this wall to the sea, each this far either side
 // of its dock's slip, in the island frame.
-const END_WALL: f32 = 1.4;
+const END_WALL: f32 = 1.4 - shipvivor_encounter::QUAY_OFFSET;
 const SLOT_HALF: f32 = 3.3;
 
 /// The port and starboard walls of each dredged slot cut into this coast.
@@ -507,52 +507,6 @@ pub(super) fn mesh(coast: Coast) -> Mesh {
             hash(seed + i),
         );
     }
-    match coast {
-        Coast::Yard(_) => {
-            for i in 0..40 {
-                let p = Vec2::new(-5., 7.)
-                    + Vec2::new(
-                        (sample(i, 0, seed) - 0.5) * 22.,
-                        (sample(i, 1, seed) - 0.5) * 17.,
-                    );
-                if coast.crest(p) < 0.95 {
-                    continue;
-                }
-                let h = coast.height(p);
-                let size = 0.8 + 2.5 * sample(i, 2, seed);
-                out.slab(
-                    p.extend(h - 0.63).xzy(),
-                    Vec3::new(size, 1.25, size * 0.62),
-                    0.68,
-                    hash(seed + i),
-                );
-            }
-            for (i, (x, z, h)) in [
-                (-10., 6., 6.7),
-                (-11.9, 8.8, 4.6),
-                (-7.2, 10., 5.4),
-                (-5., 11.3, 3.8),
-                (0.4, 11., 4.6),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let p = Vec2::new(x, z);
-                out.pine(p.extend(coast.height(p) - 0.18).xzy(), h, seed + i as u32);
-            }
-        }
-        // A small island's pines, stacks and lighthouse stand apart from its ground, so
-        // that each can be brought down: see `pine` and `stack_tier`.
-        Coast::Landmark(
-            LandmarkKind::Pines
-            | LandmarkKind::Stacks
-            | LandmarkKind::Beacon
-            | LandmarkKind::Glacier
-            | LandmarkKind::Mainland
-            | LandmarkKind::Airfield,
-        )
-        | Coast::IndustrialRock => {}
-    }
     surfaces::weathered_mesh(out.facets, 5.6)
 }
 
@@ -599,7 +553,11 @@ pub(crate) fn shoals(battle: &shipvivor_encounter::Battle) -> (Image, Vec4) {
         .iter()
         .map(|p| {
             (
-                Coast::Yard(Harbour::for_factories(p.factories().len())),
+                Coast::Yard(if p.airfield().is_some() {
+                    Harbour::Cannery
+                } else {
+                    Harbour::for_factories(p.works_count())
+                }),
                 p.body,
                 ISLAND_RADIUS,
                 1.,
@@ -675,7 +633,7 @@ pub(crate) fn shoals(battle: &shipvivor_encounter::Battle) -> (Image, Vec4) {
             }
             continue;
         }
-        let to_local = Mat2::from_angle(-body.heading) * (ISLAND_RADIUS / radius);
+        let to_local = Mat2::from_angle(-body.heading) * (coast.model_radius() / radius);
         let cut = slots(coast);
         for z in first.y..end.y {
             for x in first.x..end.x {
@@ -736,7 +694,9 @@ mod tests {
         let (map, chart) = shoals(&battle);
         let depth_sample = |across: f32| {
             let front = foundry.body.forward();
-            let world = foundry.body.pos + front * 6. + front.perp() * across;
+            let world = foundry.body.pos
+                + front * (6. + shipvivor_encounter::QUAY_OFFSET)
+                + front.perp() * across;
             let size = map.size();
             let pixel = ((world - chart.xy()) * chart.zw() * size.as_vec2()).as_uvec2();
             map.data.as_ref().unwrap()[(pixel.y * size.x + pixel.x) as usize] as f32 * (12. / 255.)

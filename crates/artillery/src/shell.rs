@@ -31,10 +31,9 @@ impl MainShell {
         let rank = f32::from(self.velocity);
         360. + 360. * rank / (3. + rank)
     }
-    /// Metres the round carries before it comes down. A faster round carries farther,
-    /// in step with its muzzle speed.
+    /// Game range gains twice the fractional speed bonus from velocity fittings.
     pub fn reach(self) -> f32 {
-        STOCK_REACH * self.speed() / Self::STOCK.speed()
+        STOCK_REACH * (1. + 2. * (self.speed() / Self::STOCK.speed() - 1.))
     }
     /// Bore relative to the six-inch barrel model.
     pub fn scale(self) -> f32 {

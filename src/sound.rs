@@ -235,7 +235,14 @@ pub struct Surroundings {
     /// When the repair party next takes up a tool, and how many it has taken up.
     mending: f32,
     tools: u64,
+    /// The voyage's seconds before which no other close-in weapon system's burst is
+    /// voiced: her mounts open together, and one BRRRT for them all keeps the mixer's
+    /// voices for everything else.
+    gatling_quiet: f32,
 }
+
+/// Seconds after one close-in weapon system's burst is voiced before another may be.
+const GATLING_SPACING: f32 = 0.3;
 
 /// A share from 0 to 1 that is the same for the same `seed`.
 fn chance(seed: u64) -> f32 {
@@ -547,15 +554,25 @@ pub fn report(
     for fx in battle.effects().iter().filter(|fx| fx.age == 0.) {
         let sound = match fx.kind {
             EffectKind::Muzzle(Battery::Main) => Sound::MainGun,
+            EffectKind::Rail { .. } => Sound::RailShot,
             EffectKind::Muzzle(
                 Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft,
             ) => Sound::SecondaryGun,
             // Her light AA is a pom-pom, heard by its beat: the player knows by ear
             // that she is fighting aircraft.
             EffectKind::Muzzle(Battery::AntiAir) => Sound::PomPom,
+            // Her close-in weapon systems rip: a burst is heard as it opens, once
+            // for mounts opening together.
+            EffectKind::Muzzle(Battery::Ciws) if voyage < around.gatling_quiet => continue,
+            EffectKind::Muzzle(Battery::Ciws) => {
+                around.gatling_quiet = voyage + GATLING_SPACING;
+                Sound::Ciws
+            }
             EffectKind::Muzzle(Battery::Raider) => Sound::RaiderGun,
             EffectKind::Muzzle(Battery::Shore) => Sound::ShoreGun,
             EffectKind::Muzzle(Battery::Heavy) => Sound::HeavyGun,
+            EffectKind::Muzzle(Battery::Bombard) => Sound::Bombard,
+            EffectKind::Bombarded => Sound::BombardBurst,
             EffectKind::Splash => Sound::Splash,
             EffectKind::Column => Sound::Column,
             EffectKind::Felled(_) => Sound::Collapse,
@@ -576,7 +593,7 @@ pub fn report(
             | EffectKind::StrakeLost(..)
             | EffectKind::Flak => Sound::Burst,
             // A stricken aircraft is heard when it meets the water.
-            EffectKind::Downed(_) => continue,
+            EffectKind::Downed(_) | EffectKind::Shredded(_) => continue,
             EffectKind::Armor {
                 outcome: Impact::Bounced,
                 ..
@@ -588,7 +605,7 @@ pub fn report(
             EffectKind::Armor { .. } => Sound::Burst,
             EffectKind::Wreck(_) => Sound::Wreck,
             // A factory crumbles. The gantry takes the whole yard down with it.
-            EffectKind::Demolition { dock: false } => Sound::Collapse,
+            EffectKind::Demolition { dock: false } => Sound::BrickFall,
             EffectKind::Demolition { dock: true } => Sound::Ruin,
             EffectKind::Torpedoed => Sound::Torpedoed,
             // A slab off an ice shelf comes apart like a glacier's front. Lesser ice cracks.
@@ -602,7 +619,7 @@ pub fn report(
         });
         // The ship's own guns are felt through the deck before they are heard.
         let felt = match fx.kind {
-            EffectKind::Muzzle(Battery::Main) => Sound::Recoil,
+            EffectKind::Muzzle(Battery::Main) | EffectKind::Rail { .. } => Sound::Recoil,
             EffectKind::Muzzle(Battery::Secondary) => Sound::Kick,
             // A base destroyed is cheered at once, and the chain's call waits for the
             // fanfare. Its fall is heard when it arrives.
@@ -899,7 +916,11 @@ pub fn report(
     }
     // A shell's velocity is how far it came since the last tick. One fired this tick
     // is first heard on the next.
-    let shells = battle.shots().iter().map(|shot| {
+    // A close-in weapon system's rounds go twenty a second from each mount: its burst
+    // is heard whole, and its rounds are not followed one by one.
+    let shells = (battle.shots().iter())
+        .filter(|shot| shot.battery != Battery::Ciws)
+        .map(|shot| {
         let position = shot.position();
         let before = aloft.iter().find(|(id, _)| *id == shot.body.id);
         if let Some(&(_, before)) = before.filter(|(_, before)| dt > 0. && *before != position) {
@@ -908,9 +929,13 @@ pub fn report(
                 Battery::Shore => 1.2,
                 // A heavy shell's rush is deep and carries.
                 Battery::Heavy => 2.6,
+                // Her bombard's shell is the heaviest thing in the air.
+                Battery::Bombard => 3.,
                 Battery::Raider => 0.7,
                 Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft => 0.4,
                 Battery::AntiAir => 0.25,
+                // Filtered out above: a gatling's rounds are too many to follow.
+                Battery::Ciws => 0.1,
             };
             board.cues.send(Cue::Shell {
                 serial: shot.body.id,

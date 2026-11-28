@@ -16,6 +16,8 @@ pub enum LandmarkKind {
     /// Its heading points out from the shore, and its runway runs across that.
     Airfield,
 }
+/// Radius in metres at which landmark meshes and their feature locations are modelled.
+pub const LANDMARK_MODEL_RADIUS: f32 = 26.;
 /// Height of the sea cliff round a piece of the mainland, in metres.
 pub const MAINLAND_CLIFF: f32 = 7.;
 /// Share of a mainland piece's radius under its high ground.
@@ -51,7 +53,7 @@ pub enum FeatureKind {
 }
 
 /// Where one of an island's features stands and how big it is. Its place is in the
-/// island's own frame at [`super::ISLAND_RADIUS`], before the island's heading turns it
+/// island's own frame at [`super::LANDMARK_MODEL_RADIUS`], before the island's heading turns it
 /// and its size spreads it. The view builds its models from the same plan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Site {
@@ -190,7 +192,7 @@ pub struct Landmark {
 }
 impl Landmark {
     pub fn new(body: Body, radius: f32, kind: LandmarkKind) -> Self {
-        let spread = radius / super::ISLAND_RADIUS;
+        let spread = radius / LANDMARK_MODEL_RADIUS;
         let turn = Vec2::from_angle(body.heading);
         let features = (kind.sites().into_iter())
             .map(|site| Feature {

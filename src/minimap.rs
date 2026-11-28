@@ -178,6 +178,9 @@ pub struct ChartImage(pub Handle<Image>);
 /// its own width.
 #[derive(Component)]
 pub struct ChartFace;
+/// The chart's face on the pause screen, large, which the teletype leaves alone.
+#[derive(Component)]
+pub struct PauseChart;
 
 fn blank(pixels: u32) -> Image {
     Image::new_fill(
@@ -317,23 +320,26 @@ struct Chart<'a> {
     /// Chart units to the canvas's pixels.
     to_pixels: Transform,
     center: Vec2,
+    /// Metres each chart unit spans: [`METRES_PER_UNIT`], or more under search radar.
+    metres_per_unit: f32,
     /// Coverage of land and ice, laid down with the coast, so her rings can take a dark
     /// ink over light ground.
     ground: Mask,
 }
 impl<'a> Chart<'a> {
-    fn new(pixels: &'a mut [u8], size: u32, center: Vec2) -> Option<Self> {
+    fn new(pixels: &'a mut [u8], size: u32, center: Vec2, span: f32) -> Option<Self> {
         let scale = size as f32 / SIZE;
         Some(Self {
             canvas: PixmapMut::from_bytes(pixels, size, size)?,
             to_pixels: Transform::from_scale(scale, scale),
             center,
+            metres_per_unit: METRES_PER_UNIT * span,
             ground: Mask::new(size, size)?,
         })
     }
 
     fn project(&self, pos: Vec2) -> Vec2 {
-        (pos - self.center) / METRES_PER_UNIT + Vec2::splat(SIZE / 2.)
+        (pos - self.center) / self.metres_per_unit + Vec2::splat(SIZE / 2.)
     }
 
     fn keep_on_chart(&self, point: Vec2, margin: f32) -> Vec2 {
@@ -512,7 +518,7 @@ impl<'a> Chart<'a> {
             let points: Vec<Vec2> = (0..=steps)
                 .map(|i| {
                     let angle = bearing + ENEMY_ARC_HALF * (2. * i as f32 / steps as f32 - 1.);
-                    centre + shipvivor_compass::direction(angle) * reach / METRES_PER_UNIT
+                    centre + shipvivor_compass::direction(angle) * reach / self.metres_per_unit
                 })
                 .collect();
             if raider.bears_on(player) {
@@ -535,7 +541,7 @@ impl<'a> Chart<'a> {
             (rings.secondaries, SECONDARY_INKS, SECONDARY_TINT),
         ] {
             let strength = (tint * (1. + RING_GLOW * swing.glow())).min(1.);
-            self.halo(middle, swing.shown() / METRES_PER_UNIT, inks, strength);
+            self.halo(middle, swing.shown() / self.metres_per_unit, inks, strength);
         }
     }
 
@@ -625,7 +631,7 @@ impl<'a> Chart<'a> {
             } else {
                 LAND
             };
-            self.ground_disc(c, island.radius / METRES_PER_UNIT, ground);
+            self.ground_disc(c, island.radius / self.metres_per_unit, ground);
             // A lighthouse shows its light until it is brought down.
             if island.kind == shipvivor_encounter::LandmarkKind::Beacon
                 && island.features.iter().all(|tower| tower.standing())
@@ -640,13 +646,13 @@ impl<'a> Chart<'a> {
             .filter(|b| b.radius >= shipvivor_encounter::AVOIDED_RADIUS)
         {
             let c = self.project(berg.body.pos);
-            self.ground_disc(c, berg.radius / METRES_PER_UNIT, ICE);
+            self.ground_disc(c, berg.radius / self.metres_per_unit, ICE);
         }
         for port in battle.ports() {
             let c = self.project(port.body.pos);
-            self.ground_disc(c, ISLAND_RADIUS / METRES_PER_UNIT, LAND);
+            self.ground_disc(c, ISLAND_RADIUS / self.metres_per_unit, LAND);
             for (at, radius, _) in port.industrial_rocks() {
-                self.ground_disc(self.project(at), radius / METRES_PER_UNIT, LAND);
+                self.ground_disc(self.project(at), radius / self.metres_per_unit, LAND);
             }
             // Grey once wrecked, red while a dock burns or lies down, white while the
             // base has no steel anywhere, and gold while it builds.
@@ -683,7 +689,7 @@ impl<'a> Chart<'a> {
                 // dots brighten while it is ranging on her.
                 if let Some(plot) = gun.ranging() {
                     let ink = if plot.ranging() { ENEMY } else { REACH };
-                    self.dotted(at, gun.reach() / METRES_PER_UNIT, 5., ink);
+                    self.dotted(at, gun.reach() / self.metres_per_unit, 5., ink);
                 }
             }
         }
@@ -822,7 +828,7 @@ pub fn update(
     helm: Res<PlayerHelm>,
     battle: Res<Encounter>,
     time: Res<Time>,
-    face: Query<&ComputedNode, With<ChartFace>>,
+    face: Query<&ComputedNode, Or<(With<ChartFace>, With<PauseChart>)>>,
     mut rings: Local<Option<Rings>>,
     mut last: Local<Option<(Stage, f32)>>,
 ) {
@@ -843,14 +849,18 @@ pub fn update(
     ) {
         *rings = None;
     }
-    if screen != Screen::Sailing {
+    // Paused, the chart stands still, and is drawn again only to fit its larger face.
+    let paused = screen == Screen::Paused;
+    if screen != Screen::Sailing && !paused {
         *last = None;
         return;
     }
     let reach = Rings::reach(&run, &battle);
     let was_moving = rings.as_ref().is_some_and(Rings::moving);
     let rings = rings.get_or_insert_with(|| Rings::settled(reach));
-    rings.follow(reach, time.delta_secs());
+    if !paused {
+        rings.follow(reach, time.delta_secs());
+    }
     // The image follows the face's size on screen, one pixel to one.
     let pixels = face_pixels(face.iter().next());
     let resized = images
@@ -860,7 +870,7 @@ pub fn update(
         *image = blank(pixels);
     }
     // An easing ring is redrawn every frame, and once more as it arrives.
-    let easing = was_moving || rings.moving();
+    let easing = !paused && (was_moving || rings.moving());
     if !easing
         && !resized
         && last.is_some_and(|(stage, time)| {
@@ -872,7 +882,8 @@ pub fn update(
     *last = Some((run.stage, run.elapsed));
     if let Some(mut image) = images.get_mut(&chart.0)
         && let Some(data) = image.data.as_mut()
-        && let Some(mut chart) = Chart::new(data, pixels, helm.position)
+        // Her search radar draws the chart farther out.
+        && let Some(mut chart) = Chart::new(data, pixels, helm.position, run.fittings.chart_span())
     {
         chart.draw(&helm, &battle, rings);
     }
@@ -893,7 +904,7 @@ mod tests {
     }
 
     fn chart_of(pixels: &mut [u8], ground: Option<Ink>) -> Chart<'_> {
-        let mut chart = Chart::new(pixels, PIXELS, Vec2::ZERO).unwrap();
+        let mut chart = Chart::new(pixels, PIXELS, Vec2::ZERO, 1.).unwrap();
         let [r, g, b, a] = ground.unwrap_or(WATER);
         chart.canvas.fill(tiny_skia::Color::from_rgba8(r, g, b, a));
         if ground.is_some() {

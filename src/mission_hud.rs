@@ -354,7 +354,7 @@ fn bearing_text(port: &Port, i: usize, player: Vec2, view_bearing: f32) -> Strin
         count(port.live_docks(), port.docks().len(), "dock", "docks"),
         count(
             port.live_factories(),
-            port.factories().len(),
+            port.production_works().len(),
             "factory",
             "factories"
         )

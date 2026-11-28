@@ -144,6 +144,9 @@ pub struct AntiAir {
     pub reload: f32,
     /// Metres out to which the crew engages.
     pub range: f32,
+    /// The mounts are the light cruiser's close-in weapon systems: radar-laid gatlings
+    /// that hose a stream of rounds in bursts, in place of the pom-poms' fused bursts.
+    pub ciws: bool,
 }
 impl AntiAir {
     /// The pair Breakwater is built with, on her bridge wings.
@@ -152,6 +155,7 @@ impl AntiAir {
         damage: 1,
         reload: 1.1,
         range: 280.,
+        ciws: false,
     };
     /// No guns at all, with the stock pair's figures.
     pub const NONE: Self = Self {

@@ -245,3 +245,49 @@ fn the_base_falls_only_once_its_hangars_are_down_with_its_dock_and_factories() {
     }
     assert!(b.ports[i].wrecked());
 }
+
+/// Aircraft downed and attacks the airfield's wings got away at her, lying 700 m off a
+/// roused field for `seconds` with `fit` aboard.
+fn against_the_wings(fit: AntiAir, seconds: f32) -> (u16, usize) {
+    let (mut b, i) = airfield_sector();
+    b.fit_anti_air(fit);
+    let orders = off_the_field(&b, i, 700.);
+    b.ports[i].rouse(0.);
+    let (mut downed, mut released, mut bombs) = (0, 0, 0);
+    let mut fish: Vec<u64> = Vec::new();
+    sail(&mut b, &orders, seconds, |b, events| {
+        downed += events.planes_downed;
+        released += b.bombs.len().saturating_sub(bombs);
+        bombs = b.bombs.len();
+        for t in b.torpedoes.iter().filter(|t| t.hostile()) {
+            if !fish.contains(&t.body.id) {
+                fish.push(t.body.id);
+                released += 1;
+            }
+        }
+    });
+    (downed, released)
+}
+
+#[test]
+fn close_in_weapon_systems_cut_an_airfields_wings_down_before_they_strike() {
+    // Pom-poms on their stock reach: some of the wings get their bombs and torpedoes
+    // away before they fall, a built-up battery or a thin one alike.
+    let pom_poms = AntiAir {
+        mounts: 6,
+        ..AntiAir::STOCK
+    };
+    let (pom_downed, pom_released) = against_the_wings(pom_poms, 150.);
+    assert!(pom_released > 0, "{pom_released}");
+    // The same mounts rebuilt as close-in weapon systems, as the yard first offers them
+    // (stock rounds, half as far again): every wing is cut down before it strikes.
+    let ciws = AntiAir {
+        reload: 0.05,
+        range: 1.5 * pom_poms.range,
+        ciws: true,
+        ..pom_poms
+    };
+    let (ciws_downed, ciws_released) = against_the_wings(ciws, 150.);
+    assert_eq!(ciws_released, 0);
+    assert!(ciws_downed >= pom_downed, "{ciws_downed} against {pom_downed}");
+}

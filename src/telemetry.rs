@@ -842,8 +842,10 @@ impl RunLog {
                 EffectKind::Muzzle(Battery::Shore) => self.bump(|t| t.shore_fire += 1),
                 EffectKind::Muzzle(Battery::Heavy) => self.bump(|t| t.heavy_fire += 1),
                 EffectKind::Muzzle(Battery::Aircraft) => self.bump(|t| t.air_fire += 1),
-                EffectKind::Muzzle(Battery::AntiAir) => self.bump(|t| t.aa_fired += 1),
-                EffectKind::Downed(frame) => {
+                EffectKind::Muzzle(Battery::AntiAir | Battery::Ciws) => {
+                    self.bump(|t| t.aa_fired += 1)
+                }
+                EffectKind::Downed(frame) | EffectKind::Shredded(frame) => {
                     self.bump(|t| t.planes += 1);
                     let place = whereabouts(helm, fx.body.pos);
                     self.write("shot down", format!("{frame:?} {place}"));
@@ -1897,7 +1899,7 @@ mod tests {
             "the title is not a run"
         );
         let mut keys = w.resource_mut::<ButtonInput<KeyCode>>();
-        keys.press(KeyCode::Enter);
+        keys.press(KeyCode::KeyN);
         w.run_schedule(PreUpdate);
         w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
         sail(w, 1.);
