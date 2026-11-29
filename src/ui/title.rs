@@ -83,7 +83,7 @@ pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
         (
             Action::Options,
             "Options",
-            "Choose how the ship earns experience",
+            "Adjust mouse sensitivity, rewards and playtest options",
             "O",
         ),
         (

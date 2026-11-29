@@ -5,6 +5,7 @@ pub(crate) mod exercise;
 pub(crate) mod feedback;
 pub(crate) mod options;
 pub(crate) mod passage_chart;
+pub(crate) mod settings;
 mod title;
 pub(crate) mod wardroom;
 use crate::state::{Campaign, Encounter, PlayerHelm, Screen, TrialCourse};
@@ -374,6 +375,10 @@ pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiSc
         .clamp(0.45, 1.);
     let size = if screen == Screen::PassageMap {
         passage_chart::reading_scale(window.size())
+    } else if screen == Screen::Options {
+        // Fit all settings above the panel's eight-percent bottom margin, with the
+        // same clearance at the top on shorter windows.
+        bridge_scale.min(window.height() * 0.84 / options::PAGE_HEIGHT)
     } else if matches!(screen, Screen::Drydock(_)) {
         // The yard's panels grow on a large screen, so its controls stay easy to hit.
         (window.width() / 2000.)
@@ -1078,6 +1083,7 @@ pub fn rebuild_screen(
         Screen::Paused => {
             text(&mut cmd, panel, run.stage.mission().name, 26., ink());
             text(&mut cmd, panel, pause_note(&run), 16., pale());
+            settings::show(&mut cmd, panel);
             action(
                 &mut cmd,
                 panel,
