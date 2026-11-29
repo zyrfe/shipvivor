@@ -190,6 +190,7 @@ impl Plugin for GamePlugin {
                         .pipe(ui::career::choose)
                         .pipe(ui::feedback::rate)
                         .pipe(apply_action),
+                    ui::settings::adjust,
                     engine_orders,
                     camera::mouse_look,
                     aim_guns,
@@ -269,7 +270,7 @@ impl Plugin for GamePlugin {
                         dockyard::open,
                         ui::rebuild_screen,
                         ui::customise::refresh,
-                        ui::options::refresh,
+                        (ui::options::refresh, ui::settings::refresh),
                         ui::feedback::light,
                         dockyard::dimension,
                         dockyard::place,

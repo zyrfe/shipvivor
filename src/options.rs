@@ -1,4 +1,4 @@
-//! Game options, set from the title's options screen and kept between launches.
+//! Game options, set from the title or pause menu and kept between launches.
 use bevy::prelude::*;
 use shipvivor_encounter::Rewards;
 use std::path::{Path, PathBuf};
@@ -11,6 +11,8 @@ pub struct GameOptions {
     /// Whether the yard after each round and the report at the end of a run ask for
     /// four quick playtest scores. See [`crate::feedback`].
     pub feedback: bool,
+    /// Mouse look and aim adjustment, as a percentage of the original sensitivity.
+    pub mouse_sensitivity: u16,
 }
 
 impl GameOptions {
@@ -18,7 +20,23 @@ impl GameOptions {
     pub const STOCK: Self = Self {
         rewards: Rewards::Direct,
         feedback: true,
+        mouse_sensitivity: 100,
     };
+
+    pub const MOUSE_MIN: u16 = 5;
+    pub const MOUSE_MAX: u16 = 300;
+    pub const MOUSE_STEP: u16 = 5;
+
+    /// Clamp and snap both slider and button input to five-percent steps.
+    pub fn set_mouse_sensitivity(&mut self, percent: u16) {
+        let bounded = percent.clamp(Self::MOUSE_MIN, Self::MOUSE_MAX);
+        self.mouse_sensitivity =
+            ((bounded + Self::MOUSE_STEP / 2) / Self::MOUSE_STEP) * Self::MOUSE_STEP;
+    }
+
+    pub fn mouse_multiplier(&self) -> f32 {
+        f32::from(self.mouse_sensitivity) / 100.
+    }
 
     /// One `key = value` line per option.
     fn code(&self) -> String {
@@ -27,7 +45,10 @@ impl GameOptions {
             Rewards::Packages => "packages",
         };
         let feedback = if self.feedback { "on" } else { "off" };
-        format!("rewards = {rewards}\nfeedback = {feedback}\n")
+        format!(
+            "rewards = {rewards}\nfeedback = {feedback}\nmouse_sensitivity = {}\n",
+            self.mouse_sensitivity
+        )
     }
 
     /// Options from their lines. A line that is not understood keeps the stock choice.
@@ -42,6 +63,11 @@ impl GameOptions {
                 ("rewards", "packages") => options.rewards = Rewards::Packages,
                 ("feedback", "on") => options.feedback = true,
                 ("feedback", "off") => options.feedback = false,
+                ("mouse_sensitivity", value) => {
+                    if let Ok(percent) = value.parse() {
+                        options.set_mouse_sensitivity(percent);
+                    }
+                }
                 _ => {}
             }
         }
@@ -100,7 +126,11 @@ mod tests {
         assert_eq!(GameOptions::default().rewards, Rewards::Direct);
         for rewards in [Rewards::Direct, Rewards::Packages] {
             for feedback in [true, false] {
-                let options = GameOptions { rewards, feedback };
+                let options = GameOptions {
+                    rewards,
+                    feedback,
+                    ..GameOptions::STOCK
+                };
                 assert_eq!(GameOptions::parse(&options.code()), options);
             }
         }
@@ -121,12 +151,39 @@ mod tests {
     }
 
     #[test]
+    fn mouse_sensitivity_loads_old_options_and_bounds_saved_values() {
+        assert_eq!(
+            GameOptions::parse("rewards = packages").mouse_sensitivity,
+            100
+        );
+        for percent in (GameOptions::MOUSE_MIN..=GameOptions::MOUSE_MAX).step_by(5) {
+            let options = GameOptions {
+                mouse_sensitivity: percent,
+                ..GameOptions::STOCK
+            };
+            assert_eq!(GameOptions::parse(&options.code()), options);
+        }
+        for (value, expected) in [
+            ("garbage", 100),
+            ("-5", 100),
+            ("0", 5),
+            ("101", 100),
+            ("103", 105),
+            ("999", 300),
+        ] {
+            let options = GameOptions::parse(&format!("mouse_sensitivity = {value}"));
+            assert_eq!(options.mouse_sensitivity, expected);
+        }
+    }
+
+    #[test]
     fn options_are_kept_in_their_file() {
         let folder = std::env::temp_dir().join(format!("shipvivor-options-{}", std::process::id()));
         let path = folder.join("deeper").join("options.txt");
         let packages = GameOptions {
             rewards: Rewards::Packages,
             feedback: false,
+            mouse_sensitivity: 65,
         };
         keep_at(&path, &packages).unwrap();
         let kept = GameOptions::parse(&std::fs::read_to_string(&path).unwrap());

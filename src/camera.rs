@@ -724,6 +724,7 @@ pub fn mouse_look(
     input: (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>),
     time: Res<Time>,
     run: Res<Campaign>,
+    options: Res<crate::options::GameOptions>,
     navigation: (Res<PlayerHelm>, Res<crate::state::Encounter>),
     window: Single<(&Window, &CursorOptions)>,
     mut view: ResMut<ShipView>,
@@ -735,7 +736,7 @@ pub fn mouse_look(
     let captured = run.under_way() && window.focused && cursor.grab_mode == CursorGrabMode::Locked;
     // A backend can deliver a warp as raw motion on the first frame after locking.
     let delta = if captured && view.had_capture {
-        motion.delta
+        motion.delta * options.mouse_multiplier()
     } else {
         Vec2::ZERO
     };
@@ -852,6 +853,74 @@ pub fn lens_clearance(pose: &Transform, projection: &Projection, at: Vec3, reach
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_sensitivity_scales_both_axes_in_free_scope_and_pinned_aim() {
+        use crate::{options::GameOptions, state::Encounter};
+        let mut app = App::new();
+        app.init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Time>()
+            .init_resource::<PlayerHelm>()
+            .init_resource::<Encounter>()
+            .init_resource::<GameOptions>()
+            .insert_resource(Campaign::new(Mode::Trial))
+            .add_systems(Update, mouse_look);
+        let w = app.world_mut();
+        w.spawn((
+            Window::default(),
+            CursorOptions {
+                grab_mode: CursorGrabMode::Locked,
+                ..default()
+            },
+        ));
+        let quarry = Quarry::Ship(w.resource::<Encounter>().raiders()[0].body.id);
+        let motion = Vec2::new(2., -1.);
+        w.resource_mut::<AccumulatedMouseMotion>().delta = motion;
+        for scoped in [false, true] {
+            for pinned in [false, true] {
+                let mut stock = Vec3::ZERO;
+                for percent in [100, 50, 200] {
+                    w.resource_mut::<GameOptions>()
+                        .set_mouse_sensitivity(percent);
+                    w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+                    w.resource_mut::<ButtonInput<MouseButton>>().reset_all();
+                    if scoped {
+                        w.resource_mut::<ButtonInput<KeyCode>>()
+                            .press(KeyCode::ShiftLeft);
+                    }
+                    if pinned {
+                        w.resource_mut::<ButtonInput<MouseButton>>()
+                            .press(MouseButton::Right);
+                    }
+                    let offset = Vec3::Y * 5.;
+                    let mut view = ShipView::default();
+                    view.had_capture = true;
+                    view.zoom = if scoped { 1. } else { 0. };
+                    view.lock = pinned.then_some(TargetLock { quarry, offset });
+                    let depression = view.depression;
+                    w.insert_resource(view);
+                    w.run_schedule(Update);
+                    let view = w.resource::<ShipView>();
+                    let moved = if pinned {
+                        view.lock.unwrap().offset - offset
+                    } else {
+                        Vec3::new(view.bearing, view.depression - depression, 0.)
+                    };
+                    if percent == 100 {
+                        stock = moved;
+                        assert!(stock.length() > 0.);
+                        if !scoped && !pinned {
+                            assert!(stock.abs_diff_eq((motion * LOOK_PER_PIXEL).extend(0.), 1e-6));
+                        }
+                    }
+                    assert!(moved.abs_diff_eq(stock * (f32::from(percent) / 100.), 1e-5));
+                }
+            }
+        }
+    }
 
     #[test]
     fn orbit_wraps_and_the_sight_stays_above_water_at_both_pitch_limits() {

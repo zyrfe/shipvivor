@@ -1,10 +1,11 @@
-//! The options screen, opened from the title over the same cruise. It holds whether
-//! experience comes straight from what the ship sinks and wrecks, or from the packages the
-//! wrecks leave to tow in, and, where the dev tools log runs, whether rounds and runs end
-//! by asking for playtest feedback.
+//! Options over the title's cruise: mouse sensitivity, how the ship earns experience,
+//! and, where the dev tools log runs, whether to ask for playtest feedback.
 use super::*;
 use crate::options::GameOptions;
 use shipvivor_encounter::Rewards;
+
+/// Room for the mouse controls and both groups of choices, including wrapped details.
+pub(super) const PAGE_HEIGHT: f32 = 800.;
 
 /// Each way experience can come aboard, as the options screen offers it, with its key.
 pub(super) const REWARDS: [(Rewards, &str, &str); 2] = [
@@ -103,6 +104,7 @@ pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
         ChildOf(panel),
     ));
 
+    settings::show(cmd, panel);
     let (mut choices, mut kind) = (panel, None);
     for (i, (action, label, detail)) in every_choice().enumerate() {
         // Each kind of choice under its own heading.

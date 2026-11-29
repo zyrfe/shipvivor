@@ -23,13 +23,15 @@ Breakwater’s captain stands on the forecastle as the ship cruises past the tit
 | 1–9 at sea | Pick out the main turret with that number. Turrets are numbered from the bow, port before starboard. Press the same number again to let it go. |
 | Z | Step the picked-out turret, or every turret when none is picked out, through **MANUAL**, **SCOPE** and **AUTO** (see the main battery board below). |
 | Tab | Unroll the passage chart during a patrol. Tap again to roll it up and resume sailing. |
-| Esc | Pause a patrol, resume from pause, or return to the title from the trial, the debrief or the customise screen. |
+| Esc | Pause a patrol, resume from pause, or return to the title from the trial, the debrief or the customise screen. The pause menu's **Settings** include mouse sensitivity. |
 | Enter / 1–3 | Start a run / choose a field fitting or route. In drydock, a click on a refit or 1–9 orders it at once and books its points; refits the yard can't make take no click. The arrow keys pick one out to read its figures first, and Enter orders it. With nothing picked out, Enter does what the big button does: locks in the orders, then sails, banking points left over. **Backspace** takes back the last order. Menu choices are also clickable. |
 | Click / [ ] in drydock | Select a section of the ship. Hovering over her names each section. Click a refit to pick it out and read its figures, and click it again to order it. Click an order listed under a section to take it back. Drag a module from the yard's stock onto her, or click it and then click her. **Esc** clears the pick or drops a carried module. |
 | R | Reset the helm trial. On the customise screen, spin for a random flag. |
 | X | At the title, open test mode's list of seas. There, 1–7 choose the round and G the grade. |
 | M | From pause, end the run and return to the title. In test mode's yard, go back to the list of seas with the ship kept. |
 | Y | From pause in test mode, break off the sortie and return to its yard. |
+
+**Mouse sensitivity** is available in the Escape menu's Settings and the title's Options. Use the −5% / +5% buttons, the left / right arrow keys, or drag the slider from 5% to 300% in 5% steps. **Reset** restores 100%, the original sensitivity. It applies to free look, the scope and right-drag aim adjustment, and is saved between launches.
 
 Each main mount has a labelled sight circle showing where that particular gun is pointing at the selected range. Pan with the trigger released to lay the guns in advance. A green circle is ready, amber is training, blue is reloading, and grey means the ship is in the way. Each fitted barrel has a pip beside the circle. An arrow at the edge of the view indicates an offscreen mount. The same markers follow the zoomed sight. Beside the sight a rangefinder reads the distance from the ship to whatever lies under the crosshair, whether sea, shore, a base, a gun or a ship, and how many seconds the slowest main round in reach takes to get there. Past every gun's reach it reads the distance alone, in grey, and it goes blank when the sight is on open sky. It is hidden in torpedo view.
 
