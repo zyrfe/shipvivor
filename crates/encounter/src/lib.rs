@@ -16,10 +16,19 @@ pub use survey::{Defect, GATE_HALF_WIDTH, Metrics, Survey};
 mod supply;
 pub use supply::{
     COASTER_INTERVAL, COASTER_LIMIT, DRYDOCK_STORES, FACTORY_STORES, MOORED_COASTERS, Package,
-    Rewards, TOW_RANGE,
+    Rewards, SUPPLY_FIRST, SUPPLY_INTERVAL, SUPPLY_ISSUE, TOW_RANGE,
 };
 mod fleet;
-pub use fleet::{COASTER_CARGO, EnemyClass, EnemyGun, FREIGHTER_CARGO, Profile, Raider};
+pub use fleet::{
+    ARMED_DAMAGE, ARMED_RELOAD, COASTER_CARGO, EnemyClass, EnemyGun, FREIGHTER_CARGO,
+    FUELLED_SPEED, Profile, Raider,
+};
+mod magazine;
+pub use magazine::{MAGAZINE_BLAST, MagazineBlast, blast_share};
+mod oil;
+pub use oil::{BURN_TIME, SLICK_SPREAD, SLICK_START, Slick};
+mod pall;
+pub use pall::{SOOT_LIFE, SOOT_SIZE, Soot, blindness, smoke_between};
 mod weight;
 pub use weight::Weight;
 mod doctrine;
@@ -33,6 +42,10 @@ mod mounts;
 mod pilot;
 mod plating;
 mod port;
+mod radio;
+mod railway;
+pub use radio::RadioPost;
+pub use railway::{CARS as FREIGHT_CARS, CarPose, RailBed, RailSection, RailTarget, Railway};
 pub use industrial::IndustrialYard;
 pub use mounts::{Control, DeckOffsets, MainMount, MountStatus, Station, WingGun};
 pub use plating::{HULL_OUTLINE, STRAKE_RISE, STRAKES_A_SIDE, Scar, Strake, breakwater_outline};
@@ -176,6 +189,10 @@ pub enum EffectKind {
     /// A heavy bombard's shell bursting ashore: a great flash, rubble flung wide and a
     /// tall column of dust and smoke.
     Bombarded,
+    /// An ammunition ship's magazines going up: a white flash, a fireball rolling up
+    /// into a tall mushroom of smoke, a ring of spray racing out over the water and
+    /// burning wreckage flung wide.
+    MagazineBlast,
     /// Her railgun firing: the flash at its mouth, and the slug's track hanging in the
     /// air along the effect's heading, `length` decimetres long and falling `fall`
     /// centimetres over it.
@@ -221,6 +238,7 @@ impl EffectKind {
             Self::Toppled(FeatureKind::Lighthouse) => 3.,
             Self::Toppled(_) => 2.2,
             Self::Bombarded => 3.2,
+            Self::MagazineBlast => 12.,
             Self::Rail { .. } => 1.4,
         }
     }
@@ -614,6 +632,17 @@ pub struct Battle {
     flotillas: Vec<torpedo_boat::Flotilla>,
     /// The airfields' aircraft in the air.
     warplanes: Vec<Warplane>,
+    /// The oil on the water, from holed oilers: see `oil`.
+    slicks: Vec<oil::Slick>,
+    /// The black smoke off the fires, which the enemy's gunlayers cannot see her
+    /// through (see `pall`), the puffs due to go up, and the puffs sent up so far.
+    soot: Vec<pall::Soot>,
+    soot_due: f32,
+    soot_drawn: u64,
+    /// Metres per second of wind over the water, which blows the smoke.
+    wind: Vec2,
+    /// Hull points of burning Breakwater has taken short of a whole one.
+    scorch: f32,
 }
 fn body(serial: &mut u64, pos: Vec2, heading: f32) -> Body {
     *serial += 1;
@@ -636,6 +665,7 @@ impl Battle {
             .with_coasters()
             .with_torpedo_boats();
         b.fill_moorings();
+        b.site_radio();
         b
     }
     /// The harbours, islands and patrols of a chart, in still and open water. The survey
@@ -772,6 +802,12 @@ impl Battle {
             floe: iceberg::Floe::slack(),
             flotillas: Vec::new(),
             warplanes: Vec::new(),
+            slicks: Vec::new(),
+            soot: Vec::new(),
+            soot_due: 0.,
+            soot_drawn: 0,
+            wind: pall::BREEZE,
+            scorch: 0.,
         };
         let works: Vec<u8> = chart.harbours.iter().map(|site| site.works).collect();
         b.site_airfields(&works);
@@ -815,6 +851,7 @@ impl Battle {
     /// through, as a flagship does.
     pub fn with_boss(mut self, class: EnemyClass) -> Self {
         self.boss = class;
+        self.lay_railway();
         self.flagship = Some(Sortie::Due(self.flagship_due()));
         self
     }
@@ -915,6 +952,7 @@ impl Battle {
         battle.boss = EnemyClass::Regent;
         battle.flagship = Some(Sortie::Holding);
         battle.regent = Some(Holding { screen });
+        battle.site_radio();
         battle.with_heavy_battery(chart).with_sea(chart)
     }
     /// Where a fleet of `classes` in close order on the first of them lies off `centre`,
@@ -1243,8 +1281,8 @@ impl Battle {
         let hull = self.boss.profile().hull;
         self.navigable_position(port.berth() + port.body.forward() * hull.stern, hull.radius)
     }
-    /// Once she is due, the flagship leaves the roused yard farthest from the player
-    /// whose approaches are clear of other ships.
+    /// The fitting-out yard holds her until its approach is clear. If that yard
+    /// has fallen, the farthest surviving roused yard takes over without its freight.
     fn sortie(&mut self, player: Vec2) {
         let Some(Sortie::Due(due)) = self.flagship else {
             return;
@@ -1265,11 +1303,17 @@ impl Battle {
                     .iter()
                     .all(|b| b.body.pos.distance(at) > b.radius + bow + 4.)
         };
+        let designated = self
+            .ports
+            .iter()
+            .position(|p| p.railway.is_some() && !p.wrecked());
         let station = self
             .ports
             .iter()
             .enumerate()
-            .filter(|(_, port)| port.roused && !port.wrecked())
+            .filter(|(i, port)| {
+                !port.wrecked() && designated.map_or(port.roused, |yard| yard == *i)
+            })
             .map(|(index, port)| (index, self.sortie_station(port), port.body.forward()))
             .filter(|&(_, at, _)| clear(at))
             .max_by(|a, b| {
@@ -1277,7 +1321,12 @@ impl Battle {
                     .total_cmp(&b.1.distance_squared(player))
             });
         if let Some((port, at, out)) = station {
+            let hardening = self.ports[port]
+                .railway
+                .as_ref()
+                .map_or(1., Railway::hardening);
             self.spawn(class, at, at + out);
+            self.raiders.last_mut().unwrap().harden(hardening);
             self.flagship = Some(Sortie::Sailed {
                 port,
                 at: self.at_sea,
@@ -1652,6 +1701,9 @@ impl Battle {
             let facing = berth + port.body.forward();
             self.ports[index].launch(dock, self.wave_interval * SLIP_TURNS);
             self.spawn(class, berth, facing);
+            // She goes out on whatever fuel and shell the supply ships brought in.
+            let (fuel, shell) = self.ports[index].issue();
+            self.raiders.last_mut().unwrap().supply(fuel, shell);
             self.next_dock = (index + 1) % self.ports.len();
             return;
         }
@@ -1723,9 +1775,12 @@ impl Battle {
             self.next_wave = 0.25;
             self.reinforce(orders.player);
         }
+        self.advance_freight(dt, orders.player);
+        self.watch_radio(dt, orders.player, orders.hull);
         self.sortie(orders.player);
         self.bring_up_regent(orders);
         self.send_convoys(dt, orders.player);
+        self.send_supply_ships(dt, orders.player);
         self.ply_coasters(dt, orders.player);
         self.update_lookouts(dt, orders.player);
         // Every enemy gun leads the player by her present course and speed, and the set.
@@ -1985,16 +2040,27 @@ impl Battle {
         for (line, blow) in std::mem::take(&mut self.slugs) {
             self.fire_slug(line, blow, &mut events);
         }
+        // A round laid on her through the smoke is laid blind. The bombard's, fired after
+        // the rounds are moved on, are still fresh next tick, and are not laid by eye.
+        self.lay_blind(orders.player);
         self.advance_shots(dt, orders.player, &mut events);
         self.advance_torpedoes(dt, orders.player, &mut events);
         self.fly_floatplanes(dt, orders.player, orders.heading, &mut events);
         self.fire_missiles(dt, orders.player, orders.heading);
         self.advance_missiles(dt, &mut events);
         self.fire_bombards(dt, orders.player, orders.heading);
-        // Whatever hurt a cargo ship this tick put some of her cargo over the side.
-        for r in &mut self.raiders {
-            events.cargo += r.spill_cargo();
+        // Whatever hurt a cargo ship this tick put some of her cargo over the side, and
+        // an oiler's comes out as oil on the water.
+        let mut spilt = Vec::new();
+        for (i, r) in self.raiders.iter_mut().enumerate() {
+            let cargo = r.spill_cargo();
+            events.cargo += cargo;
+            if cargo > 0. {
+                spilt.push((i, cargo));
+            }
         }
+        self.leak_oil(dt, &spilt);
+        self.cook_off(dt);
         let mut index = 0;
         while index < self.raiders.len() {
             if self.raiders[index].afloat() {
@@ -2011,6 +2077,15 @@ impl Battle {
             }
             events.cargo += r.founder_cargo();
             events.regent_sunk |= r.class == EnemyClass::Regent;
+            if r.class == EnemyClass::Tanker {
+                let ablaze = r.ablaze() || self.slicks.iter().any(|s| {
+                    s.alight() && s.body.pos.distance(r.body.pos) < s.radius() + r.class.profile().hull.bow
+                });
+                self.founder_oil(r.body, r.class.profile().hull, ablaze);
+            }
+            if magazine::explodes(r.class) {
+                self.magazine_blast(r.body.pos, orders.player, &mut events);
+            }
             // The rest of the salvo that sank her may yet break her back.
             projectile::aftershock(&self.shots, &mut r);
             let wreck = body(&mut self.serial, r.body.pos, r.body.heading);
@@ -2034,6 +2109,8 @@ impl Battle {
             self.sunk.push((wreck.id, r));
         }
         self.receive_convoys();
+        self.tend_oil(dt, orders.player, &mut events);
+        self.roll_smoke(dt);
         self.salvage.retain_mut(|package| {
             let stream = self.floe.currents.at(package.body.pos);
             if package.haul(orders.player, dt, &self.ports, &self.landmarks, stream) {
@@ -2061,23 +2138,26 @@ fn entry(from: Vec2, to: Vec2, center: Vec2, radius: f32) -> Option<f32> {
 /// Metres along the fairway a ship bound round a headland looks ahead for her next mark.
 const ROAD_LEAD: f32 = 170.;
 
-/// Where a ship at `from` bound for `goal` heads: straight for it when no shore stands
-/// between, or else along the fairway towards it, so she follows the channel round its
-/// bends rather than pressing against the land that hides her goal. Islands are left
-/// to her helm.
+/// A ship on a long channel transit follows its bends. On the final approach she
+/// steers directly for her destination wherever the coast allows it.
 fn pilotage(fairway: &[Vec2], landmarks: &[Landmark], from: Vec2, goal: Vec2) -> Vec2 {
     if fairway.len() < 2 {
         return goal;
     }
-    let ashore = landmarks
-        .iter()
-        .filter(|l| matches!(l.kind, LandmarkKind::Mainland | LandmarkKind::Glacier))
-        .any(|l| entry(from, goal, l.body.pos, l.radius).is_some());
-    if !ashore {
-        return goal;
-    }
     let here = fairway_run(fairway, from);
     let there = fairway_run(fairway, goal);
+    // On a long transit, a hull already in the marked channel carries on to its
+    // next bend. A sightline to a distant reach can cut across several bays.
+    let transit = (there - here).abs() > 3. * ROAD_LEAD
+        && from.distance_squared(fairway_point(fairway, here)) < (0.5 * ROAD_LEAD).powi(2);
+    if !transit
+        && !landmarks
+            .iter()
+            .filter(|l| matches!(l.kind, LandmarkKind::Mainland | LandmarkKind::Glacier))
+            .any(|l| entry(from, goal, l.body.pos, l.radius).is_some())
+    {
+        return goal;
+    }
     fairway_point(fairway, here + (there - here).clamp(-ROAD_LEAD, ROAD_LEAD))
 }
 
@@ -2124,3 +2204,5 @@ fn fairway_point(fairway: &[Vec2], mut run: f32) -> Vec2 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod cargo_tests;

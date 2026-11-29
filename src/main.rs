@@ -21,6 +21,7 @@ mod flagship_hud;
 mod flares;
 mod gunsmoke;
 mod fleet_models;
+mod oil_view;
 mod gun_sight;
 mod gunnery;
 mod icefield;
@@ -37,6 +38,7 @@ mod scene;
 mod seascape;
 mod slip_badges;
 mod snapshot;
+mod soot;
 mod sound;
 mod state;
 mod streak;
@@ -45,6 +47,7 @@ mod bombard;
 mod bulges;
 mod surfaces;
 mod telemetry;
+mod speech;
 mod teletype;
 #[cfg(test)]
 mod tests;
@@ -81,8 +84,10 @@ fn main() {
         .add_plugins(snapshot::SnapshotPlugin)
         .add_plugins(telemetry::TelemetryPlugin)
         .add_plugins(teletype::TeletypePlugin)
+        .add_plugins(speech::SpeechPlugin)
         .add_plugins(icefield::IcefieldPlugin)
         .add_plugins(gunsmoke::GunsmokePlugin)
+        .add_plugins(soot::SootPlugin)
         .add_plugins(battle_view::MainlandPlugin);
     #[cfg(feature = "mcp")]
     app.add_plugins(mcp::McpPlugin);

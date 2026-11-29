@@ -38,6 +38,10 @@ pub(crate) enum Emblem {
     Freighter,
     /// A coaster: short and beamy, her hold forward and her wheelhouse aft.
     Coaster,
+    /// A fleet oiler: long and slender, her pipeline running down her deck.
+    Tanker,
+    /// An ammunition ship: a short hull with a ring cut in her hold, a bursting charge.
+    AmmoShip,
     /// A flagship: the crown she carries on the chart.
     Crown,
     Plane,
@@ -52,7 +56,7 @@ pub(crate) enum Emblem {
     Torpedo,
 }
 impl Emblem {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Patrol,
         Self::TorpedoBoat,
         Self::Destroyer,
@@ -60,6 +64,8 @@ impl Emblem {
         Self::Battleship,
         Self::Freighter,
         Self::Coaster,
+        Self::Tanker,
+        Self::AmmoShip,
         Self::Crown,
         Self::Plane,
         Self::Fort,
@@ -71,6 +77,8 @@ impl Emblem {
         match class {
             EnemyClass::Freighter => Self::Freighter,
             EnemyClass::Coaster => Self::Coaster,
+            EnemyClass::Tanker => Self::Tanker,
+            EnemyClass::AmmoShip => Self::AmmoShip,
             EnemyClass::Patrol => Self::Patrol,
             EnemyClass::TorpedoBoat => Self::TorpedoBoat,
             EnemyClass::Destroyer => Self::Destroyer,
@@ -94,15 +102,19 @@ impl Emblem {
     }
     /// Cargo ships and flagships are gold, as on the chart.
     pub fn gold(self) -> bool {
-        matches!(self, Self::Freighter | Self::Coaster | Self::Crown)
+        matches!(
+            self,
+            Self::Freighter | Self::Coaster | Self::Tanker | Self::AmmoShip | Self::Crown
+        )
     }
     /// How serious a threat of this kind is. The more serious pip draws on top where
     /// pips overlap. A torpedo in the water is the thing to dodge, then a flagship,
     /// then the heaviest guns down to an armed merchantman.
     pub fn menace(self) -> u8 {
         match self {
-            Self::Freighter | Self::Coaster => 0,
-            Self::Unknown => 1,
+            Self::Freighter | Self::Coaster | Self::Tanker => 0,
+            // Close aboard, an ammunition ship is the one cargo ship to keep clear of.
+            Self::Unknown | Self::AmmoShip => 1,
             Self::Patrol => 2,
             Self::Plane | Self::Fort => 3,
             Self::Destroyer | Self::TorpedoBoat => 4,
@@ -138,6 +150,15 @@ impl Emblem {
             Self::Coaster => {
                 let hatch = p.x.abs() < 2.4 && (p.y + 1.5).abs() < 3.;
                 hull(p, 10., 5., 4.) && !hatch
+            }
+            Self::Tanker => {
+                let pipeline = p.x.abs() < 0.9 && (-12. ..=10.).contains(&p.y);
+                hull(p, 18.5, 4.6, 5.) && !pipeline
+            }
+            Self::AmmoShip => {
+                let r = p.distance(Vec2::new(0., -1.));
+                let charge = (1.4..3.2).contains(&r);
+                hull(p, 14., 6., 4.) && !charge
             }
             Self::Crown => {
                 // Three points over a band, with a line between them.

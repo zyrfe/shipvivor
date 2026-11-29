@@ -318,8 +318,7 @@ fn inches(calibre: f32) -> String {
 /// The least structure a module can keep and still be held dry by the crew's pumps alone,
 /// with these fittings: its leak grows with the cube of the structure lost.
 fn holds_dry(f: Fittings) -> String {
-    let pumping = PUMP * Design::BREAKWATER_REPAIR * f.pumping();
-    share(1. - (pumping / INFLOW).min(1.).cbrt())
+    share(1. - (PUMP * f.pumping() / INFLOW).min(1.).cbrt())
 }
 /// Damage the first such fitting aboard takes before it fails, with these fittings.
 fn strength(design: &Design, f: Fittings, part: Component, stock: Protection) -> String {

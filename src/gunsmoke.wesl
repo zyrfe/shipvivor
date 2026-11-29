@@ -17,6 +17,8 @@ const OPACITY: f32 = 3.;
 // Fresh smoke is the brown of burnt cordite, and pales to grey as it spreads.
 const CORDITE: vec3f = vec3f(0.34, 0.29, 0.24);
 const ASH: vec3f = vec3f(0.60, 0.60, 0.61);
+// The smoke of burning oil: near black, with a little brown in it.
+const SOOT: vec3f = vec3f(0.045, 0.040, 0.036);
 
 struct Smoke {
     // Each flash: where it is, and how bright.
@@ -106,7 +108,8 @@ fn fragment(in: PuffVertex) -> @location(0) vec4f {
     let thick = f32(in.tag & 255u) / 255.;
     let seed = f32((in.tag >> 8u) & 255u);
     let fresh = f32((in.tag >> 16u) & 255u) / 255.;
-    let albedo = mix(ASH, CORDITE, fresh);
+    let soot = f32((in.tag >> 24u) & 255u) / 255.;
+    let albedo = mix(mix(ASH, CORDITE, fresh), SOOT, soot);
     let churn = vec3f(seed * 1.37, seed * 0.71, seed * 2.03) + vec3f(0., -0.07, 0.05) * smoke.clock.x;
 
     var sun = vec3f(0.);

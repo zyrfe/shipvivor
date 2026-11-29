@@ -90,6 +90,9 @@ impl Cast {
             Sound::Kick => recoil(rng, 0.55),
             Sound::Collapse => Fall::BUILDING.cast(rng),
             Sound::BrickFall => brick_fall(rng),
+            Sound::SteamChuff => steam_chuff(rng),
+            Sound::TrainBrake => train_brake(rng),
+            Sound::MagazineBlast => magazine_blast(rng),
             Sound::Ruin => Fall::YARD.cast(rng),
             Sound::Fanfare => fanfare(rng),
             Sound::Breaker => breaker(rng),
@@ -158,6 +161,33 @@ fn render(secs: f32, mut voice: impl FnMut(f32) -> f32) -> Vec<f32> {
     (0..(secs * RATE) as usize)
         .map(|n| voice(n as f32 / RATE))
         .collect()
+}
+
+fn steam_chuff(rng: &mut Rng) -> [Vec<f32>; 3] {
+    let mut steam = Biquad::band_pass(1500., 0.7);
+    let mut stack = Biquad::band_pass(245., 1.1);
+    let pulse = |t: f32| (t / 0.012).min(1.) * (-t / 0.052).exp();
+    let hiss = render(0.24, |t| steam.run(rng.noise()) * pulse(t));
+    let chuff = render(0.24, |t| stack.run(rng.noise()) * pulse(t));
+    let rods = render(0.20, |t| (TAU * 86. * t).sin() * (-t / 0.024).exp());
+    [hiss, chuff, rods]
+}
+
+fn train_brake(rng: &mut Rng) -> [Vec<f32>; 3] {
+    let pitch = rng.within(540., 615.);
+    let envelope = |t: f32| (t / 0.16).min(1.) * ((1.45 - t) / 0.38).clamp(0., 1.);
+    let mut grit = Biquad::band_pass(2100., 1.5);
+    let scrape = render(1.45, |t| {
+        (0.16 * grit.run(rng.noise()) + (TAU * (pitch * 2.72 * t - 18. * t * t)).sin() * 0.18)
+            * envelope(t)
+    });
+    let wheels = render(1.45, |t| {
+        let phase = TAU * (pitch * t - 9. * t * t) + 0.13 * (t * 51.).sin();
+        (phase.sin() + 0.23 * (phase * 1.48).sin()) * envelope(t)
+    });
+    let mut rail = Biquad::low_pass(120., 0.6);
+    let drag = render(1.45, |t| rail.run(rng.noise()) * envelope(t));
+    [scrape, wheels, drag]
 }
 
 /// The hiss of stiff paper sliding against itself, with a flutter as each turn
@@ -448,6 +478,64 @@ fn bombard_burst(rng: &mut Rng) -> [Vec<f32>; 3] {
         *x = 0.7 * *x + 1.1 * blast(t, 0.08) + 6. * deep.run(rng.noise()) * shove;
     }
     [debris, body, heave]
+}
+
+/// An ammunition ship going up. The blow is a far longer push than any gun's, and the
+/// fireball roars on behind it. Then her cargo cooks off for seconds: sharp cracks of
+/// shells and the duller thuds of cordite, thick at first and thinning out, with steel
+/// coming down into the water among them. Under it all the rumble rolls on and on.
+fn magazine_blast(rng: &mut Rng) -> [Vec<f32>; 3] {
+    const SECS: f32 = 6.;
+    // The detail: cracks of rounds going off in her, and the hiss of the first flash.
+    let mut hiss = Biquad::high_pass(2200., 0.7);
+    let mut detail = render(SECS, |t| 0.9 * hiss.run(rng.noise()) * (-t / 0.05).exp());
+    let cooking = |at: f32| (-(at - 0.3) / 1.6).exp().min(1.) * (at / 0.25).min(1.);
+    scatter(
+        &mut detail,
+        150,
+        (0.15, 5.),
+        (0.003, 0.014),
+        rng,
+        cooking,
+        |rng, colour, t| {
+            // A sharp crack with a little ring, or a duller pop.
+            let tone = TAU * (700. + 2400. * colour) * t;
+            tone.sin() * (0.5 + 0.5 * rng.noise())
+        },
+    );
+    // Steel falling back into the sea: the splashes of plates and frames landing.
+    let mut wet = Biquad::band_pass(900., 0.8);
+    let landing = |at: f32| (-((at - 2.2) / 1.1).powi(2)).exp();
+    scatter(
+        &mut detail,
+        40,
+        (1., 4.5),
+        (0.02, 0.06),
+        rng,
+        landing,
+        |rng, _, _| 0.7 * wet.run(rng.noise()),
+    );
+    let blow = boom(0.07, 1.3, rng);
+    let mut roar = [Biquad::high_pass(40., 0.7), Biquad::low_pass(900., 0.6)];
+    let mut thud = Biquad::band_pass(180., 0.9);
+    let mut body = render(SECS, |t| {
+        let shove = 1.6 * blow.get((t * RATE) as usize).copied().unwrap_or(0.);
+        // The fireball: a broad roar that swells and then burns down.
+        let fire = roar[0].run(rng.noise());
+        let fire = 3.2 * roar[1].run(fire) * (t / 0.04).min(1.) * (-t / 0.9).exp();
+        // Cordite charges going off in the low mids as she burns.
+        let charges = 1.1 * thud.run(rng.noise()) * cooking(t) * (0.5 + rng.noise().abs());
+        shove + fire + charges
+    });
+    body.truncate((SECS * RATE) as usize);
+    let mut deep = Biquad::low_pass(45., 0.7);
+    let mut heave = rumble(SECS + 4., 160., rng);
+    for (n, x) in heave.iter_mut().enumerate() {
+        let t = n as f32 / RATE;
+        let shove = (t / 0.008).min(1.) * (-t / 1.4).exp();
+        *x = 0.8 * *x + 1.4 * blast(t, 0.16) + 8. * deep.run(rng.noise()) * shove;
+    }
+    [detail, body, heave]
 }
 
 /// A pom-pom: a light automatic gun whose barrels fire in turn, three or four rounds

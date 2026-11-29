@@ -3,6 +3,10 @@
     "shipvivor": {
       "type": "http",
       "url": "http://127.0.0.1:7531/mcp"
+    },
+    "elevenlabs": {
+      "type": "http",
+      "url": "https://api.elevenlabs.io/v1/mcp"
     }
   }
 }

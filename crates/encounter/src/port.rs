@@ -413,6 +413,7 @@ impl ShoreTurret {
 #[derive(Clone)]
 
 pub struct Port {
+    pub railway: Option<super::Railway>,
     pub(super) industry: Option<IndustrialYard>,
     pub(super) collapse: Option<f32>,
     pub has_contact: bool,
@@ -436,6 +437,14 @@ pub struct Port {
     /// The group of coasters putting out: the yard they ply to, and how many are still
     /// to leave the slip.
     pub(super) coasters_due: Option<(usize, u8)>,
+    /// Seconds until the yard calls for its next supply ship, and which it calls for
+    /// next: an oiler on even turns, an ammunition ship on odd.
+    pub(super) supply_clock: f32,
+    pub(super) supply_turn: u8,
+    /// Ships the yard can still bunker from oilers' deliveries, and gun from ammunition
+    /// ships': each of the next it launches takes one of each it has.
+    fuel: u8,
+    shell: u8,
     pub body: Body,
     pub(super) turrets: Vec<ShoreTurret>,
     /// The stage of the passage the base belongs to.
@@ -517,6 +526,7 @@ impl Port {
                         body: body(serial, pos, heading),
                         industry,
                         collapse: None,
+                        railway: None,
                         turrets: if industry.is_some() {
                             super::industrial::batteries(heading)
                         } else {
@@ -560,6 +570,10 @@ impl Port {
                         convoy_clock,
                         coaster_clock: super::COASTER_INTERVAL,
                         coasters_due: None,
+                        supply_clock: super::SUPPLY_FIRST,
+                        supply_turn: 0,
+                        fuel: 0,
+                        shell: 0,
                         stage,
                         roused: stage == 0,
                         roused_at: 0.,
@@ -890,24 +904,7 @@ impl Port {
         a: Vec2,
         b: Vec2,
     ) -> Option<(f32, f32)> {
-        let f = self.body.forward();
-        let mut enter = 0_f32;
-        let mut leave = 1_f32;
-        for (axis, half) in [(f, along), (f.perp(), across)] {
-            let start = (a - center).dot(axis);
-            let delta = (b - a).dot(axis);
-            if delta.abs() < 1e-6 {
-                if start.abs() > half {
-                    return None;
-                }
-            } else {
-                let t0 = (-half - start) / delta;
-                let t1 = (half - start) / delta;
-                enter = enter.max(t0.min(t1));
-                leave = leave.min(t0.max(t1));
-            }
-        }
-        (enter <= leave).then_some((enter, leave))
+        super::projectile::rectangle(a, b, center, self.body.forward(), along, across)
     }
     pub(super) fn needs_delivery(&self) -> bool {
         !self.wrecked()
@@ -954,6 +951,46 @@ impl Port {
         for gun in &mut self.turrets {
             gun.strength = 0;
         }
+    }
+    /// An oiler's fuel, or an ammunition ship's shell, landed: enough for the next
+    /// [`super::SUPPLY_ISSUE`] ships the yard launches, up to twice that held.
+    pub(super) fn land_supplies(&mut self, class: super::EnemyClass) {
+        if self.wrecked() {
+            return;
+        }
+        let most = 2 * super::SUPPLY_ISSUE;
+        let held = match class {
+            super::EnemyClass::Tanker => &mut self.fuel,
+            super::EnemyClass::AmmoShip => &mut self.shell,
+            _ => return,
+        };
+        *held = (*held + super::SUPPLY_ISSUE).min(most);
+    }
+    /// Whether the ship it launches now goes out fuelled, and gunned, from its stores.
+    pub(super) fn issue(&mut self) -> (bool, bool) {
+        let fuel = self.fuel > 0;
+        let shell = self.shell > 0;
+        self.fuel = self.fuel.saturating_sub(1);
+        self.shell = self.shell.saturating_sub(1);
+        (fuel, shell)
+    }
+    /// Ships still to be bunkered from the fuel it holds.
+    pub fn fuel_held(&self) -> u8 {
+        self.fuel
+    }
+    /// Ships still to be gunned from the shell it holds.
+    pub fn shell_held(&self) -> u8 {
+        self.shell
+    }
+    /// Whether the yard holds room for more fuel, or more shell.
+    pub(super) fn wants_supply(&self, class: super::EnemyClass) -> bool {
+        let most = 2 * super::SUPPLY_ISSUE;
+        !self.wrecked()
+            && match class {
+                super::EnemyClass::Tanker => self.fuel < most,
+                super::EnemyClass::AmmoShip => self.shell < most,
+                _ => false,
+            }
     }
     pub(super) fn unload(&mut self) {
         if self.wrecked() {
@@ -1020,12 +1057,18 @@ impl Port {
 
     /// Level working apron and detached industrial gun rocks, shared by shells and sightlines.
     pub(super) fn land_volumes(&self) -> impl Iterator<Item = (Vec2, f32, f32)> + '_ {
-        std::iter::once((self.body.pos, ISLAND_RADIUS, 3.2)).chain(self.industrial_rocks())
+        std::iter::once((self.body.pos, ISLAND_RADIUS, 3.2))
+            .chain(self.industrial_rocks())
+            .chain(self.railway.iter().map(super::Railway::tunnel_rock))
+    }
+
+    fn islands(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
+        self.land_volumes().map(|(at, radius, _)| (at, radius))
     }
 
     pub(super) fn shores(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
-        std::iter::once((self.body.pos, ISLAND_RADIUS))
-            .chain(self.industrial_rocks().map(|(at, radius, _)| (at, radius)))
+        self.islands()
+            .chain(self.railway.iter().flat_map(super::Railway::shores))
     }
 
     /// The quay's root and outer end along the slip, and its half-width. The foundry's
@@ -1072,8 +1115,15 @@ impl Port {
             }
         };
         let mut pos = pos;
-        for (shore, radius) in self.shores() {
+        for (shore, radius) in self.islands() {
             pos = clear_circle(pos, shore, radius + clearance, forward);
+        }
+        if let Some(line) = &self.railway
+            && line.nearby(pos, clearance)
+        {
+            for (shore, radius) in line.shores() {
+                pos = clear_circle(pos, shore, radius + clearance, forward);
+            }
         }
         for gun in &self.turrets {
             pos = clear_circle(

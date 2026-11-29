@@ -104,7 +104,7 @@ impl Spotter {
 
 /// The line from a lookout to the player's mast can pass over a low shoal or
 /// behind a tall stack. Only the part of the ray inside each footprint counts.
-fn sees(
+pub(super) fn sees(
     at: Vec2,
     height: f32,
     player: Vec2,

@@ -2,6 +2,8 @@
 //! unload it, so every ship in the sector comes from somewhere the player can see.
 //! Coasters lie at anchor off each base until it is roused, then ply between the yards
 //! still standing, and each roused yard sends more of them out from its slip.
+//! Oilers and ammunition ships sail as freighters do, each bound for a roused yard with
+//! fuel or shell for the ships it builds next.
 use super::{Battle, Body, EnemyClass, Vec2, entry};
 
 /// Length of a freighter's approach to a slip that the survey wants clear of land.
@@ -17,6 +19,12 @@ pub const COASTER_INTERVAL: f32 = 35.;
 /// No yard sends out coasters while this many are afloat in the sector, at anchor or
 /// under way.
 pub const COASTER_LIMIT: usize = 8;
+/// Seconds after a yard is roused before it calls for its first supply ship, and
+/// between its calls after that. It calls for an oiler and an ammunition ship by turns.
+pub const SUPPLY_FIRST: f32 = 40.;
+pub const SUPPLY_INTERVAL: f32 = 70.;
+/// Ships a yard bunkers, or guns, from one supply ship's delivery.
+pub const SUPPLY_ISSUE: u8 = 3;
 /// Coasters at anchor off each base when the sector opens.
 pub const MOORED_COASTERS: usize = 2;
 /// Where a base's coasters lie at anchor, in metres ahead of its berth and across the
@@ -137,11 +145,11 @@ impl Battle {
     /// Where a freighter for this yard casts off: the slip of the nearest other yard
     /// still standing, clear of shipping and of the player. Nothing comes in from the
     /// open sea, so a sector whose other yards are wrecked gets no more deliveries.
-    fn sender(&self, index: usize, player: Vec2) -> Option<Vec2> {
+    fn sender(&self, index: usize, class: EnemyClass, player: Vec2) -> Option<Vec2> {
         let target = self.ports[index].berth();
         (0..self.ports.len())
             .filter(|&j| j != index)
-            .filter_map(|j| self.slip(j, EnemyClass::Freighter, player))
+            .filter_map(|j| self.slip(j, class, player))
             .min_by(|a, b| {
                 a.distance_squared(target)
                     .total_cmp(&b.distance_squared(target))
@@ -277,10 +285,50 @@ impl Battle {
             }
             let target = port.berth();
             port.convoy_clock = 5.;
-            if let Some(start) = self.sender(i, player) {
+            if let Some(start) = self.sender(i, EnemyClass::Freighter, player) {
                 self.spawn(EnemyClass::Freighter, start, target);
                 self.raiders.last_mut().unwrap().cargo_run = Some((i, start));
                 self.ports[i].convoy_clock = 77.;
+            }
+        }
+    }
+    /// Each roused yard calls for an oiler and an ammunition ship by turns, every
+    /// [`SUPPLY_INTERVAL`], while it has room for what she carries and none is already
+    /// bound for it. She sails from the nearest other yard standing, as a freighter does.
+    pub(super) fn send_supply_ships(&mut self, dt: f32, player: Vec2) {
+        for i in 0..self.ports.len() {
+            let port = &mut self.ports[i];
+            if port.wrecked() || !port.roused {
+                continue;
+            }
+            port.supply_clock = (port.supply_clock - dt).max(0.);
+            if port.supply_clock > 0. {
+                continue;
+            }
+            let class = if port.supply_turn.is_multiple_of(2) {
+                EnemyClass::Tanker
+            } else {
+                EnemyClass::AmmoShip
+            };
+            port.supply_clock = 5.;
+            let bound = self.raiders.iter().any(|r| {
+                r.class.is_supply_ship() && !r.is_disabled() && r.destination_port() == Some(i)
+            });
+            if bound {
+                continue;
+            }
+            if !self.ports[i].wants_supply(class) {
+                // Full of this, it calls for the other.
+                self.ports[i].supply_turn = self.ports[i].supply_turn.wrapping_add(1);
+                continue;
+            }
+            let target = self.ports[i].berth();
+            if let Some(start) = self.sender(i, class, player) {
+                self.spawn(class, start, target);
+                self.raiders.last_mut().unwrap().cargo_run = Some((i, start));
+                let port = &mut self.ports[i];
+                port.supply_clock = SUPPLY_INTERVAL;
+                port.supply_turn = port.supply_turn.wrapping_add(1);
             }
         }
     }
@@ -297,9 +345,12 @@ impl Battle {
                 return r.body.pos.distance(origin) > 12.;
             }
             if r.body.pos.distance(port.berth()) <= 12. {
-                // A freighter's steel goes into the yard. A coaster's trade is her own.
+                // A freighter's steel goes into the yard, and a supply ship's fuel or shell
+                // into its stores. A coaster's trade is her own.
                 if r.class == EnemyClass::Freighter {
                     port.unload();
+                } else if r.class.is_supply_ship() {
+                    port.land_supplies(r.class);
                 }
                 return false;
             }

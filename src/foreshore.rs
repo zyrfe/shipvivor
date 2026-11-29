@@ -67,7 +67,7 @@ impl Coast {
                 + 0.014 * (21. * a + 1.4).sin())
     }
 
-    fn height(self, p: Vec2) -> f32 {
+    pub(super) fn height(self, p: Vec2) -> f32 {
         let a = p.y.atan2(p.x);
         if self == Self::IndustrialRock {
             return industrial_profile(p.length() / self.model_radius(), a);
@@ -288,7 +288,7 @@ fn clip(poly: &[Vec3], distance: impl Fn(Vec3) -> f32) -> Vec<Vec3> {
     result
 }
 
-struct Outcrop {
+pub(super) struct Outcrop {
     facets: Facets,
     /// The dredged slots cut out of the land, if any.
     slots: Vec<(f32, f32)>,
@@ -317,7 +317,7 @@ impl Outcrop {
     }
 
     /// Broad slabs with offset plates and two exposed fracture faces, bedded into the bank.
-    fn slab(&mut self, foot: Vec3, size: Vec3, angle: f32, seed: u32) {
+    pub(super) fn slab(&mut self, foot: Vec3, size: Vec3, angle: f32, seed: u32) {
         let rotate = Quat::from_rotation_y(angle);
         let top = foot + Vec3::Y * size.y;
         let ring = |i: u32| {
@@ -374,7 +374,35 @@ impl Outcrop {
         }
     }
 
-    fn pine(&mut self, root: Vec3, height: f32, seed: u32) {
+    /// The sheltered trees inland of a yard keep dense green inner branches under their
+    /// snowy tips. The ragged skirts give each stand a dark silhouette across the bay.
+    pub(super) fn yard_pine(&mut self, root: Vec3, height: f32, seed: u32) {
+        for (tier, (low, high, width)) in [(0.23, 0.66, 0.24), (0.44, 0.84, 0.19), (0.66, 1., 0.13)]
+            .into_iter()
+            .enumerate()
+        {
+            let rim = |i: u32| {
+                let i = i % 7;
+                let ray = Vec2::from_angle(TAU * i as f32 / 7. + tier as f32 * 0.7);
+                let reach = width * (0.8 + sample(i, tier as u32, seed) * 0.32);
+                Vec3::new(
+                    0.11 * low * low + ray.x * reach,
+                    low + sample(i, 12, seed) * 0.045,
+                    ray.y * reach,
+                )
+            };
+            let top = Vec3::new(0.13 * high * high, high, -0.047 * high * high);
+            for i in 0..7 {
+                self.face(
+                    [rim(i), top, rim(i + 1)].map(|p| root + height * p),
+                    tint([58, 87, 70], 0.83 + sample(i, tier as u32, seed) * 0.28),
+                );
+            }
+        }
+        self.pine(root, height, seed, 0.60 + 0.22 * sample(3, 11, seed));
+    }
+
+    fn pine(&mut self, root: Vec3, height: f32, seed: u32, bare: f32) {
         let along = |u: f32| root + height * Vec3::new(0.13 * u * u, u, -0.047 * u * u);
         self.limb(root, along(0.62), 0.042 * height, 0.024 * height);
         self.limb(along(0.62), along(1.), 0.024 * height, 0.007 * height);
@@ -393,8 +421,7 @@ impl Outcrop {
                 let elbow = base + reach * (dir * 0.63 - Vec3::Y * 0.14);
                 let tip = base + reach * dir + Vec3::Y * reach * 0.06;
                 let crown = base + Vec3::Y * (0.09 * height);
-                // Most boughs carry snow on their upper faces.
-                let colour = if sample(j, tier, seed + 5) > 0.3 {
+                let colour = if sample(j, tier, seed + 5) > bare {
                     bright(SNOW, 0.85 + 0.1 * sample(tier, j, seed + 2))
                 } else {
                     tint([73, 99, 72], 0.77 + 0.37 * sample(tier, j, seed + 2))
@@ -410,6 +437,10 @@ impl Outcrop {
                 }
             }
         }
+    }
+
+    pub(super) fn finish(self) -> Mesh {
+        surfaces::weathered_mesh(self.facets, 5.6)
     }
 }
 
@@ -510,7 +541,7 @@ pub(super) fn mesh(coast: Coast) -> Mesh {
     surfaces::weathered_mesh(out.facets, 5.6)
 }
 
-fn features() -> Outcrop {
+pub(super) fn features() -> Outcrop {
     Outcrop {
         facets: Facets::default(),
         slots: Vec::new(),
@@ -521,8 +552,8 @@ fn features() -> Outcrop {
 pub(super) fn pine(site: &Site, index: usize) -> Mesh {
     let mut out = features();
     let seed = Coast::Landmark(LandmarkKind::Pines).seed() + index as u32;
-    out.pine(Vec3::ZERO, site.height, seed);
-    surfaces::weathered_mesh(out.facets, 5.6)
+    out.pine(Vec3::ZERO, site.height, seed, 0.30);
+    out.finish()
 }
 
 /// Tier `tier` of sea stack `index` of a stack islet's plan, counted from zero at its

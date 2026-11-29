@@ -57,6 +57,17 @@ pub const FREIGHTER_CARGO: f32 = 1.;
 /// Cargo is reckoned in these shares of a dock point. Every share is a whole number of
 /// them and a power of two divides it, so the shares of a sector add up exactly.
 const CARGO_GRAIN: f32 = 1024.;
+/// How much faster a ship sails on the fuel an oiler brought her yard.
+pub const FUELLED_SPEED: f32 = 1.2;
+/// How much harder each round of a ship gunned from an ammunition ship's holds lands,
+/// and the share of her stock reload her guns then take: fresh shell and cordite,
+/// and plenty of it at hand.
+pub const ARMED_DAMAGE: f32 = 1.3;
+pub const ARMED_RELOAD: f32 = 0.85;
+/// Share of her hull an ammunition ship has left when she begins to cook off, and the
+/// share below which each cook-off may set off her magazines.
+pub const COOKING_OFF: f32 = 0.55;
+pub const MAGAZINES_GO: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnemyClass {
@@ -79,6 +90,14 @@ pub enum EnemyClass {
     /// capital plate and twice the hull. She has no turret screen and sinks as any
     /// battleship does.
     Commodore,
+    /// A fleet oiler, low and long, bound for a yard with fuel for the ships it builds.
+    /// Every hole in her leaks oil, which spreads on the water and may catch fire (see
+    /// `oil`). She dumps what is left of it as she goes down.
+    Tanker,
+    /// An ammunition ship bound for a yard with shell and cordite for the ships it
+    /// builds. Hurt badly, she begins to cook off. Sunk, her magazines go up in one blast
+    /// that wrecks whatever lies close by (see [`super::MAGAZINE_BLAST`]).
+    AmmoShip,
 }
 use EnemyClass::*;
 
@@ -126,7 +145,7 @@ impl Profile {
 impl EnemyClass {
     /// Every class, for whatever is built for each of them up front, such as the battle
     /// view's meshes. `listed` below keeps it whole.
-    pub const ALL: [EnemyClass; 10] = [
+    pub const ALL: [EnemyClass; 12] = [
         Freighter,
         Coaster,
         Patrol,
@@ -137,6 +156,8 @@ impl EnemyClass {
         Parliament,
         Regent,
         Commodore,
+        Tanker,
+        AmmoShip,
     ];
 
     /// Never called. The match is exhaustive, so a new class stops the build here until
@@ -145,7 +166,7 @@ impl EnemyClass {
     fn listed(self) {
         match self {
             Freighter | Coaster | Patrol | TorpedoBoat | Destroyer | Cruiser | Battleship
-            | Parliament | Regent | Commodore => {}
+            | Parliament | Regent | Commodore | Tanker | AmmoShip => {}
         }
     }
 
@@ -163,13 +184,18 @@ impl EnemyClass {
     /// An unarmed cargo ship: she keeps no lookout, never gets word of the player and
     /// is no part of a raid.
     pub fn is_merchant(self) -> bool {
-        matches!(self, Freighter | Coaster)
+        matches!(self, Freighter | Coaster | Tanker | AmmoShip)
+    }
+    /// A supply ship bound for a yard with fuel or ammunition for the ships it builds:
+    /// the oiler and the ammunition ship.
+    pub fn is_supply_ship(self) -> bool {
+        matches!(self, Tanker | AmmoShip)
     }
 
     /// Dock points' worth of cargo she carries when full.
     pub fn cargo(self) -> f32 {
         match self {
-            Freighter => FREIGHTER_CARGO,
+            Freighter | Tanker | AmmoShip => FREIGHTER_CARGO,
             Coaster => COASTER_CARGO,
             _ => 0.,
         }
@@ -185,7 +211,7 @@ impl EnemyClass {
         match self {
             Coaster | TorpedoBoat => 0.,
             Patrol => 4.,
-            Freighter | Destroyer => 8.,
+            Freighter | Destroyer | Tanker | AmmoShip => 8.,
             Cruiser => 14.,
             Battleship => 24.,
             Commodore => 28.,
@@ -207,7 +233,7 @@ impl EnemyClass {
 
     pub fn lookout_range(self) -> f32 {
         match self {
-            Freighter | Coaster => 0.,
+            Freighter | Coaster | Tanker | AmmoShip => 0.,
             Patrol | TorpedoBoat => 520.,
             Destroyer => 650.,
             Cruiser => 770.,
@@ -224,6 +250,49 @@ impl EnemyClass {
                 barrels: 0,
                 speed: 8.,
                 turning: 30.,
+                stand_off: 0.,
+                range: 0.,
+                traverse: 0.,
+                reload: 0.,
+                damage: 0,
+                stores: 4,
+            },
+            // Longer than a freighter and deep laden, so she sits low and is slow to
+            // answer her helm.
+            Tanker => &Profile {
+                hull: Hull {
+                    radius: 2.7,
+                    bow: 18.,
+                    stern: 16.,
+                    mass: 11.,
+                    shock_per_point: 0.25,
+                },
+                deck: 1.75,
+                gun_scale: 1.,
+                barrels: 0,
+                speed: 7.,
+                turning: 36.,
+                stand_off: 0.,
+                range: 0.,
+                traverse: 0.,
+                reload: 0.,
+                damage: 0,
+                stores: 4,
+            },
+            // Shorter than a freighter and a little quicker: her cargo is wanted.
+            AmmoShip => &Profile {
+                hull: Hull {
+                    radius: 2.55,
+                    bow: 14.8,
+                    stern: 13.2,
+                    mass: 7.,
+                    shock_per_point: 0.25,
+                },
+                deck: 2.3,
+                gun_scale: 1.,
+                barrels: 0,
+                speed: 8.6,
+                turning: 28.,
                 stand_off: 0.,
                 range: 0.,
                 traverse: 0.,
@@ -414,7 +483,7 @@ impl EnemyClass {
     /// The module layout that hits on this class land on.
     pub fn design(self) -> Arc<Design> {
         // In the order of the classes.
-        static YARD: OnceLock<[Arc<Design>; 10]> = OnceLock::new();
+        static YARD: OnceLock<[Arc<Design>; 12]> = OnceLock::new();
         YARD.get_or_init(|| {
             [
                 Design::freighter(),
@@ -427,6 +496,8 @@ impl EnemyClass {
                 Design::flagship(),
                 Design::iron_regent(),
                 Design::commodore(),
+                Design::tanker(),
+                Design::ammo_ship(),
             ]
             .map(Arc::new)
         })[self as usize]
@@ -440,7 +511,7 @@ impl EnemyClass {
     // (starboard, forward, height of raised base above the deck)
     fn stations(self) -> &'static [(f32, f32, f32)] {
         match self {
-            Freighter | Coaster => &[],
+            Freighter | Coaster | Tanker | AmmoShip => &[],
             Patrol => &[(0., 4.2, 0.)],
             // On the turtleback, forward of her bridge.
             TorpedoBoat => &[(0., 4., 0.24)],
@@ -660,6 +731,16 @@ pub struct Raider {
     pub(super) order: Option<super::formation::Order>,
     /// The tunnels railgun slugs have bored through her: see [`super::RailHole`].
     pub(super) rail_holes: Vec<super::RailHole>,
+    /// Bunkered from an oiler's delivery to the yard that built her: she sails
+    /// [`FUELLED_SPEED`] times as fast.
+    pub(super) fuelled: bool,
+    /// Gunned from an ammunition ship's delivery to the yard that built her: her rounds
+    /// land [`ARMED_DAMAGE`] times as hard and load in [`ARMED_RELOAD`] of the time.
+    pub(super) armed: bool,
+    /// Patches of oil due to leak from an oiler's holes, carried over between ticks.
+    pub(super) leak: f32,
+    /// Seconds before an ammunition ship's next cook-off.
+    pub(super) cook: f32,
 }
 impl Raider {
     pub(super) fn new(body: Body, class: EnemyClass) -> Self {
@@ -689,7 +770,7 @@ impl Raider {
             })
             .collect();
         let pairs = match class {
-            Freighter | Coaster | Patrol | TorpedoBoat => 0,
+            Freighter | Coaster | Tanker | AmmoShip | Patrol | TorpedoBoat => 0,
             Destroyer => 1,
             Cruiser => 2,
             Battleship => 6,
@@ -764,7 +845,55 @@ impl Raider {
             attack: None,
             order: None,
             rail_holes: Vec::new(),
+            fuelled: false,
+            armed: false,
+            leak: 0.,
+            cook: 0.,
         }
+    }
+    /// Fuel and shell from her yard's stores, as the supply ships brought them in.
+    pub(super) fn supply(&mut self, fuel: bool, shell: bool) {
+        self.fuelled = fuel;
+        self.armed = shell && self.class.main_count() > 0;
+    }
+    /// Bunkered from an oiler's delivery: she sails faster.
+    pub fn fuelled(&self) -> bool {
+        self.fuelled
+    }
+    /// Gunned from an ammunition ship's delivery: her guns hit harder and load faster.
+    pub fn armed(&self) -> bool {
+        self.armed
+    }
+    /// Metres a second she makes at full speed, on whatever fuel she carries.
+    pub fn top_speed(&self) -> f32 {
+        let p = self.class.profile();
+        p.speed * if self.fuelled { FUELLED_SPEED } else { 1. }
+    }
+    /// Damage each round from her main guns does, from whatever shell she carries.
+    pub fn round_damage(&self) -> u16 {
+        let stock = self.class.profile().damage;
+        if self.armed {
+            (f32::from(stock) * ARMED_DAMAGE).round() as u16
+        } else {
+            stock
+        }
+    }
+    /// Whether an ammunition ship's cargo has begun to cook off in her.
+    pub fn cooking_off(&self) -> bool {
+        self.class == AmmoShip && self.afloat() && self.ship.integrity() < COOKING_OFF
+    }
+    /// Whether an oiler is ablaze: shot through enough that her own oil burns in her.
+    pub fn ablaze(&self) -> bool {
+        self.class == Tanker && self.ship.integrity() < 0.45
+    }
+    /// Wreck every module she has: her magazines have gone up.
+    pub(super) fn blow_up(&mut self) {
+        let design = self.ship.design().clone();
+        for i in 0..design.modules().len() {
+            let (fore, aft) = design.span(i);
+            self.ship.strike_side(0.5 * (fore + aft), 0., 1.0e4, None);
+        }
+        self.sync();
     }
     /// Built `factor` times as stout before a round has touched her: every module's
     /// structure, and with it every gun, fitting and engine on it, and every strake on
@@ -1052,6 +1181,7 @@ impl Raider {
         stream: Vec2,
     ) {
         let p = self.class.profile();
+        let speed = self.top_speed();
         // The crew mends what it can, and the repair party goes where it is needed most.
         self.ship.tend(dt);
         if self.ship.design().repair > 0. && self.ship.party().is_none() {
@@ -1065,7 +1195,7 @@ impl Raider {
         self.body.pos += self.knock * dt;
         self.knock *= (-KNOCK_DRAG * dt).exp();
         // A heavier hull takes longer to gather way, or to lose it.
-        let gather = p.speed / (4. + 2. * p.hull.mass.cbrt());
+        let gather = speed / (4. + 2. * p.hull.mass.cbrt());
         let anchored = self.moored.is_some();
         let stream = if anchored { Vec2::ZERO } else { stream };
         if anchored {
@@ -1190,11 +1320,11 @@ impl Raider {
             // A torpedo boat eases her way as she comes up to her mooring. A squadron
             // keeps the pace of its slowest ship, and each of the rest her station.
             let throttle = match self.order {
-                Some(Order::Keep(station)) => station.throttle(self.body.pos, p.speed),
+                Some(Order::Keep(station)) => station.throttle(self.body.pos, speed),
                 Some(Order::Guide { pace, .. }) => pace,
                 None => self.attack.as_ref().map_or(1., |run| run.throttle),
             };
-            self.helm.make_way(p.speed * pace * throttle, gather, dt);
+            self.helm.make_way(speed * pace * throttle, gather, dt);
         }
         // The rudder turns her only as fast as her way through the water allows.
         self.body.heading = self.helm.turn(self.body.heading, p.turning, dt);
@@ -1275,7 +1405,9 @@ impl Raider {
         let close_range = self.secondary_range();
         // With her upperworks shot about, her guns load slower and lay wider.
         let mangled = self.mangled();
-        let slowed = 1. + WRECKED_RELOAD * mangled;
+        let slowed =
+            (1. + WRECKED_RELOAD * mangled) * if self.armed { ARMED_RELOAD } else { 1. };
+        let damage = self.round_damage();
         // Each gun on the side she lies on follows her from the moment her lookouts have
         // her, and opens fire once she comes within its range. Each is worked by its own
         // crew, so it fights on whatever becomes of the turrets beside it.
@@ -1418,7 +1550,7 @@ impl Raider {
                 if let Some(path) =
                     FlightPath::from_barrel(from, target, Battery::Raider, 3.2 * p.gun_scale)
                 {
-                    path.launch(shots, effects, serial, Battery::Raider, p.damage);
+                    path.launch(shots, effects, serial, Battery::Raider, damage);
                 }
             }
             gun.reload = p.reload * if self.director_lost { 1.65 } else { 1. } * slowed;

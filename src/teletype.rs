@@ -231,12 +231,17 @@ struct Watch {
     fresh: bool,
     seen: f32,
     wrecked: Vec<bool>,
+    freight: u8,
+    called_ports: Vec<usize>,
     steam: bool,
     sortie: Option<Sortie>,
     boss: Option<EnemyClass>,
     /// Squadrons already reported in line of battle, by their first ship.
     lines: Vec<u64>,
     surprise: bool,
+    /// Supply ships already reported under way, and the fuel and shell each yard held.
+    supply_ships: Vec<u64>,
+    stores: Vec<(u8, u8)>,
 }
 
 #[derive(Resource)]
@@ -428,6 +433,13 @@ fn orders(run: &Campaign, battle: &Encounter) -> Message {
     if let Some(boss) = battle.boss() {
         code += &format!(" {} FITTING OUT", call_sign(boss));
         plain += &format!(" The {} is fitting out there.", ship_class(boss));
+        if let Some((i, _)) = battle.freight_yard() {
+            code += &format!(" CUT ARMOUR TRAINS BASE {}", letter(i));
+            plain += &format!(
+                " Intercept armour trains to base {} or cut the bridges before the cargo arrives.",
+                letter(i)
+            );
+        }
     }
     if run.under_air_cover() {
         code += " ENY AIR COVER";
@@ -439,6 +451,14 @@ fn orders(run: &Campaign, battle: &Encounter) -> Message {
 fn baseline(watch: &mut Watch, battle: &Encounter) {
     watch.seen = battle.at_sea();
     watch.wrecked = battle.ports().iter().map(|p| p.wrecked()).collect();
+    watch.freight = battle.freight_yard().map_or(0, |(_, r)| r.delivered);
+    watch.called_ports = battle
+        .landmarks()
+        .iter()
+        .filter_map(|l| l.radio)
+        .filter(|p| p.transmitted)
+        .map(|p| p.port)
+        .collect();
     watch.steam = battle.raising_steam().is_some();
     watch.sortie = battle.flagship();
     watch.boss = battle.boss_ship().map(|b| b.class);
@@ -447,6 +467,18 @@ fn baseline(watch: &mut Watch, battle: &Encounter) {
         .filter_map(|(ships, _)| ships.first().copied())
         .collect();
     watch.surprise = surprise_roused(battle).is_some();
+    watch.supply_ships = (battle.raiders().iter())
+        .filter(|r| r.class.is_supply_ship())
+        .map(|r| r.body.id)
+        .collect();
+    watch.stores = yard_stores(battle);
+}
+
+/// The fuel and shell each yard holds for the ships it launches next.
+fn yard_stores(battle: &Encounter) -> Vec<(u8, u8)> {
+    (battle.ports().iter())
+        .map(|p| (p.fuel_held(), p.shell_held()))
+        .collect()
 }
 
 /// The base that moors the fleet the scouts missed, once it is roused.
@@ -482,6 +514,29 @@ pub fn listen(
     }
     watch.seen = battle.at_sea();
 
+    if let Some((port, rail)) = battle.freight_yard()
+        && rail.delivered > watch.freight
+        && (!rail.unloading() || !matches!(battle.flagship(), Some(Sortie::Due(_))))
+    {
+        let loads = rail.delivered - watch.freight;
+        news.push(Message::new(
+            Precedence::Priority,
+            format!("ARMOUR TRAIN IN BASE {} {loads} LOADS", letter(port)),
+            format!(
+                "Train unloaded at base {}. Enemy boss hull and plating reinforced by {} percent.",
+                letter(port),
+                rail.delivered * 6
+            ),
+        ));
+        watch.freight = rail.delivered;
+    }
+    for post in battle.landmarks().iter().filter_map(|l| l.radio) {
+        if post.transmitted && !watch.called_ports.contains(&post.port) {
+            news.push(Message::new(Precedence::Immediate,"ENY RADIO TRAFFIC PATROLS CALLED",
+                format!("Coastal lookout has signalled base {}. Expect additional patrols beyond the headland.",letter(post.port))));
+            watch.called_ports.push(post.port);
+        }
+    }
     // The flagship: smoke over her yard, then at sea, and at last sunk.
     let steam = battle.raising_steam().is_some();
     if steam
@@ -600,6 +655,63 @@ pub fn listen(
             ),
         ));
     }
+
+    // Supply ships putting out for a yard, worth running down before they make it, and
+    // any that got through.
+    for r in battle.raiders().iter().filter(|r| r.class.is_supply_ship()) {
+        if watch.supply_ships.contains(&r.body.id) {
+            continue;
+        }
+        watch.supply_ships.push(r.body.id);
+        let Some(base) = r.destination_port() else {
+            continue;
+        };
+        let (bearing, yards) = fix(&helm, r.body.pos);
+        let (code, plain, gain) = match r.class {
+            EnemyClass::Tanker => ("OILER", "An enemy oiler", "fuel"),
+            _ => ("AMMO SHIP", "An enemy ammunition ship", "shell"),
+        };
+        news.push(Message::new(
+            Precedence::Priority,
+            format!(
+                "ENY {code} BOUND BASE {} BRG {bearing} RNG {yards} YDS",
+                letter(base)
+            ),
+            format!(
+                "{plain} is bound for base {} with {gain} for its warships. Bearing {bearing}, range {yards} yards. Sink her before she makes port.",
+                letter(base)
+            ),
+        ));
+    }
+    let stores = yard_stores(&battle);
+    for (base, (&(fuel, shell), &(had_fuel, had_shell))) in
+        stores.iter().zip(&watch.stores).enumerate()
+    {
+        let issue = shipvivor_encounter::SUPPLY_ISSUE;
+        if fuel > had_fuel {
+            let faster = ((shipvivor_encounter::FUELLED_SPEED - 1.) * 100.).round();
+            news.push(Message::new(
+                Precedence::Immediate,
+                format!("ENY OILER IN BASE {} NEXT {issue} SHIPS FUELLED", letter(base)),
+                format!(
+                    "Enemy oiler made port at base {}. Its next {issue} ships sail {faster} percent faster.",
+                    letter(base)
+                ),
+            ));
+        }
+        if shell > had_shell {
+            let harder = ((shipvivor_encounter::ARMED_DAMAGE - 1.) * 100.).round();
+            news.push(Message::new(
+                Precedence::Immediate,
+                format!("ENY AMMO SHIP IN BASE {} NEXT {issue} SHIPS REARMED", letter(base)),
+                format!(
+                    "Enemy ammunition ship made port at base {}. Its next {issue} ships hit {harder} percent harder and load faster.",
+                    letter(base)
+                ),
+            ));
+        }
+    }
+    watch.stores = stores;
 
     // Bases destroyed.
     let wrecked: Vec<bool> = battle.ports().iter().map(|p| p.wrecked()).collect();

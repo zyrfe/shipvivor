@@ -134,7 +134,7 @@ fn precedence(class: EnemyClass, weight: Weight) -> (u8, Weight) {
         EnemyClass::Destroyer => 4,
         EnemyClass::Patrol => 3,
         EnemyClass::TorpedoBoat => 2,
-        EnemyClass::Freighter | EnemyClass::Coaster => 1,
+        EnemyClass::Freighter | EnemyClass::Coaster | EnemyClass::Tanker | EnemyClass::AmmoShip => 1,
     };
     (rank, weight)
 }

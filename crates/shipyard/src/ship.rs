@@ -784,6 +784,14 @@ impl Ship {
         // left to take.
         self.holds[module].shock += damage;
         if self.holds[module].wrecked {
+            // The blow first tears open what the party has patched over the hole, so the
+            // sea gains on the pumps again. What is left of it carries on into the
+            // modules on either side.
+            let hold = &mut self.holds[module];
+            let torn = damage.min(hold.structure);
+            hold.structure -= torn;
+            hold.ceiling -= torn * SCAR;
+            let damage = damage - torn;
             let sound = |i: &usize| !self.holds[*i].wrecked;
             let beside: Vec<usize> = (0..module)
                 .rev()
@@ -791,7 +799,7 @@ impl Ship {
                 .into_iter()
                 .chain((module + 1..self.holds.len()).find(sound))
                 .collect();
-            for &next in &beside {
+            for &next in beside.iter().filter(|_| damage > 0.) {
                 let spilt = damage * SPILL / beside.len() as f32;
                 self.hurt(next, spilt, reach, &mut losses);
             }

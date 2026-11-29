@@ -9,6 +9,8 @@ use shipvivor_campaign::{Card, Fleet};
 use shipvivor_encounter::EnemyClass;
 #[derive(Resource)]
 pub struct Insignia {
+    pub officer_portraits: Handle<Image>,
+    pub career_marks: Handle<Image>,
     pub fitting_icons: Handle<Image>,
     pub legendary_frame: Handle<Image>,
     pub bilge_pump: Handle<Image>,
@@ -171,6 +173,12 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
     mut fonts: ResMut<Assets<Font>>,
 ) {
+    let officer_portraits = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/career/officers.png"
+    )));
+    let career_marks = images.add(crate::surfaces::painted_image(include_bytes!(
+        "ui/career/marks.png"
+    )));
     let chart_paper = images.add(crate::surfaces::painted_image(include_bytes!(
         "ui/passage-chart.png"
     )));
@@ -218,6 +226,8 @@ pub fn setup(
         images.add(img)
     };
     commands.insert_resource(Insignia {
+        officer_portraits,
+        career_marks,
         fitting_icons,
         legendary_frame,
         bilge_pump,

@@ -51,6 +51,11 @@ const ECHO_REACH: f32 = 900.;
 /// throws back less in proportion, and the largest no more than this many times it.
 const BLUFF: (f32, f32) = (26., 2.);
 const ASHORE: f32 = 20.;
+/// Level the world is held at while someone aboard speaks, the seconds it takes to get
+/// there and back, and the level of the speech itself.
+const UNDER_SPEECH: f32 = 0.4;
+const SPEECH_RIDE: f32 = 0.15;
+const SPEECH: f32 = 0.85;
 /// Level at which a blast starts to deafen, and the level at which it does so fully.
 const DEAFENING: (f32, f32) = (0.8, 1.6);
 /// Seconds for the ears to close against a blast and to open again. The crack is past
@@ -78,6 +83,8 @@ pub fn console(bank: Arc<Bank>, air: Air) -> (Cues, Mixer) {
         voices: Vec::with_capacity(VOICES),
         flights: Vec::with_capacity(FLIGHTS),
         notices: Vec::with_capacity(NOTICES),
+        speech: None,
+        under: 1.,
         shores: [None; SHORES],
         sirens: [0x51E, 0xA1A, 0x3A9, 0x70C].map(Siren::new),
         planes: [
@@ -109,6 +116,10 @@ pub struct Mixer {
     flights: Vec<Flight>,
     /// What the game itself has to say, which is no part of the world.
     notices: Vec<Voice>,
+    /// The line being said aboard, and how far into it the saying is.
+    speech: Option<(Arc<[f32]>, usize)>,
+    /// How far the world is let through under speech, from [`UNDER_SPEECH`] to 1.
+    under: f32,
     /// Land that answers a report: where it stands and how wide it is.
     shores: [Option<(Vec3, f32)>; SHORES],
     sirens: [Siren; SIRENS],
@@ -203,6 +214,7 @@ impl Mixer {
         if self.flowing || self.gate != 0. {
             self.world(out);
         }
+        self.speak(out);
         // The game's own voice is heard whether the world's time runs or holds.
         if self.notices.is_empty() {
             return;
@@ -365,6 +377,7 @@ impl Mixer {
                 self.planes.iter_mut().for_each(Plane::cut);
             }
             Cue::Flow(flowing) => self.flowing = flowing,
+            Cue::Speak(line) => self.speech = Some((line, 0)),
             Cue::Hush => {
                 self.voices.clear();
                 self.flights.clear();
@@ -375,6 +388,29 @@ impl Mixer {
                 (self.deaf, self.muffle) = (0., [[0.; 2]; 2]);
                 self.ears.placed = false;
             }
+        }
+    }
+
+    /// Whoever is speaking aboard, over the world, which gives way while they do.
+    fn speak(&mut self, out: &mut [[f32; 2]]) {
+        if self.speech.is_none() && self.under == 1. {
+            return;
+        }
+        let step = (1. - UNDER_SPEECH) / (SPEECH_RIDE * RATE);
+        for frame in out.iter_mut() {
+            let said = match &mut self.speech {
+                Some((line, at)) if *at < line.len() => {
+                    *at += 1;
+                    line[*at - 1]
+                }
+                _ => {
+                    self.speech = None;
+                    0.
+                }
+            };
+            let target = if self.speech.is_some() { UNDER_SPEECH } else { 1. };
+            self.under += (target - self.under).clamp(-step, step);
+            *frame = frame.map(|x| limit(x * self.under + SPEECH * said));
         }
     }
 

@@ -5,6 +5,7 @@
 //! it, and finishing inside it pays a star's worth of yard points.
 mod battery;
 pub mod crew;
+pub mod lines;
 mod start;
 pub use start::{CRUISER_AIR, CRUISER_GUNNERY, DESTROYER_REFITS, StartingHull};
 pub mod career;

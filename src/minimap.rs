@@ -53,6 +53,10 @@ const GOLD: Ink = [255, 200, 94, 255];
 /// gold of stores and bases. Their route to the next yard is a dim shade of it.
 const CARGO: Ink = [255, 146, 32, 255];
 const CARGO_ROUTE: Ink = [176, 108, 44, 255];
+/// An oiler is drawn in the black of her cargo, ringed in cargo orange, and an
+/// ammunition ship in the red of the flag she flies for it.
+const OILER: Ink = [28, 30, 34, 255];
+const MUNITIONS: Ink = [236, 46, 38, 255];
 const WHITE: Ink = [246, 248, 229, 255];
 /// Backing behind the flagship's crown and the base badges, so they read over land and
 /// grid alike.
@@ -636,7 +640,13 @@ impl<'a> Chart<'a> {
             if island.kind == shipvivor_encounter::LandmarkKind::Beacon
                 && island.features.iter().all(|tower| tower.standing())
             {
-                self.dot(c, 0.8, WHITE);
+                if let Some(post) = island.radio {
+                    let ink = if post.signal > 0. { ENEMY } else { GOLD };
+                    self.dot(c, 0.85, ink);
+                    self.stroke(circle(c, 2.), 0.55, ink);
+                } else {
+                    self.dot(c, 0.8, WHITE);
+                }
             }
         }
         // Bergs big enough to hurt show on the plot. Growlers are too low to pick out.
@@ -675,6 +685,20 @@ impl<'a> Chart<'a> {
             // A sleeping base is only an island on the chart.
             if !crate::mission_hud::charted(port) {
                 continue;
+            }
+            if let Some(line) = &port.railway {
+                for section in line.sections.iter() {
+                    if section.bridge.is_none_or(|i| line.bridges[i].strength > 0) {
+                        self.line(
+                            self.project(section.start),
+                            self.project(section.end),
+                            DOCK_ARM,
+                        );
+                    }
+                }
+                if let Some(engine) = line.car(0).filter(|car| car.at.y > 0.) {
+                    self.dot(self.project(engine.at.xz()), 1.2, GOLD);
+                }
             }
             self.line(c - Vec2::X, c + Vec2::X, status);
             for slip in 0..port.docks().len() {
@@ -748,7 +772,10 @@ impl<'a> Chart<'a> {
                 );
                 continue;
             }
-            if raider.class == EnemyClass::Freighter {
+            if matches!(
+                raider.class,
+                EnemyClass::Freighter | EnemyClass::Tanker | EnemyClass::AmmoShip
+            ) {
                 let p = self.keep_on_chart(self.project(raider.body.pos), 4.);
                 if let Some(port) = raider.destination_port().map(|i| &battle.ports()[i])
                     && !port.wrecked()
@@ -764,10 +791,21 @@ impl<'a> Chart<'a> {
                         k += 4.;
                     }
                 }
-                self.fill(
-                    rounded_rect(p + Vec2::new(-3.5, -1.5), p + Vec2::new(3.5, 1.5), 0.6),
-                    CARGO,
-                );
+                let block = |grow: f32| {
+                    let half = match raider.class {
+                        EnemyClass::Tanker => Vec2::new(4.5, 1.3),
+                        _ => Vec2::new(3.5, 1.5),
+                    } + Vec2::splat(grow);
+                    rounded_rect(p - half, p + half, 0.6)
+                };
+                match raider.class {
+                    EnemyClass::Tanker => {
+                        self.fill(block(0.7), CARGO);
+                        self.fill(block(0.), OILER);
+                    }
+                    EnemyClass::AmmoShip => self.fill(block(0.), MUNITIONS),
+                    _ => self.fill(block(0.), CARGO),
+                }
                 self.dot(p - Vec2::new(2., 2.), 0.7, WHITE);
                 continue;
             }
@@ -781,7 +819,11 @@ impl<'a> Chart<'a> {
                 let p = self.project(raider.body.pos);
                 let r = match raider.class {
                     EnemyClass::TorpedoBoat => 1.,
-                    EnemyClass::Freighter | EnemyClass::Coaster | EnemyClass::Patrol => 2.,
+                    EnemyClass::Freighter
+                    | EnemyClass::Coaster
+                    | EnemyClass::Tanker
+                    | EnemyClass::AmmoShip
+                    | EnemyClass::Patrol => 2.,
                     EnemyClass::Destroyer => 3.,
                     EnemyClass::Cruiser => 4.,
                     EnemyClass::Battleship

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Career page mockup · Shipvivor</title>
+<style>
+@font-face{font-family:Fira;src:url('../../../src/ui/fonts/FiraSans-Bold-Latin.ttf') format('truetype');font-weight:700}
+:root{
+  --brass:#ffc75b; --ink:#eaefde; --pale:#a4c2c0; --paper:#ece5d2; --paperInk:#1d2a30;
+  --navy:#0b1c25; --gun:#e8604f; --sig:#8f93ff; --eng:#3fc6c9; --dc:#79d36a; --lia:#ec96e2;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1050px;overflow:hidden;background:#000 url(scene.png) center/cover;color:var(--ink);
+  font:13px/1.35 ui-monospace,Menlo,monospace;position:relative}
+.fira{font-family:Fira,system-ui,sans-serif;font-weight:700}
+
+/* Soft scrims instead of boxes: the scene stays the hero. */
+.scrim-tl{position:absolute;left:0;top:0;width:900px;height:520px;
+  background:radial-gradient(ellipse at 0 0,rgba(4,12,18,.88) 0,rgba(4,12,18,.6) 45%,transparent 72%)}
+.scrim-tr{position:absolute;right:0;top:0;width:820px;height:300px;
+  background:radial-gradient(ellipse at 100% 0,rgba(4,12,18,.85) 0,rgba(4,12,18,.5) 50%,transparent 75%)}
+.scrim-b{position:absolute;left:0;right:0;bottom:0;height:470px;
+  background:linear-gradient(to top,rgba(4,12,18,.96) 0,rgba(4,12,18,.85) 52%,transparent 100%)}
+
+.kicker{color:var(--brass);letter-spacing:.18em;font-size:12px;display:flex;align-items:center;gap:10px}
+.kicker:before{content:"";width:28px;height:2px;background:var(--brass)}
+.key{display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border:1px solid currentColor;
+  font-size:11px;border-radius:3px;opacity:.85}
+
+/* ---- Hull: top left ---- */
+.hull{position:absolute;left:56px;top:44px;width:640px}
+.hull h1{font-size:64px;line-height:1;margin:8px 0 18px;text-shadow:0 3px 18px rgba(0,0,0,.6)}
+.plaques{display:flex;gap:14px}
+.plaque{width:300px;height:106px;position:relative;padding:12px 14px;border:1px solid rgba(255,199,91,.25);
+  background:linear-gradient(160deg,rgba(18,40,52,.92),rgba(8,20,28,.92));clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+.plaque.on{border:2px solid var(--brass);box-shadow:0 0 24px rgba(255,199,91,.35) inset}
+.plaque .name{font-size:21px}
+.plaque.on .name{color:var(--brass)}
+.plaque .role{color:var(--pale);font-size:11px;letter-spacing:.1em;margin-top:2px}
+.plaque svg{position:absolute;right:12px;bottom:10px;opacity:.9}
+.plaque .key{position:absolute;right:12px;top:12px}
+.bars{margin-top:18px;display:grid;grid-template-columns:76px 1fr 64px;gap:9px 12px;align-items:center;width:470px}
+.bars span{color:var(--pale);letter-spacing:.12em;font-size:11px}
+.bar{height:12px;display:flex;gap:3px}
+.bar i{flex:1;background:rgba(234,239,222,.12);transform:skewX(-20deg)}
+.bar i.f{background:var(--brass);box-shadow:0 0 8px rgba(255,199,91,.5)}
+.bar i.lo{background:#d96a52}
+.bars b{font-weight:400;color:var(--ink);text-align:right}
+.grows{display:flex;gap:10px;margin-top:18px;align-items:center}
+.grows span{color:var(--pale);font-size:11px;letter-spacing:.12em;margin-right:4px}
+.medal{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;border:1px solid rgba(255,199,91,.5);
+  background:radial-gradient(circle at 35% 30%,#24414f,#0c1d26)}
+
+/* ---- Captain: top right, by the figure on the prow ---- */
+.captain{position:absolute;right:56px;top:40px;width:560px;text-align:right}
+.faces{display:flex;gap:12px;justify-content:flex-end;align-items:flex-end}
+.face{width:62px;height:62px;border-radius:50%;background-size:200% 200%;background-position:0 0;
+  border:2px solid rgba(234,239,222,.35);position:relative;filter:saturate(.6) brightness(.8)}
+.face.on{width:92px;height:92px;border:3px solid var(--brass);filter:none;box-shadow:0 0 0 4px rgba(255,199,91,.18),0 6px 20px rgba(0,0,0,.5)}
+.face .key{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);background:var(--navy);color:var(--ink)}
+.capname{font-size:34px;margin-top:16px;text-shadow:0 3px 14px rgba(0,0,0,.7)}
+.epithet{color:var(--brass);letter-spacing:.16em;font-size:12px}
+.coin{display:inline-flex;align-items:center;gap:8px;margin-top:10px;color:var(--ink)}
+.coin i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-style:normal;color:#2a1d00;
+  background:radial-gradient(circle at 35% 30%,#ffe7a6,#d59a2c);font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.5)}
+.capskills{display:flex;gap:14px;justify-content:flex-end;margin-top:14px}
+.capskill{display:flex;gap:10px;align-items:center;padding:8px 10px 8px 8px;background:rgba(8,20,28,.85);border:1px solid rgba(255,199,91,.25);border-radius:30px 6px 6px 30px}
+.capskill .medal{width:44px;height:44px}
+.capskill div{text-align:left}
+.capskill b{display:block;font-family:Fira;font-size:16px}
+.raise{margin-left:4px;padding:4px 8px;border:1px solid var(--brass);color:var(--brass);font-size:11px;white-space:nowrap}
+
+/* ---- Crew lineup: bottom ---- */
+.crew{position:absolute;left:56px;bottom:40px;right:56px;display:flex;align-items:flex-end;gap:22px}
+.crewhead{position:absolute;left:0;top:-66px;display:flex;align-items:center;gap:16px}
+.crewhead h2{font-size:30px}
+.seats{display:flex;gap:16px;align-items:flex-end}
+.seatpip{width:18px;height:10px;transform:skewX(-20deg);background:var(--brass)}
+.seatpip.o{background:none;border:1px solid var(--brass)}
+.card{width:196px;height:300px;position:relative;background:var(--paper);color:var(--paperInk);
+  box-shadow:0 14px 30px rgba(0,0,0,.55);transition:transform .15s}
+.card:nth-child(1){transform:rotate(-2deg) translateY(4px)}
+.card:nth-child(2){transform:rotate(-.7deg)}
+.card:nth-child(3){transform:rotate(.7deg)}
+.card:nth-child(4){transform:rotate(2deg) translateY(4px)}
+.card:hover{transform:translateY(-14px)}
+.art{height:178px;background-size:auto 100%;background-repeat:no-repeat;position:relative;border-top:5px solid var(--post)}
+.art.tall{background-size:cover;background-position:50% 8%}
+.art:after{content:"";position:absolute;inset:auto 0 0 0;height:40px;background:linear-gradient(transparent,rgba(0,0,0,.35))}
+.post{position:absolute;left:0;top:178px;transform:translateY(-100%);background:var(--navy);color:var(--post);
+  font-size:10px;letter-spacing:.14em;padding:4px 8px;z-index:2;display:flex;gap:6px;align-items:center}
+.board{position:absolute;right:8px;top:8px;width:34px;height:56px;border-radius:6px 6px 3px 3px;background:#0d1a2b;
+  border:1px solid #c9a44c;display:flex;flex-direction:column;justify-content:flex-end;gap:3px;padding:5px 4px;z-index:2;box-shadow:0 3px 8px rgba(0,0,0,.5)}
+.board i{height:5px;background:linear-gradient(#ffe39a,#c08a22)}
+.board i.n{height:2px}
+.board i.gap{background:var(--post);height:3px}
+.gem{position:absolute;left:8px;top:10px;width:14px;height:14px;transform:rotate(45deg);border:1px solid rgba(0,0,0,.4);z-index:2}
+.face2{padding:9px 12px 0}
+.rank{font-size:10px;letter-spacing:.12em;color:#59666b}
+.oname{font-size:22px;line-height:1.05}
+.sk{display:flex;align-items:center;gap:7px;margin-top:7px}
+.sk svg{flex:none}
+.sk .pp{display:flex;gap:2px;margin-left:auto}
+.sk .pp i{width:9px;height:7px;border:1px solid var(--post);filter:brightness(.8)}
+.sk .pp i.f{background:var(--post)}
+.sk em{font-style:normal;font-size:11px;color:#2c3a40}
+.corner{position:absolute;width:16px;height:16px;border:3px solid #c9a44c}
+.corner.a{left:-4px;top:-4px;border-right:0;border-bottom:0}
+.corner.b{right:-4px;bottom:-4px;border-left:0;border-top:0}
+.empty{width:196px;height:300px;border:2px dashed rgba(63,198,201,.6);display:grid;place-items:center;text-align:center;
+  background:rgba(63,198,201,.06);color:var(--eng)}
+.empty b{display:block;font-family:Fira;font-size:44px;line-height:1;opacity:.8}
+.empty small{display:block;margin-top:8px;letter-spacing:.14em;font-size:11px}
+.empty p{color:var(--pale);font-size:11px;margin-top:4px}
+
+.reserve{margin-left:18px;padding-left:22px;border-left:1px solid rgba(234,239,222,.15);height:300px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px}
+.reserve > span{color:var(--pale);letter-spacing:.14em;font-size:11px}
+.chip{display:flex;align-items:center;gap:10px}
+.chip .pic{width:54px;height:54px;border-radius:50%;background-size:auto 330%;background-position:9% 9%;border:3px solid var(--post);box-shadow:0 3px 8px rgba(0,0,0,.5)}
+.chip b{font-family:Fira;font-size:15px;display:block}
+.chip small{color:var(--pale);font-size:10px;letter-spacing:.1em}
+.chip.off{opacity:.4}
+
+.sail{position:absolute;right:56px;bottom:40px;display:flex;flex-direction:column;gap:12px;align-items:flex-end}
+.go{width:300px;height:74px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;color:#2a1d00;
+  background:linear-gradient(#ffd77f,#e0a63a);clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px);
+  box-shadow:0 0 30px rgba(255,199,91,.4)}
+.go b{font-family:Fira;font-size:30px}
+.back{color:var(--pale);display:flex;gap:8px;align-items:center}
+</style>
+</head>
+<body>
+<div class="scrim-tl"></div><div class="scrim-tr"></div><div class="scrim-b"></div>
+
+<!-- Ship -->
+<section class="hull">
+  <div class="kicker">CAREER  /  YOUR SHIP</div>
+  <h1 class="fira">Breakwater</h1>
+  <div class="plaques">
+    <div class="plaque on"><div class="name fira">Light cruiser</div><div class="role">SPEED · REACH · AIR DEFENCE</div><span class="key">A</span>
+      <svg width="150" height="34" viewBox="0 0 150 34"><path d="M2 24 L148 24 L140 32 L12 32 Z M30 24 L34 14 L48 14 L50 8 L62 8 L64 14 L80 14 L82 4 L88 4 L90 14 L104 14 L108 24 Z M62 8 L62 1 M118 24 L118 18 L130 18 L130 24" fill="#ffc75b" stroke="#ffc75b" stroke-width="1.5"/></svg></div>
+    <div class="plaque"><div class="name fira">Heavy destroyer</div><div class="role">BRAWLER · TORPEDOES</div><span class="key">S</span>
+      <svg width="130" height="34" viewBox="0 0 130 34"><path d="M2 24 L128 24 L120 32 L10 32 Z M26 24 L28 12 L46 12 L48 6 L58 6 L60 12 L74 12 L76 24 Z M86 24 L86 16 L100 16 L100 24" fill="#a4c2c0" opacity=".8"/></svg></div>
+  </div>
+  <div class="bars">
+    <span>SPEED</span><div class="bar"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i><i></i></div><b>27 kn</b>
+    <span>REACH</span><div class="bar"><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i class="f"></i><i></i><i></i></div><b>1170 m</b>
+    <span>ARMOUR</span><div class="bar"><i class="lo"></i><i class="lo"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><b>0.75″</b>
+  </div>
+  <div class="grows"><span>GROWS INTO</span>
+    <div class="medal" title="Long guns"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffc75b" stroke-width="2"><path d="M2 16h8l2-4h10M6 16v4h8v-4"/></svg></div>
+    <div class="medal" title="Missiles and radar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffc75b" stroke-width="2"><path d="M4 20a16 16 0 0 1 16-16M8 20a12 12 0 0 1 12-12M12 20a8 8 0 0 1 8-8"/></svg></div>
+    <div class="medal" title="Close-in weapons"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffc75b" stroke-width="2"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg></div>
+    <div class="medal" title="Bow railgun"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffc75b" stroke-width="2"><path d="M3 12h14M13 7l5 5-5 5M20 6v12"/></svg></div>
+  </div>
+</section>
+
+<!-- Captain -->
+<section class="captain">
+  <div class="faces">
+    <div class="face" style="background-image:url(../../../src/captain/marrack/watch.png)"><span class="key">1</span></div>
+    <div class="face" style="background-image:url(../../../src/captain/thorne/watch.png)"><span class="key">3</span></div>
+    <div class="face" style="background-image:url(../../../src/captain/calloway/watch.png)"><span class="key">4</span></div>
+    <div class="face on" style="background-image:url(../../../src/captain/ashby/watch.png)"><span class="key">2</span></div>
+  </div>
+  <div class="capname fira">Capt. Corwin Ashby</div>
+  <div class="epithet">FORTUNE'S FAVOURITE</div>
+  <div class="coin"><i>7</i> career points</div>
+  <div class="capskills">
+    <div class="capskill"><div class="medal"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffc75b" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg></div>
+      <div><b>Renown</b><em style="font-style:normal;color:var(--pale);font-size:11px">+20 s clock</em></div><span class="raise">RAISE 6 <span class="key" style="height:16px;min-width:16px">Q</span></span></div>
+    <div class="capskill"><div class="medal"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffc75b" stroke-width="2"><path d="M12 3l2.6 5.6 6.1.6-4.6 4.1 1.4 6L12 16.3 6.5 19.3l1.4-6L3.3 9.2l6.1-.6z"/></svg></div>
+      <div><b>Lucky</b><em style="font-style:normal;color:var(--pale);font-size:11px">4% hits glance</em></div><span class="raise">RAISE 6 <span class="key" style="height:16px;min-width:16px">W</span></span></div>
+  </div>
+</section>
+
+<!-- Crew lineup -->
+<section class="crew">
+  <div class="crewhead"><h2 class="fira">Who sails</h2>
+    <div style="display:flex;gap:5px"><i class="seatpip"></i><i class="seatpip"></i><i class="seatpip"></i><i class="seatpip o"></i></div>
+    <span style="color:var(--pale)">3 of 4 seats</span></div>
+  <div class="seats">
+    <div class="card" style="--post:var(--gun)"><i class="corner a"></i><i class="corner b"></i>
+      <div class="art" style="background-image:url(../../images/crew/painted/varenholt.png);background-size:auto 150%;background-position:2% 6%"></div>
+      <span class="gem" style="background:#9aa7a8"></span>
+      <div class="board"><i></i><i class="gap"></i><i class="n"></i><i class="gap"></i><i></i></div>
+      <span class="post">GUNNERY</span>
+      <div class="face2"><div class="rank">LT. CDR.</div><div class="oname fira">Varenholt</div>
+        <div class="sk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e8604f" stroke-width="2.4"><circle cx="12" cy="12" r="8"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6"/></svg><em>Spotting</em><span class="pp"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></div>
+        <div class="sk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e8604f" stroke-width="2.4"><path d="M3 18l6-6 4 4 8-9"/></svg><em>Rate plot</em><span class="pp"><i class="f"></i><i class="f"></i><i class="f"></i></span></div></div>
+    </div>
+    <div class="card" style="--post:var(--sig)"><i class="corner a"></i><i class="corner b"></i>
+      <div class="art" style="background-image:url(../../images/crew/painted/callender.png);background-size:auto 150%;background-position:4% 4%"></div>
+      <span class="gem" style="background:#9aa7a8"></span>
+      <div class="board"><i></i><i class="gap"></i><i class="n"></i><i class="gap"></i><i></i></div>
+      <span class="post">SIGNALS</span>
+      <div class="face2"><div class="rank">LT. CDR.</div><div class="oname fira">Callender</div>
+        <div class="sk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8f93ff" stroke-width="2.4"><path d="M4 20a16 16 0 0 1 16-16M8 20a12 12 0 0 1 12-12M12 20a8 8 0 0 1 8-8"/></svg><em>Radar</em><span class="pp"><i class="f"></i><i class="f"></i><i class="f"></i></span></div>
+        <div class="sk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8f93ff" stroke-width="2.4"><path d="M2 12h16M14 7l5 5-5 5"/></svg><em>Range boost</em><span class="pp"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></div></div>
+    </div>
+    <div class="empty"><div><b>+</b><small>ENGINEERING</small><p>Empty seat<br>pick from reserve</p></div></div>
+    <div class="card" style="--post:var(--lia)"><i class="corner a"></i><i class="corner b"></i>
+      <div class="art tall" style="background-image:url(../../images/crew/wardrobe/morrow/stage-06.png)"></div>
+      <span class="gem" style="background:#9aa7a8"></span>
+      <div class="board"><i></i><i class="gap"></i><i class="n"></i><i class="gap"></i><i></i></div>
+      <span class="post">LIAISON</span>
+      <div class="face2"><div class="rank">LT. CDR.</div><div class="oname fira">Morrow</div>
+        <div class="sk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ec96e2" stroke-width="2.4"><path d="M2 13l20-6-6 13-3-6z"/></svg><em>Bomber strike</em><span class="pp"><i class="f"></i><i class="f"></i><i class="f"></i><i></i></span></div>
+        <div class="sk"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ec96e2" stroke-width="2.4"><circle cx="12" cy="12" r="3"/><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/></svg><em>Recon flight</em><span class="pp"><i class="f"></i><i class="f"></i><i class="f"></i></span></div></div>
+    </div>
+  </div>
+  <div class="reserve"><span>RESERVE</span>
+    <div class="chip" style="--post:var(--eng)"><div class="pic" style="background-image:url(../../images/crew/painted/rao.png)"></div><div><b>Rao</b><small>ENGINEERING</small></div></div>
+    <div class="chip" style="--post:var(--gun)"><div class="pic" style="background-image:url(../../images/crew/painted/brask.png)"></div><div><b>Brask</b><small>GUNNERY · SWAP</small></div></div>
+    <div class="chip" style="--post:var(--dc)"><div class="pic" style="background-image:url(../../images/crew/painted/abernathy.png)"></div><div><b>Abernathy</b><small>DAMAGE CONTROL</small></div></div>
+  </div>
+</section>
+
+<div class="sail">
+  <div class="go"><b>Set sail</b><span class="key" style="color:#2a1d00">ENTER</span></div>
+  <div class="back"><span class="key">ESC</span> Back to title</div>
+</div>
+</body>
+</html>

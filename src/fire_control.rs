@@ -408,6 +408,8 @@ mod tests {
             Destroyer,
             Freighter,
             Coaster,
+            Tanker,
+            AmmoShip,
             Cruiser,
             Battleship,
             Parliament,

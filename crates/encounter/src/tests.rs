@@ -2259,6 +2259,7 @@ fn inbound_cargo_unloads_material_and_repairs_the_surviving_dock() {
     b.ports[1].convoy_clock = 1000.;
     for p in &mut b.ports {
         p.coaster_clock = 1e4;
+        p.supply_clock = 1e6;
     }
     let observer = distant_observer();
     let port = &mut b.ports[0];
@@ -4068,6 +4069,10 @@ fn a_punishing_passage_moors_twice_the_squadrons_and_its_yards_work_twice_over()
 #[test]
 fn coasters_ride_at_anchor_until_their_base_is_roused_then_ply_to_the_next_yard() {
     let mut b = coastwise([0, 1, 2]);
+    // No yard calls for an oiler or an ammunition ship.
+    for port in &mut b.ports {
+        port.supply_clock = 1e6;
+    }
     let orders = Orders {
         player: Vec2::splat(-3000.),
         ..distant_observer()

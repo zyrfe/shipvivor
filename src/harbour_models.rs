@@ -1,10 +1,15 @@
 //! Shipyard cranes, production buildings and the wreckage left on their foundations.
 #[path = "harbour_halls.rs"]
 mod halls;
+#[path = "railway_models.rs"]
+mod railway_models;
+pub(crate) use railway_models::{RailModel, rail_mesh};
 #[path = "industrial_works.rs"]
 mod industrial_works;
 #[path = "harbour_surfaces.rs"]
 mod surfaces;
+#[path = "yard_scenery.rs"]
+pub(super) mod scenery;
 use crate::scene::Facets;
 use bevy::prelude::*;
 pub(super) use industrial_works::{
@@ -518,7 +523,18 @@ fn supply_tracks(m: &mut Works, harbour: Harbour) {
     if harbour != Harbour::Foundry {
         return;
     }
-    let offset = shipvivor_encounter::QUAY_OFFSET;
+    for path in plate_tracks() {
+        let path: Vec<_> = path
+            .into_iter()
+            .map(|p| p + Vec2::Y * shipvivor_encounter::QUAY_OFFSET)
+            .collect();
+        m.supply_track(&path);
+        m.plate_trolley(path[1], path[2]);
+    }
+}
+
+/// The plate trolleys' routes in island coordinates, including the outer trestles.
+fn plate_tracks() -> [Vec<Vec2>; 2] {
     let east = [
         (12., 36.),
         (22., 35.),
@@ -530,10 +546,8 @@ fn supply_tracks(m: &mut Works, harbour: Harbour) {
         (11., -32.),
         (11., -36.),
     ]
-    .map(|(x, z)| Vec2::new(x, z + offset));
-    m.supply_track(&east);
-    m.plate_trolley(east[1], east[2]);
-    let apron = harbour.slips()[1] - 4.76;
+    .map(Vec2::from);
+    let apron = shipvivor_encounter::DOCK_STATIONS[1].0 - 4.76;
     let west = [
         (-41., -17.6),
         (-33., -19.),
@@ -541,9 +555,8 @@ fn supply_tracks(m: &mut Works, harbour: Harbour) {
         (apron, -32.),
         (apron, -36.),
     ]
-    .map(|(x, z)| Vec2::new(x, z + offset));
-    m.supply_track(&west);
-    m.plate_trolley(west[1], west[2]);
+    .map(Vec2::from);
+    [east.to_vec(), west.to_vec()]
 }
 
 /// Each dock shares the target envelope and keeps an open lane for the hull on the ways.

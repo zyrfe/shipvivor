@@ -15,6 +15,8 @@ use shipvivor_campaign::{
 
 const KNOTS_PER_MPS: f32 = 1.94384;
 const CHART_TABLE_WIDTH: f32 = 964.;
+/// The after-action report of a career run: three officer cards abreast across it.
+const REPORT_WIDTH: f32 = 1000.;
 /// Logical pixels the tallest chart table stands, the yard's with its three passage
 /// cards, with a margin above and below: the table is scaled to fit it in the window.
 const CHART_TABLE_HEIGHT: f32 = 840.;
@@ -132,6 +134,8 @@ pub(crate) enum Action {
     Rewind,
     /// Open the career page from the title.
     Career,
+    CareerRecruits(bool),
+    CrewPage(usize),
     /// On the career page: preview the captain at this place in the crew data.
     PickCaptain(usize),
     /// On the career page: raise the career captain's skill at this place a tier.
@@ -386,6 +390,8 @@ pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiSc
         (window.width() / 1400.)
             .min(window.height() / 800.)
             .clamp(0.45, 1.6)
+    } else if screen == Screen::Career {
+        (window.width() / 1920.).min(window.height() / 1050.).max(0.1)
     } else if screen == Screen::Departure {
         // The three strips of the first patrol stand whole in the window, and grow with
         // a large one.
@@ -539,6 +545,7 @@ type Buttons = (
     Without<crate::cards::Dealt>,
     Without<crate::dockyard::YardButton>,
     Without<feedback::Tile>,
+    Without<career::CareerHint>,
 );
 
 pub fn hover(
@@ -790,8 +797,13 @@ pub fn rebuild_screen(
         .insert(BackgroundColor(Color::srgba_u8(6, 18, 26, 145)));
     let nautical = shows_chart_table(run.screen());
     let paused = run.screen() == Screen::Paused;
+    // A career run's report deals officers, and they lie side by side across it.
+    let report = matches!(run.screen(), Screen::Won(_) | Screen::Lost);
+    let dealing = report && run.captain.is_some() && !run.is_exercise();
     let width = if nautical || paused {
         CHART_TABLE_WIDTH
+    } else if dealing {
+        REPORT_WIDTH
     } else {
         560.
     };
@@ -979,58 +991,89 @@ pub fn rebuild_screen(
                     brass(),
                 );
             }
-            if ask {
-                let sheet = cmd
-                    .spawn((
-                        Node {
-                            margin: UiRect::vertical(px(6)),
-                            padding: UiRect::top(px(12)),
-                            border: UiRect::top(px(1)),
-                            ..column(0.)
-                        },
-                        BorderColor::all(trim()),
-                        ChildOf(panel),
-                    ))
-                    .id();
-                feedback::sheet(&mut cmd, sheet, "RATE THE RUN");
+            // The officers dealt go here, front and centre: see `wardroom::draw_hand`.
+            if dealing {
+                cmd.spawn((wardroom::HandSlot, column(10.), ChildOf(panel)));
             }
+            // The ways on, under the officers: abreast on the wide report, one under
+            // another on the narrow one.
+            let ways = cmd
+                .spawn((
+                    Node {
+                        flex_direction: if dealing {
+                            FlexDirection::Row
+                        } else {
+                            FlexDirection::Column
+                        },
+                        column_gap: px(10),
+                        row_gap: px(12),
+                        margin: UiRect::top(px(4)),
+                        ..default()
+                    },
+                    ChildOf(panel),
+                ))
+                .id();
+            let way = |cmd: &mut Commands, act: Action, title: &str, detail: &str| {
+                let button = action(cmd, ways, Some(act), title, detail, false);
+                if dealing {
+                    // One with a line under its name gets the room to keep it short.
+                    let grow = if detail.is_empty() { 1. } else { 2. };
+                    cmd.entity(button)
+                        .entry::<Node>()
+                        .and_modify(move |mut node| {
+                            node.flex_grow = grow;
+                            node.flex_basis = px(0);
+                            node.min_width = px(0);
+                        });
+                }
+            };
             if let Some(detail) = rewind.as_deref().filter(|_| run.screen() == Screen::Lost) {
-                action(
+                way(
                     &mut cmd,
-                    panel,
-                    Some(Action::Rewind),
+                    Action::Rewind,
                     "Rewind and try again     [R]",
                     detail,
-                    false,
                 );
             }
             if run.is_exercise() {
-                action(
+                way(
                     &mut cmd,
-                    panel,
-                    Some(Action::Yard),
+                    Action::Yard,
                     "Back to the yard     [Enter]",
                     "She is as she sailed, to refit and sail again.",
-                    false,
                 );
             } else {
-                action(
-                    &mut cmd,
-                    panel,
-                    Some(Action::Start),
-                    "New run     [Enter]",
-                    "",
-                    false,
-                );
+                way(&mut cmd, Action::Start, "New run     [Enter]", "");
             }
-            action(
-                &mut cmd,
-                panel,
-                Some(Action::Title),
-                "Title menu     [Esc]",
-                "",
-                false,
-            );
+            way(&mut cmd, Action::Title, "Title menu     [Esc]", "");
+            // The playtest's scores stand apart, down in the corner, as in the yard. The
+            // report rides between two equal margins, the corner the right one, so it
+            // stays centred where there is room and gives way to the card where not.
+            cmd.entity(root).entry::<Node>().and_modify(|mut node| {
+                node.flex_direction = FlexDirection::Row;
+            });
+            let margin = |cmd: &mut Commands| {
+                cmd.spawn((
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0),
+                        align_self: AlignSelf::Stretch,
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::FlexEnd,
+                        align_items: AlignItems::FlexEnd,
+                        padding: UiRect::all(px(18)),
+                        ..default()
+                    },
+                    ChildOf(root),
+                ))
+                .id()
+            };
+            let left = margin(&mut cmd);
+            cmd.entity(root).insert_children(0, &[left]);
+            let corner = margin(&mut cmd);
+            if ask {
+                feedback::card(&mut cmd, corner, "RATE THE RUN");
+            }
         }
         Screen::Paused => {
             text(&mut cmd, panel, run.stage.mission().name, 26., ink());
@@ -1839,6 +1882,33 @@ pub fn instruments(
                             None => name.to_owned(),
                         }
                     }
+                } else if let Some((base, target)) = contact.freight {
+                    use shipvivor_encounter::RailTarget;
+                    let rail = battle.ports()[base].railway.as_ref().unwrap();
+                    let name = match target {
+                        RailTarget::Car(0) => "Locomotive",
+                        RailTarget::Car(_) => "Armour wagon",
+                        RailTarget::Bridge(0) => "Iron railway bridge",
+                        RailTarget::Bridge(_) => "Stone railway bridge",
+                    };
+                    format!(
+                        "{name}   {} HP\nFreight for base {}",
+                        rail.strength(target),
+                        crate::mission_hud::letter(base)
+                    )
+                } else if let Some(i) = contact.radio {
+                    let post = battle.landmarks()[i].radio.unwrap();
+                    let status = if post.transmitted {
+                        "Signal sent"
+                    } else if post.signal > 0. {
+                        "Transmitting"
+                    } else {
+                        "Watching"
+                    };
+                    format!(
+                        "Radio mast   {status}\nHarbour {}",
+                        crate::mission_hud::letter(post.port)
+                    )
                 } else if let Some((base, part)) = contact.airfield {
                     airfield_reading(&battle.ports()[base], base, part)
                 } else if let Some((base, factory)) = contact.factory {

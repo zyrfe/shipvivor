@@ -4113,6 +4113,7 @@ name = "shipvivor"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "glam",
  "png",
  "serde_json",
  "shipvivor-acoustics",

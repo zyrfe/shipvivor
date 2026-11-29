@@ -224,7 +224,7 @@ impl ShipView {
     }
     fn boom_length(&self) -> f32 {
         // Keep the extended stern inside the cruising view at the original sight angle.
-        43. * (1. + self.hull_extension / shipvivor_encounter::Hull::CRUISER.stern)
+        shipvivor_encounter::Hull::camera_boom(self.hull_extension)
     }
 
     fn fov(&self) -> f32 {
@@ -287,7 +287,11 @@ impl ShipView {
             let contact = self.sight(player, battle);
             let quarry = self.quarry(battle);
             if Quarry::sighted(&contact).is_some()
-                || (!fire_selected && (contact.yard.is_some() || contact.factory.is_some()))
+                || (!fire_selected
+                    && (contact.yard.is_some()
+                        || contact.factory.is_some()
+                        || contact.freight.is_some()
+                        || contact.radio.is_some()))
             {
                 contact.point
             } else if self.scoped && !fire_selected {
@@ -388,7 +392,12 @@ impl ShipView {
         }
         let sight = self.sight(player, battle);
         let hit = Quarry::sighted(&sight);
-        if hit.is_some() || sight.yard.is_some() || sight.factory.is_some() {
+        if hit.is_some()
+            || sight.yard.is_some()
+            || sight.factory.is_some()
+            || sight.freight.is_some()
+            || sight.radio.is_some()
+        {
             self.soft_target = hit;
             return;
         }
@@ -591,11 +600,22 @@ impl ShipView {
         battle: &shipvivor_encounter::Battle,
     ) -> shipvivor_encounter::Sighting {
         let pose = self.pose(ship);
-        battle.sight(
-            pose.translation,
-            pose.forward().as_vec3(),
-            self.sight_target(ship),
-        )
+        let ray = pose.forward().as_vec3();
+        let eye = pose.translation;
+        // The boom can swing inland when the cruiser draws alongside a cutting.
+        // In that case start the reticle ray abreast of her, clear of the bank
+        // behind the guns, keeping the same point on screen.
+        let origin = if battle
+            .navigable_position(eye.xz(), 0.)
+            .distance_squared(eye.xz())
+            > 0.0001
+        {
+            let pivot = ship.extend(3.).xzy();
+            eye + ray * ((pivot - eye).dot(ray).max(0.) + 0.02)
+        } else {
+            eye
+        };
+        battle.sight(origin, ray, self.sight_target(ship))
     }
 
     /// What the rangefinder reads: the point the sight lands on, be it sea, shore or a
@@ -903,6 +923,49 @@ mod tests {
         sight.look(Vec2::ZERO, false, 0.25);
         assert_eq!(aimed, sight.pose(point));
         assert!((sight.fov() - CRUISE_FOV).abs() < 1e-6);
+    }
+
+    /// Backed up against a cliff and looking out to sea, the camera hangs over the rock
+    /// behind her. The sight must still find what lies out past her, never the rock
+    /// around the lens, or the guns train round onto the camera.
+    #[test]
+    fn a_ship_backed_against_a_cliff_still_sights_out_past_her_own_hull() {
+        let stage = shipvivor_campaign::Stage::DriftwoodBay;
+        let battle = Battle::for_chart(60., &crate::passage::Passage::of(stage).classic());
+        let ashore = |p: Vec2| battle.navigable_position(p, 0.).distance(p) > 0.01;
+        let mut tried = 0;
+        let mut short = Vec::new();
+        for gx in -60..=60 {
+            for gy in -60..=60 {
+                let player = Vec2::new(gx as f32 * 40., gy as f32 * 40.);
+                if battle.navigable_position(player, 6.).distance(player) > 0.01 {
+                    continue;
+                }
+                for k in 0..24 {
+                    let mut view = ShipView::default();
+                    view.bearing = k as f32 * TAU / 24.;
+                    let pose = view.pose(player);
+                    if !ashore(pose.translation.xz()) {
+                        continue;
+                    }
+                    tried += 1;
+                    let ray = pose.forward().as_vec3();
+                    let abeam = (Vec3::new(player.x, 3., player.y) - pose.translation).dot(ray);
+                    let point = view.sight(player, &battle).point;
+                    let along = (point - pose.translation).dot(ray);
+                    if along < abeam {
+                        short.push((player, k * 15, point.xz().distance(player)));
+                    }
+                }
+            }
+        }
+        assert!(tried > 0, "no berth on the chart puts the camera over the land");
+        assert!(
+            short.is_empty(),
+            "{} of {tried} views with the camera over land sight short of her, e.g. {:?}",
+            short.len(),
+            &short[..short.len().min(6)]
+        );
     }
 
     /// The classic Iron Narrows, base C's first gun, and a place with a clear view of her

@@ -563,7 +563,10 @@ impl Bot {
 /// Nearer and heavier ships first, and anything already hit hard last.
 fn threat_rank(r: &Raider, at: Vec2) -> f32 {
     let weight = match r.class {
-        EnemyClass::Freighter | EnemyClass::Coaster => 1.6,
+        EnemyClass::Freighter
+        | EnemyClass::Coaster
+        | EnemyClass::Tanker
+        | EnemyClass::AmmoShip => 1.6,
         EnemyClass::Patrol => 1.,
         // A torpedo boat is quick to sink but no great matter: her torpedo is the threat.
         EnemyClass::TorpedoBoat => 1.3,

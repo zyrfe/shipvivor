@@ -2255,21 +2255,14 @@ fn finish(cmd: &mut Commands, parent: Entity, run: &Campaign, art: &Insignia, as
     );
     // How the round just sailed played, scored on the way out: a click saves it.
     if ask {
-        let shelf = cmd
-            .spawn((
-                Solid,
-                RelativeCursorPosition::default(),
-                Node {
-                    padding: UiRect::all(px(10)),
-                    border: UiRect::top(px(2)),
-                    ..default()
-                },
-                BackgroundColor(panel()),
-                BorderColor::all(rule()),
-                ChildOf(stack),
-            ))
-            .id();
-        crate::ui::feedback::sheet(cmd, shelf, &format!("RATE ROUND {}", run.stage.round()));
+        let heading = format!("RATE ROUND {}", run.stage.round());
+        let card = crate::ui::feedback::card(cmd, stack, &heading);
+        cmd.entity(card)
+            .insert((Solid, RelativeCursorPosition::default()));
+        // Set apart from the points and the way out below it.
+        cmd.entity(card).entry::<Node>().and_modify(|mut node| {
+            node.margin = UiRect::bottom(px(6));
+        });
     }
     // The points left once the orders are built, and what the orders cost. Test mode's
     // yard charges nothing: it shows what her work has come to, over what a run brings.

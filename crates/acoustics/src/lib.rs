@@ -41,6 +41,7 @@ mod voice;
 pub use ambience::{Ambience, Haunt, Place};
 pub use foundry::Bank;
 use glam::Vec3;
+use std::sync::Arc;
 pub use mixer::{AIRCRAFT, Cues, Feed, Mixer, console};
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -207,9 +208,17 @@ pub enum Sound {
     RailCharge,
     /// A brick wall breaking up and its fragments settling on the apron.
     BrickFall,
+    /// A loaded locomotive venting a cylinder, with its rods knocking over.
+    SteamChuff,
+    /// The wheel flanges singing as the driver takes the brake.
+    TrainBrake,
+    /// An ammunition ship's magazines going up: one enormous blow, the fireball roaring
+    /// up after it, her cargo going off in a crackle of rounds for seconds on end, steel
+    /// raining into the sea, and a rumble that rolls round the whole anchorage.
+    MagazineBlast,
 }
 impl Sound {
-    pub const ALL: [Self; 64] = [
+    pub const ALL: [Self; 67] = [
         Self::MainGun,
         Self::SecondaryGun,
         Self::RaiderGun,
@@ -274,6 +283,9 @@ impl Sound {
         Self::RailShot,
         Self::RailCharge,
         Self::BrickFall,
+        Self::SteamChuff,
+        Self::TrainBrake,
+        Self::MagazineBlast,
     ];
 
     /// Level of the detail, body and rumble layers at close range.
@@ -296,6 +308,10 @@ impl Sound {
             Self::Kick => [0.1, 0.22, 0.1],
             Self::Collapse => [0.5, 0.9, 0.7],
             Self::BrickFall => [0.92, 0.98, 0.50],
+            Self::SteamChuff => [0.32, 0.46, 0.15],
+            Self::TrainBrake => [0.53, 0.55, 0.08],
+            // The loudest thing in the game: louder than any gun, heard across the sector.
+            Self::MagazineBlast => [0.9, 2.6, 3.4],
             Self::Ruin => [0.55, 1., 0.9],
             Self::Fanfare => [0.26, 0.66, 0.48],
             Self::Breaker => [0.5, 0.64, 0.08],
@@ -439,6 +455,7 @@ impl Sound {
                 | Self::HeavyGun
                 | Self::Bombard
                 | Self::BombardBurst
+                | Self::MagazineBlast
                 | Self::Wreck
                 | Self::Ruin
                 | Self::Calving
@@ -520,7 +537,7 @@ impl Air {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Cue {
     /// Where the listener stands, and the direction of their right ear.
     Ears { position: Vec3, right: Vec3 },
@@ -603,6 +620,10 @@ pub enum Cue {
         serial: u64,
         hit: Hit,
     },
+    /// Someone aboard saying a recorded line: mono samples at [`SAMPLE_RATE`]. It is heard
+    /// whether world time runs or holds, the world gives way under it, and a new line
+    /// cuts off one still being said.
+    Speak(Arc<[f32]>),
 }
 
 /// A blow on the listener's own ship, as her plating took it. What it sounds like is

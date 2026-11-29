@@ -42,6 +42,11 @@ impl Hull {
         mass: 8.,
         shock_per_point: 0.25,
     };
+    /// Length of the cruising camera boom needed to frame the extended stern.
+    pub fn camera_boom(extra_stern: f32) -> f32 {
+        43. * (1. + extra_stern / Self::CRUISER.stern)
+    }
+
     /// Breakwater grows aft of the original machinery space. Her bow and bridge stay put.
     pub fn breakwater(design: &shipvivor_shipyard::Design) -> Self {
         Self {

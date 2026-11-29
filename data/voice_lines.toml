@@ -1,0 +1,1037 @@
+# Moment lines: two takes of each of five moments for every captain and officer.
+# Ids: enter-N, victory-N, objective-failed-N, rout-N (failing miserably / she founders),
+# armada-N (a fleet that needs careful handling).
+# Tags are ElevenLabs v3/v4 delivery tags. Lines say "Captain", never "sir"/"ma'am", so they
+# fit whichever captain is sailing.
+# Each character's header gives a voice sketch for casting / Voice Design.
+
+# =========================================================================================
+# CAPTAINS
+# =========================================================================================
+
+# --- Isolde Marrack, "The Purser's Captain" -----------------------------------------------
+# Dry, shrewd, counts every shell. Woman, 40s–50s, low and dry, wry, clipped.
+
+[[line]]
+who = "marrack"
+id = "enter-1"
+text = "[dryly] Every shell we fire is paid for. Make them count."
+
+[[line]]
+who = "marrack"
+id = "enter-2"
+text = "Clear for action. And somebody lash down those crates."
+
+[[line]]
+who = "marrack"
+id = "victory-1"
+text = "[satisfied] Tidy work. Now — let's see what they left lying about."
+
+[[line]]
+who = "marrack"
+id = "victory-2"
+text = "A good day's business. Log it, and log what we salvaged."
+
+[[line]]
+who = "marrack"
+id = "objective-failed-1"
+text = "[sighs] We're afloat, which is something. The Admiralty will want to know why it isn't more."
+
+[[line]]
+who = "marrack"
+id = "objective-failed-2"
+text = "Not the bargain I hoped for. We'll make it back next patrol."
+
+[[line]]
+who = "marrack"
+id = "rout-1"
+text = "[bitterly] Abandon ship. Take the logbook… and whatever you can carry."
+
+[[line]]
+who = "marrack"
+id = "rout-2"
+text = "[quietly] That's the whole account gone to the bottom."
+
+[[line]]
+who = "marrack"
+id = "armada-1"
+text = "[measured] That's a great deal of steel for one ship. We pick our fights, and we don't waste a round."
+
+[[line]]
+who = "marrack"
+id = "armada-2"
+text = "Look at that fleet. Nobody charges in — we bleed them where it's cheap."
+
+# --- Corwin Ashby, "Fortune's Favourite" ------------------------------------------------
+# Dashing, cocky, grins through anything. Man, 30s–40s, bright, posh, charming.
+
+[[line]]
+who = "ashby"
+id = "enter-1"
+text = "[cheerfully] Right, everyone — let's give the papers something to print!"
+
+[[line]]
+who = "ashby"
+id = "enter-2"
+text = "[laughs] Full ahead. Fortune favours the ones who turn up."
+
+[[line]]
+who = "ashby"
+id = "victory-1"
+text = "[laughing] Told you! Home in time for supper."
+
+[[line]]
+who = "ashby"
+id = "victory-2"
+text = "Splendid! Somebody find me a photographer."
+
+[[line]]
+who = "ashby"
+id = "objective-failed-1"
+text = "[wryly] Well. We'll call that a… strategic disappointment."
+
+[[line]]
+who = "ashby"
+id = "objective-failed-2"
+text = "Not our finest hour. Still — we're alive, and the scarf survived."
+
+[[line]]
+who = "ashby"
+id = "rout-1"
+text = "[strained laugh] Luck's run out, I'm afraid. Over the side, everyone — go!"
+
+[[line]]
+who = "ashby"
+id = "rout-2"
+text = "[shouting] Abandon ship! And for heaven's sake, don't tell the papers."
+
+[[line]]
+who = "ashby"
+id = "armada-1"
+text = "[low whistle] Now THAT is a lot of ships. Even I'd think twice."
+
+[[line]]
+who = "ashby"
+id = "armada-2"
+text = "[serious] Easy now. This one we do carefully — no heroics."
+
+# --- Wilhelmina Thorne, "The Old Dragon" -----------------------------------------------
+# Thirty years at sea; stern, unimpressed. Woman, 60s, gravelly, commanding.
+
+[[line]]
+who = "thorne"
+id = "enter-1"
+text = "[gravelly] Battle stations. You know your work — do it."
+
+[[line]]
+who = "thorne"
+id = "enter-2"
+text = "Thirty years, and they still try. Close up and load."
+
+[[line]]
+who = "thorne"
+id = "victory-1"
+text = "[gruff] Well done. Don't let it go to your heads."
+
+[[line]]
+who = "thorne"
+id = "victory-2"
+text = "That's how it's done. Stand down, and see to the wounded."
+
+[[line]]
+who = "thorne"
+id = "objective-failed-1"
+text = "[coldly] We lived. That is not the same as winning."
+
+[[line]]
+who = "thorne"
+id = "objective-failed-2"
+text = "Not good enough. We'll talk about it in the wardroom."
+
+[[line]]
+who = "thorne"
+id = "rout-1"
+text = "[firmly] Abandon ship. Officers last — and I'll be the last of them."
+
+[[line]]
+who = "thorne"
+id = "rout-2"
+text = "[quietly] I've lost ships before. Never like this."
+
+[[line]]
+who = "thorne"
+id = "armada-1"
+text = "[slowly] A full line of battle. Steady, all of you — we don't take them all at once."
+
+[[line]]
+who = "thorne"
+id = "armada-2"
+text = "Heavy metal on the horizon. Mind your range, and keep her moving."
+
+# --- Ezra Calloway, "The Steady Hand" ---------------------------------------------------
+# Calm, warm, the one crews trust. Man, 40s–50s, warm, steady, low.
+
+[[line]]
+who = "calloway"
+id = "enter-1"
+text = "[calmly] All right. Steady hands, everyone. We've done this before."
+
+[[line]]
+who = "calloway"
+id = "enter-2"
+text = "Take her in. Nice and easy."
+
+[[line]]
+who = "calloway"
+id = "victory-1"
+text = "[warmly] Good work, all of you. Let's bring her home."
+
+[[line]]
+who = "calloway"
+id = "victory-2"
+text = "That's the job done. Breathe, everyone."
+
+[[line]]
+who = "calloway"
+id = "objective-failed-1"
+text = "[gently] We didn't get it done. But we're all still here — that counts."
+
+[[line]]
+who = "calloway"
+id = "objective-failed-2"
+text = "Not this time. We learn from it, and we go again."
+
+[[line]]
+who = "calloway"
+id = "rout-1"
+text = "[strained] Abandon ship. Calmly now — help each other off."
+
+[[line]]
+who = "calloway"
+id = "rout-2"
+text = "[softly] I'm sorry. I'm so sorry. Get to the boats."
+
+[[line]]
+who = "calloway"
+id = "armada-1"
+text = "[steady] That's a whole fleet. No rushing — one ship at a time."
+
+[[line]]
+who = "calloway"
+id = "armada-2"
+text = "Big one ahead. Keep your heads, and keep her moving."
+
+# =========================================================================================
+# GUNNERY
+# =========================================================================================
+
+# --- Ilse Varenholt (common) ----------------------------------------------------------
+# Precise, clipped, lives in the numbers. Woman, 30s, crisp, exact.
+
+[[line]]
+who = "varenholt"
+id = "enter-1"
+text = "[crisply] Guns loaded, ranges set. Give me a target."
+
+[[line]]
+who = "varenholt"
+id = "enter-2"
+text = "Main battery ready. Awaiting your mark."
+
+[[line]]
+who = "varenholt"
+id = "victory-1"
+text = "Good shooting. I'll note the corrections for next time."
+
+[[line]]
+who = "varenholt"
+id = "victory-2"
+text = "[satisfied] Targets destroyed. Guns secure."
+
+[[line]]
+who = "varenholt"
+id = "objective-failed-1"
+text = "Too many misses. My fault — I'll fix the plot."
+
+[[line]]
+who = "varenholt"
+id = "objective-failed-2"
+text = "[frustrated] We didn't finish it. The numbers were there."
+
+[[line]]
+who = "varenholt"
+id = "rout-1"
+text = "[urgent] Guns are out! Nothing left to fire with!"
+
+[[line]]
+who = "varenholt"
+id = "rout-2"
+text = "[shouting] Magazines flooding — get the crews out!"
+
+[[line]]
+who = "varenholt"
+id = "armada-1"
+text = "That's more targets than we have shells for. Choose carefully."
+
+[[line]]
+who = "varenholt"
+id = "armada-2"
+text = "[focused] Large formation. I'll take them one at a time — you call the order."
+
+# --- Augustin Brask (uncommon; Gun Fury) ------------------------------------------------
+# Loud, hot-blooded, loves his guns. Man, 40s, big, booming.
+
+[[line]]
+who = "brask"
+id = "enter-1"
+text = "[eagerly] Oh, at LAST. Let the guns talk!"
+
+[[line]]
+who = "brask"
+id = "enter-2"
+text = "[shouting] Load everything! Every barrel!"
+
+[[line]]
+who = "brask"
+id = "victory-1"
+text = "[laughs] Did you hear them sing? Beautiful!"
+
+[[line]]
+who = "brask"
+id = "victory-2"
+text = "Ha! Swept clean! Pour me something strong."
+
+[[line]]
+who = "brask"
+id = "objective-failed-1"
+text = "[growls] Not enough shells, not enough time. Next time — MORE guns."
+
+[[line]]
+who = "brask"
+id = "objective-failed-2"
+text = "Bah! We should have stayed and finished it."
+
+[[line]]
+who = "brask"
+id = "rout-1"
+text = "[shouting] The guns are gone! They took my guns!"
+
+[[line]]
+who = "brask"
+id = "rout-2"
+text = "[desperate] Keep firing! Keep — [shouting] all right, OVER THE SIDE!"
+
+[[line]]
+who = "brask"
+id = "armada-1"
+text = "[laughs] Look at them all! [serious] …Even I know you don't charge a battle line. We pick them off."
+
+[[line]]
+who = "brask"
+id = "armada-2"
+text = "[excited] Plenty to shoot at! [growls] Fine, fine — carefully. The big ones first."
+
+# --- Henrik Sollum (rare) -------------------------------------------------------------
+# Veteran master gunner; laconic, cool. Man, 60s, quiet, dry.
+
+[[line]]
+who = "sollum"
+id = "enter-1"
+text = "[quietly] Guns are ready. Whenever you like."
+
+[[line]]
+who = "sollum"
+id = "enter-2"
+text = "Let them come into range. Then we talk."
+
+[[line]]
+who = "sollum"
+id = "victory-1"
+text = "[dryly] Adequate."
+
+[[line]]
+who = "sollum"
+id = "victory-2"
+text = "Clean work. The guns did as they were told."
+
+[[line]]
+who = "sollum"
+id = "objective-failed-1"
+text = "[sighs] Close. Close is not enough."
+
+[[line]]
+who = "sollum"
+id = "objective-failed-2"
+text = "We ran out of time before they ran out of ships."
+
+[[line]]
+who = "sollum"
+id = "rout-1"
+text = "[calmly] That's the last turret. Nothing more I can do here."
+
+[[line]]
+who = "sollum"
+id = "rout-2"
+text = "[quietly] Forty years of gunnery… and it ends like this."
+
+[[line]]
+who = "sollum"
+id = "armada-1"
+text = "[slowly] Many guns. Patience — we take the heavy ones first."
+
+[[line]]
+who = "sollum"
+id = "armada-2"
+text = "A battle line. Keep the range long, and let me work."
+
+# =========================================================================================
+# SIGNALS
+# =========================================================================================
+
+# --- Pip Callender (common) -----------------------------------------------------------
+# Young, eager, a little nervous. 20s, bright, quick.
+
+[[line]]
+who = "callender"
+id = "enter-1"
+text = "[excited] Contacts on the plot! Here we go!"
+
+[[line]]
+who = "callender"
+id = "enter-2"
+text = "[nervously] Radar's up, everything's up — I think we're ready!"
+
+[[line]]
+who = "callender"
+id = "victory-1"
+text = "[excited] That's the last of them! Plot's clear!"
+
+[[line]]
+who = "callender"
+id = "victory-2"
+text = "We did it! That's going in my letter home."
+
+[[line]]
+who = "callender"
+id = "objective-failed-1"
+text = "[disappointed] There are still contacts out there… we didn't get them all."
+
+[[line]]
+who = "callender"
+id = "objective-failed-2"
+text = "Sorry, Captain. I should have called them sooner."
+
+[[line]]
+who = "callender"
+id = "rout-1"
+text = "[panicked] Radar's gone! I can't see anything!"
+
+[[line]]
+who = "callender"
+id = "rout-2"
+text = "[shouting] Mayday, mayday — Breakwater going down!"
+
+[[line]]
+who = "callender"
+id = "armada-1"
+text = "[nervously] Captain… the plot's FULL. That's a whole fleet!"
+
+[[line]]
+who = "callender"
+id = "armada-2"
+text = "Big formation bearing on us — I count… a lot. Too many to rush."
+
+# --- Noor Haddad (uncommon; Target Identification) ------------------------------------
+# Sharp, observant, dry wit. Woman, 30s, low, measured, wry.
+
+[[line]]
+who = "haddad"
+id = "enter-1"
+text = "[measured] Contacts identified. I'll tell you which ones matter."
+
+[[line]]
+who = "haddad"
+id = "enter-2"
+text = "Plot's marked. Go to work."
+
+[[line]]
+who = "haddad"
+id = "victory-1"
+text = "[dryly] Every contact accounted for. I do like a tidy plot."
+
+[[line]]
+who = "haddad"
+id = "victory-2"
+text = "That's all of them. I checked twice."
+
+[[line]]
+who = "haddad"
+id = "objective-failed-1"
+text = "We knew where they were. We just couldn't reach them all."
+
+[[line]]
+who = "haddad"
+id = "objective-failed-2"
+text = "[sighs] Objective still standing. I'll mark it for next time."
+
+[[line]]
+who = "haddad"
+id = "rout-1"
+text = "[urgent] Signals is flooding — I'm losing the plot!"
+
+[[line]]
+who = "haddad"
+id = "rout-2"
+text = "[shaken] Last signal's sent. Nobody's coming in time."
+
+[[line]]
+who = "haddad"
+id = "armada-1"
+text = "[serious] Battle line forming. The heavy ships sit in the middle — watch those."
+
+[[line]]
+who = "haddad"
+id = "armada-2"
+text = "Large fleet. I'll call the dangerous ones — you keep us out of their arcs."
+
+# --- Leopold Wyck (rare) --------------------------------------------------------------
+# Aristocratic radar genius; fussy, sardonic. Man, 50s, posh, nasal, sardonic.
+
+[[line]]
+who = "wyck"
+id = "enter-1"
+text = "[dryly] Do try to follow the plot this time, Captain. I worked very hard on it."
+
+[[line]]
+who = "wyck"
+id = "enter-2"
+text = "Radar's warm. The enemy, I'm afraid, is exactly where I said."
+
+[[line]]
+who = "wyck"
+id = "victory-1"
+text = "[smugly] As predicted. Entirely as predicted."
+
+[[line]]
+who = "wyck"
+id = "victory-2"
+text = "Splendid. I'll be in my cabin if anyone needs a genius."
+
+[[line]]
+who = "wyck"
+id = "objective-failed-1"
+text = "[sighs] I did warn you. It's in the log, if anyone cares to read it."
+
+[[line]]
+who = "wyck"
+id = "objective-failed-2"
+text = "Disappointing. The instruments were flawless — the outcome, less so."
+
+[[line]]
+who = "wyck"
+id = "rout-1"
+text = "[alarmed] My set! Somebody save the — [shouting] oh, never mind the set, SAVE ME!"
+
+[[line]]
+who = "wyck"
+id = "rout-2"
+text = "[shouting] This was NOT in my forecast!"
+
+[[line]]
+who = "wyck"
+id = "armada-1"
+text = "[dryly] A rather large fleet. [serious] Even I would suggest caution."
+
+[[line]]
+who = "wyck"
+id = "armada-2"
+text = "That is a full line of battle. Treat it like a dinner party — one guest at a time."
+
+# =========================================================================================
+# ENGINEERING
+# =========================================================================================
+
+# --- Devika Rao (common) --------------------------------------------------------------
+# Practical, protective of her engines. Woman, 30s, warm, practical, quick.
+
+[[line]]
+who = "rao"
+id = "enter-1"
+text = "Steam's up, Captain. She'll give you everything she's got."
+
+[[line]]
+who = "rao"
+id = "enter-2"
+text = "[briskly] Engines ready. Just go easy on her."
+
+[[line]]
+who = "rao"
+id = "victory-1"
+text = "[relieved] Engines held. Good girl."
+
+[[line]]
+who = "rao"
+id = "victory-2"
+text = "We made it. Now let me see what you did to my bearings."
+
+[[line]]
+who = "rao"
+id = "objective-failed-1"
+text = "We needed more speed. I'll find it before next time."
+
+[[line]]
+who = "rao"
+id = "objective-failed-2"
+text = "[tired] She did her best. We just couldn't get there."
+
+[[line]]
+who = "rao"
+id = "rout-1"
+text = "[shouting] Boilers are going! Everybody out of the engine room!"
+
+[[line]]
+who = "rao"
+id = "rout-2"
+text = "[urgent] No steam, no power — she's done, Captain!"
+
+[[line]]
+who = "rao"
+id = "armada-1"
+text = "That's a big fleet. Say the word, and I'll have the revs for running or turning."
+
+[[line]]
+who = "rao"
+id = "armada-2"
+text = "[serious] If we're going near that, warn me before you ask for full power."
+
+# --- Teodor Marsk (uncommon; Smoke Screen, Hard Over) ---------------------------------
+# Wily, sly, knows every trick. Man, 40s, sly, gravelly, amused.
+
+[[line]]
+who = "marsk"
+id = "enter-1"
+text = "[slyly] Smoke's ready, if you need to vanish."
+
+[[line]]
+who = "marsk"
+id = "enter-2"
+text = "Engines ready. And if it goes wrong — I know a trick or two."
+
+[[line]]
+who = "marsk"
+id = "victory-1"
+text = "[chuckles] And not a scratch on the smoke pots."
+
+[[line]]
+who = "marsk"
+id = "victory-2"
+text = "Nice. In, out, and nobody laid a glove on us."
+
+[[line]]
+who = "marsk"
+id = "objective-failed-1"
+text = "Didn't finish it. But they never pinned us down, either."
+
+[[line]]
+who = "marsk"
+id = "objective-failed-2"
+text = "Not our day. I'll have her quicker on the turn next time."
+
+[[line]]
+who = "marsk"
+id = "rout-1"
+text = "[shouting] Even the smoke can't hide this one! Out, out!"
+
+[[line]]
+who = "marsk"
+id = "rout-2"
+text = "[wryly] Thought I'd seen every trick. Not this one."
+
+[[line]]
+who = "marsk"
+id = "armada-1"
+text = "[quietly] That's a lot of guns. Lay smoke and turn hard — don't sit in front of them."
+
+[[line]]
+who = "marsk"
+id = "armada-2"
+text = "Big fleet. We dance around that. We don't walk into it."
+
+# --- Gunhild Brenner (rare) -----------------------------------------------------------
+# Formidable chief engineer; blunt, iron. Woman, 50s, deep, stern.
+
+[[line]]
+who = "brenner"
+id = "enter-1"
+text = "[firmly] Full pressure. Ask, and you will have it."
+
+[[line]]
+who = "brenner"
+id = "enter-2"
+text = "Engine room closed up. Do not waste my steam."
+
+[[line]]
+who = "brenner"
+id = "victory-1"
+text = "[gruff] Good. The engines did not fail you. They never do."
+
+[[line]]
+who = "brenner"
+id = "victory-2"
+text = "Done. Now we clean, we oil, we rest."
+
+[[line]]
+who = "brenner"
+id = "objective-failed-1"
+text = "[coldly] The engines were not the problem."
+
+[[line]]
+who = "brenner"
+id = "objective-failed-2"
+text = "We had the speed. Not the result."
+
+[[line]]
+who = "brenner"
+id = "rout-1"
+text = "[shouting] Shut the valves — then GET OUT!"
+
+[[line]]
+who = "brenner"
+id = "rout-2"
+text = "[grimly] The fires are drowned. She will not answer again."
+
+[[line]]
+who = "brenner"
+id = "armada-1"
+text = "[sternly] A big fleet. Tell me early when you need the speed — and you will need it."
+
+[[line]]
+who = "brenner"
+id = "armada-2"
+text = "Heavy ships. I'll give you forced draught, but use it wisely."
+
+# =========================================================================================
+# DAMAGE CONTROL
+# =========================================================================================
+
+# --- Elias Abernathy (common) ---------------------------------------------------------
+# Earnest, anxious, by the book. Man, 30s, earnest, a touch anxious.
+
+[[line]]
+who = "abernathy"
+id = "enter-1"
+text = "Repair parties standing by, Captain. All hatches shut."
+
+[[line]]
+who = "abernathy"
+id = "enter-2"
+text = "[earnestly] Shoring timbers ready. Please try not to need them."
+
+[[line]]
+who = "abernathy"
+id = "victory-1"
+text = "[relieved] Oh, thank goodness. Right — damage reports, everyone."
+
+[[line]]
+who = "abernathy"
+id = "victory-2"
+text = "We held together. Just about."
+
+[[line]]
+who = "abernathy"
+id = "objective-failed-1"
+text = "We kept her afloat. I suppose that's my part done."
+
+[[line]]
+who = "abernathy"
+id = "objective-failed-2"
+text = "[worried] Not a good day. And there's an awful lot to patch."
+
+[[line]]
+who = "abernathy"
+id = "rout-1"
+text = "[panicked] Flooding everywhere — I can't stop it, Captain!"
+
+[[line]]
+who = "abernathy"
+id = "rout-2"
+text = "[shouting] Abandon ship! Everyone up, NOW!"
+
+[[line]]
+who = "abernathy"
+id = "armada-1"
+text = "[anxious] That's an awful lot of ships. I'll get every pump ready."
+
+[[line]]
+who = "abernathy"
+id = "armada-2"
+text = "Captain, a fleet that size will hurt. Please — mind the hull."
+
+# --- Marisol Dalisay (uncommon; Drilled Party, Counterflooding) -----------------------
+# Brisk drillmaster, upbeat. Woman, 30s, brisk, energetic.
+
+[[line]]
+who = "dalisay"
+id = "enter-1"
+text = "[briskly] Parties drilled and waiting! Let them try and hole us."
+
+[[line]]
+who = "dalisay"
+id = "enter-2"
+text = "Damage control closed up. Hit us, and we'll fix it faster."
+
+[[line]]
+who = "dalisay"
+id = "victory-1"
+text = "[cheerfully] And barely a leak! Well done, everyone!"
+
+[[line]]
+who = "dalisay"
+id = "victory-2"
+text = "That's what drills are for! Tea all round."
+
+[[line]]
+who = "dalisay"
+id = "objective-failed-1"
+text = "We kept her fighting. Next time, let's keep her winning."
+
+[[line]]
+who = "dalisay"
+id = "objective-failed-2"
+text = "[determined] Not the result. Back to drills tomorrow."
+
+[[line]]
+who = "dalisay"
+id = "rout-1"
+text = "[shouting] Counterflooding won't hold — she's going over!"
+
+[[line]]
+who = "dalisay"
+id = "rout-2"
+text = "[urgent] Leave the pumps — everybody out!"
+
+[[line]]
+who = "dalisay"
+id = "armada-1"
+text = "Big fleet. Parties to every section — we're going to be busy."
+
+[[line]]
+who = "dalisay"
+id = "armada-2"
+text = "[focused] That many guns means a lot of holes. Keep her trimmed, and I'll keep her floating."
+
+# --- Tavita Fuimaono (rare) -----------------------------------------------------------
+# Big-hearted, unflappable. Man, 40s, deep, warm, calm.
+
+[[line]]
+who = "fuimaono"
+id = "enter-1"
+text = "[warmly] Don't worry about the holes, Captain. That's my job."
+
+[[line]]
+who = "fuimaono"
+id = "enter-2"
+text = "Parties ready. Go on — we've got her."
+
+[[line]]
+who = "fuimaono"
+id = "victory-1"
+text = "[laughs] She's still floating! I told you she would."
+
+[[line]]
+who = "fuimaono"
+id = "victory-2"
+text = "Good work, everybody. Now we patch her up properly."
+
+[[line]]
+who = "fuimaono"
+id = "objective-failed-1"
+text = "[gently] We brought everyone home. That matters more than you think."
+
+[[line]]
+who = "fuimaono"
+id = "objective-failed-2"
+text = "Not this time. Rest up — we go again."
+
+[[line]]
+who = "fuimaono"
+id = "rout-1"
+text = "[loudly] Everybody to the boats. Slow and steady — I've got the rear."
+
+[[line]]
+who = "fuimaono"
+id = "rout-2"
+text = "[sadly] I couldn't hold her. I'm sorry, old girl."
+
+[[line]]
+who = "fuimaono"
+id = "armada-1"
+text = "[calmly] That's a big one. Take it slow — I'll keep up with the damage."
+
+[[line]]
+who = "fuimaono"
+id = "armada-2"
+text = "Lots of guns over there. Don't hurry into it, Captain."
+
+# =========================================================================================
+# LIAISON
+# =========================================================================================
+
+# --- Kaede Morrow (common; Bomber Strike, Recon Flight) -------------------------------
+# Cool, breezy air liaison. 30s, cool, laid-back.
+
+[[line]]
+who = "morrow"
+id = "enter-1"
+text = "[casually] Planes are fuelled. Just tell me where to drop."
+
+[[line]]
+who = "morrow"
+id = "enter-2"
+text = "Recon's up. I'll have eyes on them in a minute."
+
+[[line]]
+who = "morrow"
+id = "victory-1"
+text = "[relaxed] Nice and clean. The pilots are buying the first round."
+
+[[line]]
+who = "morrow"
+id = "victory-2"
+text = "Mission done. Bringing the birds home."
+
+[[line]]
+who = "morrow"
+id = "objective-failed-1"
+text = "We had eyes on it. We just didn't have the punch."
+
+[[line]]
+who = "morrow"
+id = "objective-failed-2"
+text = "[sighs] Not great. I'll get you a better picture next time."
+
+[[line]]
+who = "morrow"
+id = "rout-1"
+text = "[urgent] We're going down — the planes have nowhere to land!"
+
+[[line]]
+who = "morrow"
+id = "rout-2"
+text = "[shouting] Recon, tell the fleet — Breakwater's lost!"
+
+[[line]]
+who = "morrow"
+id = "armada-1"
+text = "Recon says a big formation's coming our way. Don't charge it — let me soften them up."
+
+[[line]]
+who = "morrow"
+id = "armada-2"
+text = "[serious] That's a fleet. I'd want bombers on them before we close."
+
+# --- Aurelian Vance (uncommon; Fleet Gunfire) -----------------------------------------
+# Smooth political operator, polished. Man, 40s, smooth, silky.
+
+[[line]]
+who = "vance"
+id = "enter-1"
+text = "[smoothly] The fleet is on call, Captain. One word from me and they'll fire."
+
+[[line]]
+who = "vance"
+id = "enter-2"
+text = "I've spoken to the right people. Support is on its way."
+
+[[line]]
+who = "vance"
+id = "victory-1"
+text = "[pleased] Marvellous. I'll make sure the Admiralty hears all about it."
+
+[[line]]
+who = "vance"
+id = "victory-2"
+text = "A fine result. I'll write the report — glowingly, of course."
+
+[[line]]
+who = "vance"
+id = "objective-failed-1"
+text = "[smoothly] I'll find a kinder word for it in the report."
+
+[[line]]
+who = "vance"
+id = "objective-failed-2"
+text = "Hm. The Admiralty won't love this. Leave them to me."
+
+[[line]]
+who = "vance"
+id = "rout-1"
+text = "[panicked] This is NOT how I planned my career!"
+
+[[line]]
+who = "vance"
+id = "rout-2"
+text = "[shouting] Fleet, any ship — we're going down!"
+
+[[line]]
+who = "vance"
+id = "armada-1"
+text = "[serious] That's more than one ship can take, Captain. Let me call in the fleet's guns first."
+
+[[line]]
+who = "vance"
+id = "armada-2"
+text = "A full squadron. Diplomacy suggests we don't take them head on."
+
+# --- Rafael Quintero (rare; Bomber Strike, Fighter Cover) -----------------------------
+# Flamboyant old flyer, charismatic. Man, 40s, charismatic, energetic.
+
+[[line]]
+who = "quintero"
+id = "enter-1"
+text = "[confidently] Fighters overhead, bombers armed. The sky is ours!"
+
+[[line]]
+who = "quintero"
+id = "enter-2"
+text = "My pilots are ready, Captain. Let's put on a show."
+
+[[line]]
+who = "quintero"
+id = "victory-1"
+text = "[laughs] Beautiful! Like a dance in the sky!"
+
+[[line]]
+who = "quintero"
+id = "victory-2"
+text = "Victory! Tell the pilots — drinks are on me."
+
+[[line]]
+who = "quintero"
+id = "objective-failed-1"
+text = "[frustrated] We needed one more sortie. Just one."
+
+[[line]]
+who = "quintero"
+id = "objective-failed-2"
+text = "Not our day. The sky will be kinder tomorrow."
+
+[[line]]
+who = "quintero"
+id = "rout-1"
+text = "[shouting] She's finished — everyone OFF!"
+
+[[line]]
+who = "quintero"
+id = "rout-2"
+text = "[defiantly] Fighters, cover the boats! We go down fighting!"
+
+[[line]]
+who = "quintero"
+id = "armada-1"
+text = "[serious] A fleet like that, we don't fight from the sea alone. Let me send the bombers in first."
+
+[[line]]
+who = "quintero"
+id = "armada-2"
+text = "Lots of guns, lots of flak. My pilots will thin them out — then you go in."

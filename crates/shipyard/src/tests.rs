@@ -16,7 +16,33 @@ fn stock_crew() -> Design {
 }
 
 #[test]
-fn her_crew_mends_and_pumps_at_two_thirds_of_a_stock_crews_pace() {
+fn a_flooded_module_is_a_contest_the_party_wins_in_about_twenty_seconds() {
+    // Seconds until the module shot to nothing is back in service, with the party sent
+    // at once and, after `at` seconds, a further hit of `blow` on it.
+    let refloat = |pumps: f32, (at, blow): (usize, f32)| {
+        let mut ship = Ship::new(Design::breakwater());
+        ship.fit_pumps(pumps);
+        assert_eq!(ship.strike_hull(7.5, 18.), [Loss::Wrecked(1)]);
+        assert!(ship.assign(Some(Task::Module(1))));
+        (1..=120).find(|&s| {
+            if s == at {
+                ship.strike_hull(7.5, blow);
+            }
+            ship.tend(1.) == [Mend::Refloated(1)]
+        })
+    };
+    let quiet = refloat(1., (0, 0.));
+    assert!(quiet.is_some_and(|s| (19..=21).contains(&s)), "{quiet:?}");
+    // A hit while it is still flooding tears the patch open, and the clock goes back.
+    let hit = refloat(1., (12, 3.));
+    assert!(hit.is_some_and(|s| s >= 28), "{hit:?}");
+    // Better pumps win it sooner.
+    let pumped = refloat(1.5, (0, 0.));
+    assert!(pumped.is_some_and(|s| s < 10), "{pumped:?}");
+}
+
+#[test]
+fn her_crew_mends_at_two_thirds_of_a_stock_crews_pace() {
     let mut ship = Ship::new(Design::breakwater());
     let mut stock = Ship::new(stock_crew());
     for ship in [&mut ship, &mut stock] {

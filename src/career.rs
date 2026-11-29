@@ -33,8 +33,11 @@ impl Plugin for CareerPlugin {
                 settle,
                 dress_title,
                 crate::ui::career::draw.after(crate::ui::rebuild_screen),
+                crate::ui::career::hover.after(crate::ui::career::draw),
                 crate::ui::departure::draw.after(crate::ui::rebuild_screen),
-                crate::ui::wardroom::draw_hand.after(settle),
+                crate::ui::wardroom::draw_hand
+                    .after(settle)
+                    .after(crate::ui::rebuild_screen),
                 sail_launch,
             ),
         );
@@ -55,6 +58,10 @@ pub struct CareerBook {
     pub last_banked: Option<(String, u32)>,
     /// Counts every change, so the career page knows to redraw.
     pub revision: u32,
+    /// Whether the crew row is showing a waiting recruit hand.
+    pub choosing_recruit: bool,
+    /// Current page of the crew or the recruit hand.
+    pub crew_page: usize,
     /// The launch under way, if one is.
     pub launch: Option<Launch>,
 }
@@ -99,6 +106,8 @@ impl CareerBook {
             hull: StartingHull::LightCruiser,
             last_banked: None,
             revision: 0,
+            choosing_recruit: false,
+            crew_page: 0,
             launch: None,
         }
     }
@@ -143,6 +152,8 @@ impl CareerBook {
             .unwrap_or(0)
             .min(wardroom.captains.len().saturating_sub(1));
         self.launch = None;
+        self.choosing_recruit = false;
+        self.crew_page = 0;
         self.revision = self.revision.wrapping_add(1);
     }
 

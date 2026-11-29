@@ -253,6 +253,9 @@ pub(super) fn sketch(rng: &mut Rng, waters: &Waters) -> Passage {
     let mut coast = shores(rng, waters, &frame, &channel, &keepout);
     coast.extend(fields);
     let islets = islands(rng, waters, &frame, &channel, &gates, &keepout, &coast, end);
+    if let Some(cape) = lookout_headland(&gates, &islets, &coast, &keepout) {
+        coast.push(cape);
+    }
     // Outside, the current sets along the coast and across the mouth, one way or the
     // other. It does not run into a channel closed at its head.
     let (slow, fast) = waters.drift;
@@ -286,6 +289,72 @@ pub(super) fn sketch(rng: &mut Rng, waters: &Waters) -> Passage {
         set,
         gyres,
     }
+}
+
+/// Give an approach light a blind bend into the next harbour where the channel
+/// has room for a headland. The same keepouts and water survey as the original
+/// coast protect the fairway, the firing positions and every working slip.
+fn lookout_headland(
+    gates: &[Vec2],
+    islets: &[Islet],
+    coast: &[Islet],
+    keepout: &Keepout,
+) -> Option<Islet> {
+    let fairway: Vec<_> = std::iter::once(Vec2::ZERO)
+        .chain(gates.iter().copied())
+        .collect();
+    let harbours: Vec<_> = keepout
+        .harbours
+        .iter()
+        .map(|(centre, apron)| (crate::fairway_run(&fairway, *centre), apron[0]))
+        .collect();
+    for light in islets.iter().filter(|i| i.kind == LandmarkKind::Beacon) {
+        let here = crate::fairway_run(&fairway, light.pos);
+        let Some((_, berth)) = harbours
+            .iter()
+            .filter(|(s, _)| *s > here + 50.)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+        else {
+            continue;
+        };
+        for eye in crate::radio::approaches(&fairway, here) {
+            if eye.distance(light.pos) > 340.
+                || eye.distance(*berth) < 360.
+                || islets
+                    .iter()
+                    .chain(coast)
+                    .any(|l| l.pos.distance(eye) < l.radius + 15.)
+            {
+                continue;
+            }
+            let towards = (eye - *berth).normalize();
+            for distance in [155., 200., 260., 330.] {
+                let t = 1. - distance / eye.distance(*berth);
+                for radius in [82., 110., 145.] {
+                    if crate::radio::crest_cover(radius)
+                        < crate::radio::cover_needed(t, crate::Hull::CRUISER).y + 1.
+                    {
+                        continue;
+                    }
+                    let cape = Islet {
+                        pos: *berth + towards * distance,
+                        radius,
+                        heading: 0.,
+                        kind: LandmarkKind::Mainland,
+                    };
+                    if keepout.allows_shore(&cape, SHORE_ROOM)
+                        && apart(&cape, coast)
+                        && islets
+                            .iter()
+                            .all(|i| cape.pos.distance(i.pos) > radius + i.radius + STRAIT + 3.)
+                    {
+                        return Some(cape);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Lay the stages out along the channel: where each base stands and on which shore,

@@ -176,6 +176,20 @@ impl Shot {
     pub fn origin(&self) -> Vec2 {
         self.origin
     }
+    /// The round has only just left the gun, on the arc it was laid on.
+    pub(super) fn just_fired(&self) -> bool {
+        self.age == 0. && self.flown == 0. && self.passed.is_none()
+    }
+    /// Lay the round `by` metres off where it would have been as it came up to `mark`,
+    /// on the same arc and at the same moment, so it falls wide by as much.
+    pub(super) fn lay_off(&mut self, by: Vec2, mark: Vec2) {
+        let speed = self.velocity.length_squared();
+        if speed < 1e-6 {
+            return;
+        }
+        let reached = ((mark - self.origin).dot(self.velocity) / speed).max(0.05);
+        self.velocity += by / reached;
+    }
     /// Inches across the round. Every battery's round is drawn to the size of its gun,
     /// so its width is its calibre: under three inches from secondaries and aircraft,
     /// about five from a patrol boat, eight from a cruiser and twelve from a battleship
@@ -466,6 +480,33 @@ pub(super) fn fire(
     }
 }
 
+/// Entry and exit fractions of a segment through an oriented rectangular footprint.
+pub(super) fn rectangle(
+    a: Vec2,
+    b: Vec2,
+    c: Vec2,
+    forward: Vec2,
+    length: f32,
+    width: f32,
+) -> Option<(f32, f32)> {
+    let (mut enter, mut exit) = (0_f32, 1_f32);
+    for (axis, half) in [(forward, length), (forward.perp(), width)] {
+        let start = (a - c).dot(axis);
+        let delta = (b - a).dot(axis);
+        if delta.abs() < 1e-6 {
+            if start.abs() > half {
+                return None;
+            }
+            continue;
+        }
+        let t = (-half - start) / delta;
+        let u = (half - start) / delta;
+        enter = enter.max(t.min(u));
+        exit = exit.min(t.max(u));
+    }
+    (enter <= exit).then_some((enter, exit))
+}
+
 /// Entry and exit of a swept point through a circular footprint.
 pub(super) fn footprint(from: Vec2, to: Vec2, center: Vec2, radius: f32) -> Option<(f32, f32)> {
     let offset = from - center;
@@ -577,7 +618,8 @@ enum Contact {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PortPart {
+pub(super) enum PortPart {
+    Freight(super::RailTarget),
     Dock(usize),
     Factory(usize),
     Gun(usize),
@@ -589,6 +631,9 @@ enum PortPart {
 impl super::Port {
     /// The gunsight and flying rounds use the same building and terrain volumes.
     fn contacts(&self, a: Vec2, b: Vec2, mut visit: impl FnMut((f32, f32), f32, f32, PortPart)) {
+        if let Some(r) = &self.railway {
+            r.contacts(a, b, self.factories()[0].live(), &mut visit);
+        }
         for i in 0..self.docks().len() {
             if let Some(span) = self.dock_span(i, a, b) {
                 visit(span, 3.2, self.dock_top(i), PortPart::Dock(i));
@@ -677,7 +722,15 @@ fn first_visible(
             record(hit(Some(span), low, high), Contact::Raider(i, part));
         });
     }
-    for island in landmarks {
+    for (i, island) in landmarks.iter().enumerate() {
+        if island.radio.is_some()
+            && let Some((p, r, h)) = island.features[0].volume()
+        {
+            record(
+                hit(footprint(eye.xz(), end.xz(), p, r), super::FOOTING, h),
+                Contact::Feature(i, 0),
+            );
+        }
         for (center, radius, top) in island.volumes_seen(trees) {
             record(
                 hit(footprint(eye.xz(), end.xz(), center, radius), 0., top),
@@ -764,6 +817,8 @@ impl WingGun {
 
 #[derive(Clone, Copy, Default)]
 pub struct Sighting {
+    pub freight: Option<(usize, super::RailTarget)>,
+    pub radio: Option<usize>,
     pub point: Vec3,
     /// The port and drydock under the crosshair. Both indices start at zero.
     pub yard: Option<(usize, usize)>,
@@ -811,6 +866,10 @@ impl Battle {
             match object {
                 Contact::Port(i, PortPart::Gun(j)) => sight.shore_turret = Some((i, j)),
                 Contact::Port(i, PortPart::Dock(j)) => sight.yard = Some((i, j)),
+                Contact::Port(i, PortPart::Freight(target)) => sight.freight = Some((i, target)),
+                Contact::Feature(i, _) if self.landmarks[i].radio.is_some() => {
+                    sight.radio = Some(i)
+                }
                 Contact::Port(i, PortPart::Factory(j)) => sight.factory = Some((i, j)),
                 Contact::Port(i, PortPart::Airfield(part)) => sight.airfield = Some((i, part)),
                 Contact::Ice(_) => sight.ice = true,
@@ -1139,6 +1198,14 @@ impl Battle {
                         } else {
                             EffectKind::Burst
                         }
+                    }
+                    Contact::Port(i, PortPart::Freight(target)) => {
+                        self.ports[i]
+                            .railway
+                            .as_mut()
+                            .unwrap()
+                            .strike(target, damage);
+                        EffectKind::Burst
                     }
                     Contact::Port(i, PortPart::Factory(j)) => {
                         let port = &mut self.ports[i];

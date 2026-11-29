@@ -10,6 +10,9 @@ const IRON: Color = Color::srgb(0.16, 0.21, 0.24);
 const RED: Color = Color::srgb(0.80, 0.23, 0.16);
 const GOLD: Color = Color::srgb(1.0, 0.72, 0.23);
 const GLASS: Color = Color::srgb(0.09, 0.22, 0.26);
+/// The black-brown an oiler's tank deck is stained with, and the brass of shell.
+const CRUDE: Color = Color::srgb(0.07, 0.06, 0.055);
+const BRASS: Color = Color::srgb(0.78, 0.60, 0.26);
 /// Canvas lashed over a coaster's deck cargo.
 const TARP: Color = Color::srgb(0.42, 0.45, 0.30);
 /// A coaster flies her colours from her masthead: its distance abaft amidships and its
@@ -157,6 +160,10 @@ pub fn ensigns(class: EnemyClass) -> Vec<(Vec3, f32)> {
 fn stacks(class: EnemyClass) -> &'static [f32] {
     match class {
         Freighter => &[-8.],
+        // An oiler's engines are right aft, under her poop, and their funnel with them.
+        Tanker => &[12.2],
+        // Just abaft her bridge, between her fore and after holds.
+        AmmoShip => &[2.6],
         Coaster | TorpedoBoat => &[],
         Patrol => &[2.7],
         // One funnel between the bridge and the after gun.
@@ -261,7 +268,7 @@ fn upperworks_into(m: &mut Metal, class: EnemyClass, stage: u8) {
     // steps up from the forward deck, with open lookout wings projecting either side.
     let trunk = match class {
         Patrol => 3.05,
-        Freighter => 3.65,
+        Freighter | Tanker | AmmoShip => 3.65,
         _ => 4.75,
     };
     m.tier(
@@ -639,6 +646,124 @@ fn deckwork_into(m: &mut Metal, class: EnemyClass) {
         // Her derrick, right aft.
         m.tier(v(0., d, 11.8), v(0.35, 6.6, 0.35), 1., GOLD, GOLD);
         m.tier(v(0., d + 6.3, 9.4), v(0.36, 0.32, 5.1), 1., GOLD, GOLD);
+    }
+    if class == Tanker {
+        tanker_deck(m, class);
+    }
+    if class == AmmoShip {
+        ammo_ship_deck(m, class);
+    }
+}
+
+/// A fleet oiler's deck: long and low, stained black with her cargo, its pipelines
+/// running fore and aft between rows of tank lids, a raised catwalk over them from
+/// her forecastle to her bridge amidships and on to the poop, hose booms at her
+/// manifolds, and her engine house right aft under its funnel.
+fn tanker_deck(m: &mut Metal, class: EnemyClass) {
+    let p = class.profile();
+    let v = Vec3::new;
+    let d = p.deck;
+    let beam = p.hull.radius;
+    // The tank deck, black with oil, from the forecastle to the poop.
+    for (z, length) in [(-8.6, 11.8), (6.2, 8.6)] {
+        m.tier(v(0., d, z), v(beam * 1.62, 0.03, length), 1., CRUDE, CRUDE);
+    }
+    // Her forecastle, and her poop with the engine house on it.
+    m.tier(v(0., d, -15.4), v(beam * 1.25, 0.55, 3.2), 0.92, STEEL, PALE);
+    m.tier(v(0., d, 12.6), v(beam * 1.58, 0.62, 6.2), 0.96, STEEL, PALE);
+    m.tier(v(0., d + 0.62, 13.), v(beam * 1.1, 0.8, 4.2), 0.94, STEEL, IRON);
+    m.windows(v(0., d + 1.42, 12.6), v(beam * 0.9, 0.3, 1.2), 0.);
+    // Two pipelines either side of the centreline, the length of the tank deck.
+    for x in [-0.55, 0.55] {
+        m.0.tube(v(x, d + 0.2, -13.8), v(x, d + 0.2, 9.2), 0.13, 0.13, IRON);
+    }
+    // The catwalk, on its posts, over the pipelines.
+    for (from, to) in [(-14., -1.9), (1.9, 9.6)] {
+        let mid = 0.5 * (from + to);
+        m.tier(v(0., d + 1.15, mid), v(0.62, 0.07, to - from), 1., PALE, PALE);
+        let mut z = from + 0.8;
+        while z < to {
+            m.tier(v(0., d, z), v(0.08, 1.15, 0.08), 1., IRON, IRON);
+            z += 2.4;
+        }
+    }
+    // A row of tank lids down each side.
+    for z in [-12.6, -10.2, -7.8, -5.4, -3.1, 3.4, 5.8, 8.2] {
+        for x in [-1.35, 1.35] {
+            m.tier(v(x, d, z), v(0.62, 0.22, 0.62), 0.7, IRON, STEEL);
+        }
+    }
+    // Hose booms over the manifolds, either side of the bridge, with valve wheels.
+    for z in [-4.3, 4.6] {
+        m.tier(v(0., d, z), v(0.3, 4.2, 0.3), 0.7, GOLD, GOLD);
+        for side in [-1., 1.] {
+            m.0.tube(
+                v(0., d + 0.6, z),
+                v(side * 2.2, d + 3.4, z),
+                0.06,
+                0.04,
+                GOLD,
+            );
+        }
+        for x in [-0.95, 0.95] {
+            m.tier(v(x, d + 0.15, z), v(0.36, 0.5, 0.12), 1., RED, RED);
+        }
+    }
+}
+
+/// An ammunition ship's deck: holds fore and aft under magazine houses painted in the
+/// red of danger with yellow bands, shell stacked on their roofs, heavy derricks to
+/// work them, and at her foremast the red flag every ship carrying explosives flies.
+fn ammo_ship_deck(m: &mut Metal, class: EnemyClass) {
+    let p = class.profile();
+    let v = Vec3::new;
+    let d = p.deck;
+    let beam = p.hull.radius;
+    m.tier(v(0., d, -12.4), v(beam * 1.22, 0.45, 2.8), 0.92, STEEL, PALE);
+    for z in [-8.6, -4.8, 6., 9.6] {
+        // The magazine house over the hold, a yellow band round it.
+        m.tier(v(0., d, z), v(beam * 1.32, 1.05, 3.1), 0.97, RED, RED);
+        m.tier(v(0., d + 0.62, z), v(beam * 1.34, 0.18, 3.14), 1., GOLD, GOLD);
+        m.tier(v(0., d + 1.05, z), v(beam * 1.26, 0.06, 3.), 1., PALE, PALE);
+        // Shell stacked on its roof, nose up, and crates of cordite beside it.
+        for (x, dz) in [(-0.7, -0.6), (-0.2, -0.6), (0.3, -0.6), (-0.45, 0.)] {
+            let at = v(x, d + 1.1, z + dz);
+            m.0.tube(at, at + Vec3::Y * 0.75, 0.16, 0.06, BRASS);
+        }
+        for (x, dz) in [(0.95, 0.5), (0.95, -0.5)] {
+            m.tier(v(x, d + 1.1, z + dz), v(0.8, 0.45, 0.85), 1., IRON, GOLD);
+        }
+    }
+    // Kingposts and their heavy derricks over the holds.
+    for (z, toward) in [(-6.7, -1.), (7.8, 1.)] {
+        for x in [-1.1, 1.1] {
+            m.tier(v(x, d, z), v(0.28, 5.4, 0.28), 0.8, IRON, IRON);
+        }
+        m.tier(v(0., d + 5.1, z), v(2.5, 0.18, 0.2), 1., IRON, IRON);
+        m.0.tube(
+            v(0., d + 0.8, z),
+            v(0., d + 4.2, z + toward * 3.),
+            0.09,
+            0.06,
+            IRON,
+        );
+    }
+    // Her foremast, and the red flag at its head.
+    m.tier(v(0., d, -11.5), v(0.18, 6.4, 0.18), 0.7, IRON, PALE);
+    let head = v(0., d + 6.2, -11.5);
+    for side in [-1., 1.] {
+        let face = [
+            head,
+            head + v(0., -1.05, 0.),
+            head + v(side * 0.01, -0.85, 1.6),
+            head + v(side * 0.01, -0.25, 1.75),
+        ];
+        let face = if side < 0. {
+            [face[3], face[2], face[1], face[0]]
+        } else {
+            face
+        };
+        m.0.quad(face, RED);
     }
 }
 

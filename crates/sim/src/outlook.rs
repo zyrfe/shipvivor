@@ -112,6 +112,8 @@ fn toughness(class: EnemyClass) -> Toughness {
         Parliament => (430., 6., 6., (0.6, 0.35)),
         Regent => (770., 10., 6., (0.5, 0.35)),
         Freighter | Coaster => (10., 1., 2., HELD),
+        Tanker => (14., 1., 2., HELD),
+        AmmoShip => (9., 1., 2., HELD),
     };
     Toughness {
         damage,
@@ -142,7 +144,7 @@ fn aim(class: EnemyClass) -> f32 {
         Destroyer => 0.65,
         Cruiser => 0.75,
         Battleship | Commodore | Parliament | Regent => 0.85,
-        Freighter | Coaster => 0.75,
+        Freighter | Coaster | Tanker | AmmoShip => 0.75,
     }
 }
 /// Pairs of secondaries an enemy class carries.
@@ -803,7 +805,7 @@ pub fn moored(exit: &Exit) -> Vec<(EnemyClass, usize)> {
         Destroyer => 4,
         Patrol => 3,
         TorpedoBoat => 2,
-        Freighter => 1,
+        Freighter | Tanker | AmmoShip => 1,
         Coaster => 0,
     };
     counts.sort_by_key(|&(class, _)| std::cmp::Reverse(heft(class)));

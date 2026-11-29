@@ -66,6 +66,8 @@ pub fn ship_class(class: EnemyClass) -> &'static str {
         EnemyClass::Battleship => "Battleship",
         EnemyClass::Freighter => "Supply freighter",
         EnemyClass::Coaster => "Coaster",
+        EnemyClass::Tanker => "Fleet oiler",
+        EnemyClass::AmmoShip => "Ammunition ship",
         EnemyClass::Commodore => "Steel Commodore",
         EnemyClass::Parliament => "Brass Parliament",
         EnemyClass::Regent => "Iron Regent",

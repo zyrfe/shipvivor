@@ -13,6 +13,8 @@ mod harbour_signals;
 mod industrial_view;
 #[path = "mainland.rs"]
 mod mainland;
+#[path = "railway_view.rs"]
+mod railway_view;
 #[path = "airfield_models.rs"]
 mod airfield_models;
 #[path = "warplane_model.rs"]
@@ -24,6 +26,7 @@ use crate::ensign::Side;
 use crate::scene;
 use crate::state::{Campaign, Encounter, Mode, PlayerHelm};
 use crate::surfaces;
+use crate::oil_view;
 use bevy::prelude::*;
 use foreshore::Coast;
 pub(crate) use foreshore::shoals;
@@ -40,6 +43,8 @@ use std::collections::HashMap;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum Shape {
+    Rail(harbour_models::RailModel, u8),
+    RadioLamp(bool),
     Spotter,
     AttackPlane,
     MooredPlane,
@@ -48,6 +53,7 @@ enum Shape {
     Hangar(bool),
     Propeller,
     Coast(Coast),
+    HarbourIsland(Harbour, u32),
     Yard(Harbour, YardState),
     YardFlag,
     Conveyor,
@@ -147,6 +153,11 @@ enum Shape {
     StackTier(u8, u8),
     /// A lighthouse tower, its lantern lit while it stands.
     Lighthouse(bool),
+    /// A patch of oil on the water: its outline, and the step of thickness it is drawn
+    /// in (see `oil_view`).
+    Slick(u8, u8),
+    /// A tongue of flame on a burning patch of oil, by its place among the patch's.
+    OilFlame(u8),
 }
 #[derive(Component, Clone, Copy, Hash, PartialEq, Eq)]
 pub(crate) struct Actor(u64, Shape);
@@ -176,6 +187,7 @@ pub struct Kit {
     coasts: HashMap<Coast, Handle<Mesh>>,
     ground: Handle<StandardMaterial>,
     construction: Handle<StandardMaterial>,
+    railway: HashMap<harbour_models::RailModel, Handle<Mesh>>,
     // Index zero is the silenced mount; live meshes are indexed by barrel count.
     shore_battery: [Handle<Mesh>; 5],
     gun_platform: Handle<Mesh>,
@@ -228,6 +240,9 @@ pub struct Kit {
     /// places in the islet's plan.
     pines: Vec<Handle<Mesh>>,
     stack_tiers: Vec<[Handle<Mesh>; 4]>,
+    /// A patch of oil's outlines, and its paint at each step of thickness.
+    slicks: [Handle<Mesh>; oil_view::OUTLINES],
+    oil: [Handle<StandardMaterial>; oil_view::THICKNESS],
 }
 struct VesselMeshes {
     deckwork: Handle<Mesh>,
@@ -361,6 +376,10 @@ pub fn setup(
         coasts,
         ground,
         construction,
+        railway: harbour_models::RailModel::ALL
+            .into_iter()
+            .map(|m| (m, meshes.add(harbour_models::rail_mesh(m))))
+            .collect(),
         shore_battery: [0, 1, 2, 3, 4].map(|barrels| meshes.add(harbour_models::battery(barrels))),
         gun_platform: meshes.add(harbour_models::gun_platform()),
         yards,
@@ -447,6 +466,8 @@ pub fn setup(
         stack_tiers: (LandmarkKind::Stacks.sites().iter().enumerate())
             .map(|(i, site)| [0, 1, 2, 3].map(|t| meshes.add(foreshore::stack_tier(site, i, t))))
             .collect(),
+        slicks: std::array::from_fn(|v| meshes.add(oil_view::slick(v))),
+        oil: oil_view::paints(&mut paint),
     });
 }
 /// A tracer's colour: her own rounds' gold, the enemy's flame.
@@ -677,6 +698,109 @@ fn fuel_blast(
         wanted.insert(Actor(id, Shape::Fire), fire);
     }
     // Its smoke rolls up into a mushroom cloud in `gunsmoke`.
+}
+/// An ammunition ship's magazines going up: a white flash that fills the eye, a fireball
+/// half the height of a battleship's mast rolling up off the water, a ring of spray
+/// racing out, a column of sea thrown up where she lay, and her plates and frames flung
+/// out in long arcs. Its smoke goes up in `gunsmoke`.
+fn magazine_blast(wanted: &mut HashMap<Actor, Transform>, e: &shipvivor_encounter::Effect, age: f32) {
+    let t = (age / e.kind.lifetime()).clamp(0., 1.);
+    let origin = pose(&e.body, 0.);
+    let id = e.body.id;
+    if age < 0.9 {
+        let flash = (age * 18.).min(1.) * (1. - age / 0.9);
+        wanted.insert(
+            Actor(id, Shape::ImpactFlash),
+            origin.with_scale(Vec3::splat(6. + 22. * flash)),
+        );
+    }
+    // The fireball: four balls of flame climbing and swelling, then burning down.
+    if age < 4.5 {
+        let glow = (age * 10.).min(1.) * (1. - age / 4.5).powf(0.7);
+        for i in 0..4_u8 {
+            let k = f32::from(i);
+            let mut ball = origin;
+            let around = k * 1.9 + e.body.heading;
+            ball.translation += Vec3::new(around.cos(), 0., around.sin()) * (2. + 3. * k)
+                * age.sqrt()
+                + Vec3::Y * (4. + 9. * age.powf(0.6) * (1. + 0.25 * k));
+            ball.scale = Vec3::splat((5. + 6. * age.sqrt()) * (1. - 0.15 * k) * glow);
+            wanted.insert(Actor(id, Shape::Blast(i)), ball);
+        }
+    }
+    // Fire on the water where she lay.
+    if t < 0.6 {
+        let mut fire = origin;
+        fire.scale = Vec3::splat(2.6 * (1. - t / 0.6) + 0.2 * (age * 19.).sin());
+        wanted.insert(Actor(id, Shape::Fire), fire);
+    }
+    // The shock running out over the water, and the sea thrown up behind it.
+    if age < 2.4 {
+        let r = 6. + 48. * age.powf(0.6);
+        let mut ring = pose(&e.body, 0.08);
+        ring.scale = Vec3::new(r, 2.5 * (1. - age / 2.4), r);
+        wanted.insert(Actor(id, Shape::FoamRing), ring);
+    }
+    if age < 3.2 {
+        let lift = (std::f32::consts::PI * (age / 3.2).powf(0.45)).sin().max(0.);
+        let mut column = pose(&e.body, 0.05);
+        let wide = 9. + 8. * age.sqrt();
+        column.scale = Vec3::new(wide, 1. + 26. * lift, wide);
+        wanted.insert(Actor(id, Shape::Splash), column);
+    }
+    // Her plates and frames, flung out and falling back into the sea.
+    for i in 0..8_u8 {
+        let k = f32::from(i);
+        let a = k * 0.785 + e.body.heading + 0.3 * (k * 2.7).sin();
+        let up = 22. + 7. * (k * 1.3).cos();
+        let out = 12. + 5. * (k * 0.9).sin();
+        let rise = 3. + up * age - 4.9 * age * age;
+        if rise < 0. {
+            continue;
+        }
+        let mut piece = origin;
+        piece.translation += Vec3::new(a.cos(), 0., a.sin()) * out * age + Vec3::Y * rise;
+        piece.rotate_local_x(age * (2. + k));
+        piece.rotate_local_z(age * (1.3 + 0.4 * k));
+        piece.scale = Vec3::new(1.6, 1.1, 2.6) * (0.8 + 0.08 * k);
+        wanted.insert(Actor(id, Shape::Debris(i)), piece);
+    }
+}
+/// Tongues of flame a burning patch of oil carries.
+const OIL_FLAMES: u8 = 4;
+/// Each patch of oil on the water, laid over the swell, and the flames on those alight.
+fn draw_oil(
+    wanted: &mut HashMap<Actor, Transform>,
+    battle: &Encounter,
+    sea: &crate::seascape::Sea,
+    elapsed: f32,
+) {
+    for slick in battle.slicks() {
+        let id = slick.body.id;
+        let r = slick.radius();
+        let outline = (id % oil_view::OUTLINES as u64) as u8;
+        // Burnt oil leaves a thinner, sootier film.
+        let step = oil_view::thickness(if slick.alight() { slick.oil * 0.7 } else { slick.oil });
+        let mut patch = pose(&slick.body, sea.height(slick.body.pos) + 0.12);
+        patch.scale = Vec3::new(r, 1., r);
+        wanted.insert(Actor(id, Shape::Slick(outline, step)), patch);
+        let blaze = slick.blaze();
+        if blaze <= 0.02 {
+            continue;
+        }
+        for k in 0..OIL_FLAMES {
+            let (spot, tall) = oil_view::flame_spot(id, k);
+            let at = slick.body.pos + spot * r;
+            let flicker = 0.85
+                + 0.15 * (elapsed * (9. + f32::from(k) * 2.3) + id as f32).sin()
+                + 0.08 * (elapsed * 23. + f32::from(k)).sin();
+            let size = (1.1 + 0.11 * r) * tall * blaze * flicker;
+            let mut flame = Transform::from_xyz(at.x, sea.height(at) + 0.2, at.y)
+                .with_rotation(Quat::from_rotation_y(elapsed * 0.4 + f32::from(k)));
+            flame.scale = Vec3::new(size, size * (1.1 + 0.3 * flicker), size);
+            wanted.insert(Actor(id, Shape::OilFlame(k)), flame);
+        }
+    }
 }
 /// Moored, an airframe rides with its origin this many model metres above the water,
 /// which puts its floats just under.
@@ -926,7 +1050,13 @@ fn clear_lens(wanted: &mut HashMap<Actor, Transform>, lens: &Transform, projecti
         }
     }
 }
-fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor, xf: Transform) {
+fn create(
+    cmd: &mut Commands,
+    kit: &Kit,
+    halves: &foundering::Halves,
+    key: Actor,
+    xf: Transform,
+) -> Entity {
     let root = cmd.spawn((key, xf, Visibility::default())).id();
     let mut part =
         |mesh: &Handle<Mesh>, mat: &Handle<StandardMaterial>, position: Vec3, scale: Vec3| {
@@ -939,6 +1069,18 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
         };
     let v = Vec3::new;
     match key.1 {
+        Shape::Rail(model, _) => part(
+            &kit.railway[&model],
+            &kit.construction,
+            Vec3::ZERO,
+            Vec3::ONE,
+        ),
+        Shape::RadioLamp(alert) => part(
+            &kit.drum,
+            if alert { &kit.red } else { &kit.gold },
+            Vec3::ZERO,
+            Vec3::new(0.9, 1., 0.9),
+        ),
         Shape::Spotter => part(&kit.spotter, &kit.gunmetal, Vec3::ZERO, Vec3::ONE),
         Shape::Shred(piece) => part(
             &kit.shred[usize::from(piece)].0,
@@ -961,17 +1103,20 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
         Shape::Propeller => part(&kit.propeller, &kit.gunmetal, Vec3::ZERO, Vec3::ONE),
         Shape::Coast(coast) => {
             part(&kit.coasts[&coast], &kit.ground, Vec3::ZERO, Vec3::ONE);
-            match coast {
-                Coast::Yard(harbour) => {
-                    part(
-                        &kit.slipways[&harbour],
-                        &kit.construction,
-                        Vec3::NEG_Z * shipvivor_encounter::QUAY_OFFSET,
-                        Vec3::ONE,
-                    );
-                }
-                Coast::Landmark(_) | Coast::IndustrialRock => {}
-            }
+        }
+        Shape::HarbourIsland(harbour, _) => {
+            part(
+                &kit.coasts[&Coast::Yard(harbour)],
+                &kit.ground,
+                Vec3::ZERO,
+                Vec3::ONE,
+            );
+            part(
+                &kit.slipways[&harbour],
+                &kit.construction,
+                Vec3::NEG_Z * shipvivor_encounter::QUAY_OFFSET,
+                Vec3::ONE,
+            );
         }
         Shape::Yard(harbour, state) => part(
             &kit.yards[&(harbour, state)],
@@ -1231,7 +1376,13 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
         }
         Shape::FoamRing => part(&kit.ring, &kit.foam, Vec3::ZERO, Vec3::ONE),
         Shape::Wash(_) => part(&kit.ball, &kit.foam, Vec3::ZERO, Vec3::ONE),
-        Shape::Fire | Shape::GunFire(_) => {
+        Shape::Slick(outline, step) => part(
+            &kit.slicks[usize::from(outline)],
+            &kit.oil[usize::from(step)],
+            Vec3::ZERO,
+            Vec3::ONE,
+        ),
+        Shape::Fire | Shape::GunFire(_) | Shape::OilFlame(_) => {
             part(&kit.ball, &kit.flame, Vec3::ZERO, v(1.2, 2.4, 1.4));
             part(&kit.ball, &kit.gold, v(-0.6, 0., -0.45), v(0.7, 1.3, 1.));
             part(&kit.plume, &kit.gold, v(0.35, 1.12, 0.22), v(0.9, 2.8, 1.1));
@@ -1292,6 +1443,7 @@ fn create(cmd: &mut Commands, kit: &Kit, halves: &foundering::Halves, key: Actor
             part(&kit.plume, &kit.red, v(0., 15.6, 0.), v(5.6, 2., 5.6));
         }
     }
+    root
 }
 /// Seconds a felled pine takes to go over, and a broken lighthouse.
 const PINE_FALL: f32 = 1.3;
@@ -1338,7 +1490,19 @@ fn draw_features(wanted: &mut HashMap<Actor, Transform>, island: &Landmark, now:
                     tower.translation = pivot + tilt * (base - pivot);
                     tower.rotation = tilt * turn;
                 }
-                wanted.insert(key(Shape::Lighthouse(feature.standing())), tower);
+                if let Some(radio) = island.radio {
+                    wanted.insert(key(Shape::Rail(harbour_models::RailModel::Mast, 0)), tower);
+                    if feature.standing()
+                        && (radio.signal == 0. || radio.transmitted || (now * 3.).fract() < 0.65)
+                    {
+                        wanted.insert(
+                            key(Shape::RadioLamp(radio.signal > 0.)),
+                            tower.mul_transform(Transform::from_xyz(0., 16.7, 0.)),
+                        );
+                    }
+                } else {
+                    wanted.insert(key(Shape::Lighthouse(feature.standing())), tower);
+                }
             }
         }
     }
@@ -1529,6 +1693,7 @@ pub fn sync(
                 .air_station()
                 .is_some_and(|base| base.port == base_index);
             draw_factories(&mut wanted, port, harbour, air_station, battle.at_sea());
+            railway_view::draw(&mut wanted, port, battle.at_sea());
             for (index, dock) in port.docks().iter().enumerate() {
                 let key = dock_key(port.body.id, index);
                 let yard = Body {
@@ -1604,7 +1769,10 @@ pub fn sync(
                 }
             }
             wanted.insert(
-                Actor(port.body.id, Shape::Coast(Coast::Yard(harbour))),
+                Actor(
+                    port.body.id,
+                    Shape::HarbourIsland(harbour, harbour_models::scenery::seed(port)),
+                ),
                 pose(&port.body, 0.),
             );
             for (index, gun) in port.turrets().iter().enumerate() {
@@ -1742,6 +1910,7 @@ pub fn sync(
                 }
             }
         }
+        draw_oil(&mut wanted, &battle, &sea, run.elapsed);
         for b in battle.salvage() {
             let size = 0.50 + 0.13 * (f32::from(b.stores).sqrt() - 1.);
             let mut xf = pose(&b.body, 0.12 * (run.elapsed * 2.).sin());
@@ -2050,6 +2219,7 @@ pub fn sync(
                         wanted.insert(Actor(e.body.id, Shape::Shard(i)), shard);
                     }
                 }
+                EffectKind::MagazineBlast => magazine_blast(&mut wanted, e, age),
                 EffectKind::FuelBlast { depot } => {
                     fuel_blast(&mut wanted, e, age, depot);
                     if depot {
@@ -2171,7 +2341,19 @@ pub fn sync(
         if let Shape::Half(class, station, _) = key.1 {
             halves.ensure(&mut meshes, &kit, class, station);
         }
-        create(&mut cmd, &kit, &halves, key, xf);
+        let root = create(&mut cmd, &kit, &halves, key, xf);
+        if let Shape::HarbourIsland(harbour, seed) = key.1
+            && let Some(port) = battle.ports().iter().find(|port| port.body.id == key.0)
+        {
+            let scenery = harbour_models::scenery::meshes(port, harbour, seed);
+            for (mesh, paint) in scenery.into_iter().zip([&kit.ground, &kit.construction]) {
+                cmd.spawn((
+                    Mesh3d(meshes.add(mesh)),
+                    MeshMaterial3d(paint.clone()),
+                    ChildOf(root),
+                ));
+            }
+        }
     }
 }
 

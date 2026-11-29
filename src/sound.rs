@@ -230,6 +230,8 @@ pub struct Surroundings {
     /// when any merchant may next sound hers.
     hooted: Vec<(u64, f32)>,
     next_hoot: f32,
+    train_beat: Option<u32>,
+    train_braking: bool,
     /// The state each engine was last heard in.
     engines: Vec<State>,
     /// When the repair party next takes up a tool, and how many it has taken up.
@@ -405,6 +407,8 @@ pub fn report(
         around.boss = None;
         around.hooted.clear();
         around.next_hoot = 0.;
+        around.train_beat = None;
+        around.train_braking = false;
         *chain = Chain::default();
         around.engines.clear();
         around.mending = 0.;
@@ -415,6 +419,37 @@ pub fn report(
             position: bridge,
             serial: voyage.to_bits().into(),
         });
+    }
+    if let Some((_, line)) = battle.freight_yard() {
+        let beat = line.exhaust_beat();
+        let braking = line.braking && line.moving();
+        if let Some(engine) = line.car(0) {
+            let serial = u64::from(voyage.to_bits());
+            if beat.is_some() && beat != around.train_beat {
+                board.emit(Sound::SteamChuff, engine.at + Vec3::Y * 3., serial);
+            }
+            if braking && !around.train_braking {
+                board.emit(Sound::TrainBrake, engine.at, serial);
+            }
+        }
+        (around.train_beat, around.train_braking) = (beat, braking);
+        for section in line
+            .sections
+            .iter()
+            .filter(|s| s.bridge.is_some_and(|i| line.bridges[i].fallen == Some(0.)))
+        {
+            let at = section
+                .start
+                .midpoint(section.end)
+                .extend(section.level())
+                .xzy();
+            let crash = if section.bed == shipvivor_encounter::RailBed::Iron {
+                Sound::Ruin
+            } else {
+                Sound::BrickFall
+            };
+            board.emit(crash, at, voyage.to_bits().into());
+        }
     }
     // Each working stroke rings out from the Bell Works. Emitting from the forge
     // lets distance and the time sound takes to cross the bay place it in the scene.
@@ -579,6 +614,7 @@ pub fn report(
             // A lighthouse toppling, or a tier of a sea stack shot away.
             EffectKind::Toppled(_) => Sound::Collapse,
             EffectKind::FuelBlast { .. } => Sound::Wreck,
+            EffectKind::MagazineBlast => Sound::MagazineBlast,
             EffectKind::Burst
                 if rounds
                     .iter()
@@ -1004,6 +1040,10 @@ impl Soundboard {
             position,
             serial,
         });
+    }
+    /// Someone aboard saying a recorded line, over the world: see [`Cue::Speak`].
+    pub fn speak(&self, line: std::sync::Arc<[f32]>) {
+        self.cues.send(Cue::Speak(line));
     }
     /// The game speaking, at a strength of its own from 0 to 1: see [`Cue::Notice`].
     pub fn notice(&self, sound: Sound, level: f32, serial: u64) {

@@ -184,6 +184,7 @@ impl Feature {
 #[derive(Clone)]
 
 pub struct Landmark {
+    pub radio: Option<super::RadioPost>,
     pub body: Body,
     pub radius: f32,
     pub kind: LandmarkKind,
@@ -204,6 +205,7 @@ impl Landmark {
             .collect();
         Self {
             body,
+            radio: None,
             radius,
             kind,
             features,

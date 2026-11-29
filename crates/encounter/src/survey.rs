@@ -810,6 +810,28 @@ fn clear_shot(from: Vec2, to: Vec2, own: usize, battle: &Battle) -> bool {
             .iter()
             .enumerate()
             .all(|(i, p)| i == own || entry(from, to, p.body.pos, ISLAND_RADIUS).is_none())
+        && battle.freight_yard().is_none_or(|(_, line)| {
+            // The rock cuttings and tunnel mouths are permanent cover. A
+            // firing position must have a clear line past them to each factory.
+            line.sections
+                .iter()
+                .filter(|s| s.bridge.is_none())
+                .all(|s| {
+                    let forward = (s.end - s.start) / s.length;
+                    let cutting = matches!(s.bed, crate::RailBed::Ledge | crate::RailBed::Tunnel);
+                    let across = if cutting { 4. * s.cliff_side } else { 0. };
+                    let centre = s.start.midpoint(s.end) + forward.perp() * across;
+                    super::projectile::rectangle(
+                        from,
+                        to,
+                        centre,
+                        forward,
+                        s.length * 0.5,
+                        if cutting { 9. } else { 4.6 },
+                    )
+                    .is_none()
+                })
+        })
 }
 
 /// Open water on a square grid, with `room` kept from every shoal and pier.
@@ -843,6 +865,14 @@ impl Water {
                     water.open[cell] = false;
                 },
             );
+        }
+        if let Some((_, line)) = battle.freight_yard() {
+            let (mouth, radius, _) = line.tunnel_rock();
+            for (at, radius) in line.shores().chain([(mouth, radius)]) {
+                water.each_cell_near(at, radius + room, 1, |water, cell, _| {
+                    water.open[cell] = false
+                });
+            }
         }
         let shoals = battle.ports().iter().map(|p| {
             (

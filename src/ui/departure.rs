@@ -14,10 +14,11 @@ use bevy::{
     ui::RelativeCursorPosition,
 };
 use shipvivor_campaign::{EASING, Exit, OPENINGS, Threat, easing, openings};
-use shipvivor_encounter::{Chart, EnemyClass, LandmarkKind};
-use tiny_skia::{
-    FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
-};
+use shipvivor_encounter::EnemyClass;
+use sketch::{SKETCH, Sounding};
+use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
+
+mod sketch;
 
 /// The page, taken down whenever it is drawn again.
 #[derive(Component)]
@@ -29,22 +30,11 @@ pub struct Strip;
 /// Logical width of the page at a UI scale of one, and the height it needs.
 pub const PAGE_WIDTH: f32 = 1220.;
 pub const PAGE_HEIGHT: f32 = 1010.;
-/// Pixels across and down each strip's sketch of its waters, drawn at about twice the
-/// size it shows at, so it stays crisp on a large screen.
-const SKETCH: (u32, u32) = (640, 720);
 /// Pixels across and down a ship's silhouette, and the share of its width the heaviest
 /// class fills.
 const PROFILE: (u32, u32) = (240, 52);
 
 type Ink = [u8; 4];
-const WATER: Ink = [188, 220, 211, 255];
-const SHOAL: Ink = [168, 206, 198, 255];
-const SHORE: Ink = [22, 75, 80, 255];
-const LAND: Ink = [238, 237, 211, 255];
-const ICE_CAP: Ink = [250, 252, 250, 255];
-const AIRSTRIP: Ink = [214, 204, 172, 255];
-const PENCIL: Ink = [147, 55, 41, 255];
-const BASE: Ink = [158, 26, 34, 255];
 const SILHOUETTE: Ink = [222, 230, 214, 255];
 
 /// The ink a threat is printed in, from an easy patrol to an impossible one.
@@ -70,7 +60,7 @@ pub fn draw(
     mut images: ResMut<Assets<Image>>,
     pages: Query<Entity, With<DeparturePage>>,
     mut last: Local<Option<(u64, Option<u32>)>>,
-    mut sketches: Local<Option<(u64, [Handle<Image>; 3])>>,
+    mut sketches: Local<Option<(u64, [(Handle<Image>, Vec<Sounding>); 3])>>,
     mut profiles: Local<Vec<(EnemyClass, Handle<Image>)>>,
 ) {
     let showing = run.screen() == Screen::Departure;
@@ -92,7 +82,8 @@ pub fn draw(
     if sketches.as_ref().is_none_or(|(seed, _)| *seed != run.seed) {
         let drawn = exits.map(|exit| {
             let chart = shipvivor_sim::Sector::sailed(&exit).charted(run.seed).chart;
-            images.add(sketch(&chart))
+            let (pixmap, soundings) = sketch::sketch(&chart);
+            (images.add(image_of(pixmap)), soundings)
         });
         *sketches = Some((run.seed, drawn));
     }
@@ -228,7 +219,7 @@ fn strip(
     row: Entity,
     face: &Handle<Font>,
     (i, exit): (usize, &Exit),
-    (badge, map): (Handle<Image>, Handle<Image>),
+    (badge, (map, soundings)): (Handle<Image>, (Handle<Image>, Vec<Sounding>)),
     ships: &[(EnemyClass, Handle<Image>, usize)],
     (billed, steps, upgrades): (Threat, u32, Option<u32>),
 ) {
@@ -301,18 +292,47 @@ fn strip(
         ChildOf(title),
     ));
 
-    // The waters, sketched from the chart the run seed draws for them.
-    cmd.spawn((
-        ImageNode::new(map),
-        Node {
-            width: percent(100),
-            aspect_ratio: Some(SKETCH.0 as f32 / SKETCH.1 as f32),
-            border: UiRect::all(px(1)),
-            ..default()
-        },
-        BorderColor::all(trim()),
-        ChildOf(card),
-    ));
+    // The waters, sketched from the chart the run seed draws for them, with the depth
+    // printed small in fathoms here and there.
+    let sea = cmd
+        .spawn((
+            ImageNode::new(map),
+            Node {
+                width: percent(100),
+                aspect_ratio: Some(SKETCH.0 as f32 / SKETCH.1 as f32),
+                border: UiRect::all(px(1)),
+                ..default()
+            },
+            BorderColor::all(trim()),
+            ChildOf(card),
+        ))
+        .id();
+    for sounding in soundings {
+        // A box centred on the sounding, wider than any figure, to centre it in.
+        let room = cmd
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: percent(sounding.at.x * 100.),
+                    top: percent(sounding.at.y * 100.),
+                    width: px(40),
+                    height: px(14),
+                    margin: UiRect::new(px(-20), px(0), px(-7), px(0)),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                ChildOf(sea),
+            ))
+            .id();
+        text(
+            cmd,
+            room,
+            sounding.fathoms.to_string(),
+            11.,
+            Color::srgba_u8(22, 75, 80, 230),
+        );
+    }
     text(
         cmd,
         card,
@@ -532,6 +552,8 @@ fn silhouette(class: EnemyClass) -> Image {
         Coaster => (0.3, 0.18, 0, 0, 1),
         Destroyer => (0.52, 0.17, 1, 1, 2),
         Freighter => (0.66, 0.24, 0, 0, 1),
+        Tanker => (0.74, 0.17, 0, 0, 1),
+        AmmoShip => (0.6, 0.24, 0, 0, 1),
         Cruiser => (0.74, 0.2, 2, 1, 2),
         Battleship | Commodore => (0.94, 0.24, 2, 2, 2),
         Parliament | Regent => (1., 0.26, 3, 2, 2),
@@ -604,163 +626,6 @@ fn silhouette(class: EnemyClass) -> Image {
     if class == TorpedoBoat {
         // A tube on deck in place of a gun.
         rect(&mut pixmap, x0 + l * 0.15, deck - 4., l * 0.3, 3.);
-    }
-    image_of(pixmap)
-}
-
-/// A sketch of `chart`'s waters as the passage chart would ink them: the shores and
-/// islands, the bases in red, and her course from the mouth of the channel up to its
-/// head, turned so she sails up the sketch.
-fn sketch(chart: &Chart) -> Image {
-    let (w, h) = (SKETCH.0 as f32, SKETCH.1 as f32);
-    let mut pixmap = Pixmap::new(SKETCH.0, SKETCH.1).expect("a sketch has pixels");
-    pixmap.fill(tiny_skia::Color::from_rgba8(
-        WATER[0], WATER[1], WATER[2], 255,
-    ));
-
-    // Turn the chart so the course runs from the bottom of the sketch to the top: from
-    // her first mark to the base at the head of the channel.
-    let start = chart.gates.first().copied().unwrap_or(Vec2::ZERO);
-    let head = (chart.harbours.iter())
-        .max_by_key(|h| (h.stage, h.works))
-        .map_or(chart.gates.last().copied().unwrap_or(Vec2::Y), |h| h.pos);
-    let along = (head - start).try_normalize().unwrap_or(Vec2::Y);
-    let turn = Vec2::NEG_Y.rotate(Vec2::new(along.x, -along.y));
-    let turned = |p: Vec2| turn.rotate(p);
-    let marks: Vec<Vec2> = (chart.gates.iter().copied())
-        .chain(chart.harbours.iter().map(|h| h.pos))
-        .map(turned)
-        .collect();
-    let (lo, hi) = marks.iter().fold(
-        (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
-        |(lo, hi), &p| (lo.min(p), hi.max(p)),
-    );
-    let middle = (lo + hi) / 2.;
-    // Sea room round the marks, so the shores show either side of the channel.
-    let span = ((hi - lo) * 1.35).max(Vec2::splat(400.));
-    let scale = (w / span.x).min(h / span.y);
-    let at = |p: Vec2| (turned(p) - middle) * scale + Vec2::new(w / 2., h / 2.);
-
-    // The land: a dark rim round every shore first, then the land over it, so pieces that
-    // overlap read as one coast.
-    let land: Vec<&shipvivor_encounter::Islet> =
-        chart.coast.iter().chain(chart.islets.iter()).collect();
-    let circles = |grow: f32, keep: &dyn Fn(LandmarkKind) -> bool| {
-        let mut pb = PathBuilder::new();
-        for islet in land.iter().filter(|i| keep(i.kind)) {
-            let c = at(islet.pos);
-            let r = islet.radius * scale + grow;
-            if r > 0.5 && c.x > -r && c.y > -r && c.x < w + r && c.y < h + r {
-                pb.push_circle(c.x, c.y, r);
-            }
-        }
-        pb.finish()
-    };
-    let all = |_: LandmarkKind| true;
-    if let Some(path) = circles(14., &all) {
-        pixmap.fill_path(
-            &path,
-            &paint(SHOAL),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-    }
-    if let Some(path) = circles(3., &all) {
-        pixmap.fill_path(
-            &path,
-            &paint(SHORE),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-    }
-    for (keep, ink) in [
-        (
-            &(|k| !matches!(k, LandmarkKind::Glacier | LandmarkKind::Airfield))
-                as &dyn Fn(LandmarkKind) -> bool,
-            LAND,
-        ),
-        (&|k| k == LandmarkKind::Glacier, ICE_CAP),
-        (&|k| k == LandmarkKind::Airfield, AIRSTRIP),
-    ] {
-        if let Some(path) = circles(0., keep) {
-            pixmap.fill_path(
-                &path,
-                &paint(ink),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
-        }
-    }
-
-    // Her course through the marks, in pencil, from the start.
-    let mut course = PathBuilder::new();
-    for (n, gate) in chart.gates.iter().enumerate() {
-        let p = at(*gate);
-        if n == 0 {
-            course.move_to(p.x, p.y);
-        } else {
-            course.line_to(p.x, p.y);
-        }
-    }
-    if let Some(path) = course.finish() {
-        let stroke = Stroke {
-            width: 4.,
-            line_cap: LineCap::Round,
-            line_join: LineJoin::Round,
-            dash: StrokeDash::new(vec![16., 12.], 0.),
-            ..default()
-        };
-        let mut ink = paint(PENCIL);
-        ink.set_color_rgba8(PENCIL[0], PENCIL[1], PENCIL[2], 200);
-        pixmap.stroke_path(&path, &ink, &stroke, Transform::identity(), None);
-    }
-    let from = at(start);
-    if let Some(path) = PathBuilder::from_circle(from.x, from.y, 11.) {
-        pixmap.fill_path(
-            &path,
-            &paint(LAND),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-        let stroke = Stroke {
-            width: 4.,
-            ..default()
-        };
-        pixmap.stroke_path(&path, &paint(PENCIL), &stroke, Transform::identity(), None);
-    }
-
-    // The bases: a red diamond each, the heavy yard at the head the largest.
-    let heavy = (chart.harbours.iter())
-        .max_by_key(|h| (h.stage, h.works))
-        .map(|h| h.pos);
-    for harbour in &chart.harbours {
-        let c = at(harbour.pos);
-        let r = if Some(harbour.pos) == heavy { 22. } else { 15. };
-        let mut pb = PathBuilder::new();
-        pb.move_to(c.x, c.y - r);
-        pb.line_to(c.x + r, c.y);
-        pb.line_to(c.x, c.y + r);
-        pb.line_to(c.x - r, c.y);
-        pb.close();
-        if let Some(path) = pb.finish() {
-            let rim = Stroke {
-                width: 6.,
-                line_join: LineJoin::Round,
-                ..default()
-            };
-            pixmap.stroke_path(&path, &paint(LAND), &rim, Transform::identity(), None);
-            pixmap.fill_path(
-                &path,
-                &paint(BASE),
-                FillRule::Winding,
-                Transform::identity(),
-                None,
-            );
-        }
     }
     image_of(pixmap)
 }

@@ -773,7 +773,7 @@ fn engines_knocked_out_fall_silent_and_damaged_ones_are_heard_to_be() {
         throttle: 1.,
     };
     let state = |damaged: f32, stopped: f32| Cue::Engines { damaged, stopped };
-    let sound = steady(ahead);
+    let sound = steady(ahead.clone());
     // One engine of two knocked out leaves half of them turning.
     let half = steady(state(0., 0.5));
     assert!(level(&half) < 0.85 * level(&sound) && level(&half) > 0.4 * level(&sound));
@@ -825,7 +825,7 @@ fn an_engine_knocked_out_sputters_on_for_a_while_where_one_shut_down_runs_down()
         stopped: 1.,
     };
     let (cues, mut mixer) = desk(Air::SCALED);
-    cues.send(ahead);
+    cues.send(ahead.clone());
     let failing = dying_away(&cues, &mut mixer, knocked);
     let (cues, mut mixer) = desk(Air::SCALED);
     cues.send(ahead);
@@ -1943,4 +1943,32 @@ fn a_pom_pom_is_heard_by_its_beat() {
             "take {take}: {rounds} rounds in {loud:?}"
         );
     }
+}
+
+#[test]
+fn a_line_is_heard_whether_time_runs_or_holds_and_the_world_gives_way_under_it() {
+    let (cues, mut mixer) = desk(Air::SCALED);
+    cues.send(Cue::Way {
+        speed: 8.,
+        throttle: 1.,
+    });
+    listen(&mut mixer, 1.);
+    let alone = peak(&listen(&mut mixer, 0.5));
+    assert!(alone > 0.);
+    // A steady tone, well under the ship's own noise, stands in for a voice.
+    let tone: Arc<[f32]> = (0..RATE as usize)
+        .map(|n| 0.2 * (n as f32 * 440. * std::f32::consts::TAU / RATE).sin())
+        .collect();
+    cues.send(Cue::Speak(tone.clone()));
+    let said = listen(&mut mixer, 1.);
+    let speaking = &said[(0.3 * RATE) as usize..(0.9 * RATE) as usize];
+    assert!(peak(speaking) > 0.15, "the line is heard");
+    // After it the world creeps back to where it was.
+    let after = listen(&mut mixer, 0.5);
+    assert!((peak(&after[(0.3 * RATE) as usize..]) - alone).abs() < 0.3 * alone);
+    // Held time silences the world, not the speaker.
+    cues.send(Cue::Flow(false));
+    listen(&mut mixer, 0.2);
+    cues.send(Cue::Speak(tone));
+    assert!(peak(&listen(&mut mixer, 0.5)) > 0.15);
 }

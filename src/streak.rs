@@ -49,7 +49,7 @@ pub fn worth(class: EnemyClass) -> u32 {
     match class {
         EnemyClass::Coaster => 50,
         EnemyClass::Patrol | EnemyClass::TorpedoBoat => 100,
-        EnemyClass::Freighter => 150,
+        EnemyClass::Freighter | EnemyClass::Tanker | EnemyClass::AmmoShip => 150,
         EnemyClass::Destroyer => 250,
         EnemyClass::Cruiser => 500,
         EnemyClass::Battleship => 1000,

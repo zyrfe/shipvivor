@@ -10,6 +10,13 @@
 //! hole lets the sea pour in faster than that for a few seconds, until it is shored. A
 //! module that fills floods, and comes back into service once pumped down to half full.
 //!
+//! A flooded module is a contest. The sea comes in through the hole, the worse the more
+//! of the module is shot away. The pumps, which only better pumps improve, send it back
+//! out, and the party patches the hole at the crew's pace, so the leak shrinks as it
+//! works. A module shot to nothing comes back in about 20 s on Breakwater with stock
+//! pumps and the party sent at once. One less battered comes back sooner, and every hit
+//! on it meanwhile tears the patch open again.
+//!
 //! Ships running from a battery draw on its charge while the party works.
 use crate::design::{Berth, Component};
 use crate::ship::{Compartment, Ship, State};
@@ -24,8 +31,10 @@ const PARTY_GEAR: f32 = 0.03;
 const REFLOAT: f32 = 0.25;
 /// Share of a module the crew's pumps clear each second, at the stock rate.
 pub const PUMP: f32 = 0.05;
-/// What the repair party's pumps add on the module it is sent to.
-pub const PARTY_PUMP: f32 = 0.1;
+/// What the repair party's pumps add on the module it is sent to. With the crew's they
+/// just hold a module shot to nothing, so the party's patching decides how soon it is
+/// pumped out.
+pub const PARTY_PUMP: f32 = 0.093;
 /// A flooded module is back in service once pumped down to this share of water.
 pub const DRAINED: f32 = 0.5;
 /// The party goes to a module filling this far before it floods, and to one this full
@@ -125,7 +134,7 @@ impl Ship {
         let filling = (0..self.holds.len())
             .filter(|&i| {
                 let hold = &self.holds[i];
-                let leaking = hold.inflow() > PUMP * self.design().pumps() * self.design().repair;
+                let leaking = hold.inflow() > PUMP * self.design().pumps();
                 !hold.wrecked
                     && (hold.breached()
                         || hold.water >= FILLING && (hold.water >= BAILING || leaking))
@@ -178,7 +187,8 @@ impl Ship {
         }
         let party = self.party;
         let leaks = self.design().leaks;
-        let pumps = self.design().pumps() * self.design().repair;
+        // The pumps are machinery: the crew's pace patches the hole, not the pumps.
+        let pumps = self.design().pumps();
         let mut filled = false;
         for (module, hold) in self.holds.iter_mut().enumerate() {
             let crew = if hold.wrecked { 0. } else { AUTO };

@@ -54,7 +54,7 @@ const LIT_RANGE: f32 = 1400.;
 const PUFF_LIFE: [f32; 2] = [13., 20.];
 const PUFF_SIZE: [f32; 2] = [2.2, 3.6];
 /// The most puffs aloft. The oldest give way first.
-const PUFFS: usize = 220;
+const PUFFS: usize = 320;
 /// Metres per second the blast throws a puff ahead, and the share of that left after
 /// each second as the air takes it.
 const THROW: (f32, f32) = (16., 0.18);
@@ -106,6 +106,8 @@ struct Puff {
     seed: u8,
     /// How thick it starts, from 0 to 1.
     thick: f32,
+    /// How black it is, from the grey of cordite at 0 to the soot of burning oil at 1.
+    soot: f32,
 }
 impl Puff {
     /// Metres from its centre to its edge.
@@ -126,7 +128,8 @@ impl Puff {
     fn tag(&self) -> u32 {
         let thick = (self.density() * 255.).clamp(0., 255.) as u32;
         let fresh = ((1. - self.age / 4.).clamp(0., 1.) * 255.) as u32;
-        thick | (u32::from(self.seed) << 8) | (fresh << 16)
+        let soot = (self.soot.clamp(0., 1.) * 255.) as u32;
+        thick | (u32::from(self.seed) << 8) | (fresh << 16) | (soot << 24)
     }
 }
 
@@ -310,7 +313,7 @@ fn glare_image() -> Image {
 }
 
 /// The breeze the smoke drifts on, in metres a second.
-fn breeze(sea: &Sea) -> Vec3 {
+pub(crate) fn breeze(sea: &Sea) -> Vec3 {
     let weather = sea.weather();
     let along = shipvivor_compass::direction(weather.wind) * (1.6 + 4. * weather.sea);
     Vec3::new(along.x, 0., along.y)
@@ -339,6 +342,28 @@ pub(crate) fn gather(
     }
     smoke.puffs.retain(|puff| puff.age < puff.life);
     for fx in battle.effects().iter().filter(|fx| fx.age == 0.) {
+        // An ammunition ship going up throws up a towering cloud, black with her burning
+        // cargo.
+        if fx.kind == EffectKind::MagazineBlast {
+            let at = Vec3::new(fx.body.pos.x, 2., fx.body.pos.y);
+            smoke.flashes.push(Flash {
+                at,
+                aim: Vec3::Y,
+                age: 0.,
+                heavy: true,
+                shore: true,
+            });
+            let first = smoke.puffs.len();
+            mushroom(&mut smoke.puffs, fx.body.id, at, true);
+            mushroom(&mut smoke.puffs, fx.body.id ^ 0x55, at + Vec3::Y * 6., true);
+            for puff in &mut smoke.puffs[first..] {
+                puff.thrown *= 1.5;
+                puff.size *= 1.7;
+                puff.life *= 1.6;
+                puff.soot = 0.75;
+            }
+            continue;
+        }
         // Fuel going up flashes upward and throws up a small mushroom cloud.
         if let EffectKind::FuelBlast { depot } = fx.kind {
             let at = Vec3::new(fx.body.pos.x, fx.height, fx.body.pos.y);
@@ -416,6 +441,7 @@ fn puff_out(puffs: &mut Vec<Puff>, id: u64, at: Vec3, aim: Vec3, heavy: bool) {
             size: PUFF_SIZE[kind] * (1. - 0.18 * reach),
             seed,
             thick: 1. - 0.2 * reach,
+            soot: 0.,
         });
     }
 }
@@ -448,6 +474,7 @@ fn mushroom(puffs: &mut Vec<Puff>, id: u64, at: Vec3, depot: bool) {
             size: 2.5 * scale,
             seed: seed(k),
             thick: 1.,
+            soot: 0.,
         });
     }
     for k in 0..4_u64 {
@@ -461,6 +488,7 @@ fn mushroom(puffs: &mut Vec<Puff>, id: u64, at: Vec3, depot: bool) {
             size: 1.5 * scale * (1.1 - 0.12 * k as f32),
             seed: seed(10 + k),
             thick: 0.85,
+            soot: 0.,
         });
     }
     for k in 0..4_u64 {
@@ -475,6 +503,7 @@ fn mushroom(puffs: &mut Vec<Puff>, id: u64, at: Vec3, depot: bool) {
             size: 1.6 * scale,
             seed: seed(20 + k),
             thick: 0.55,
+            soot: 0.,
         });
     }
 }

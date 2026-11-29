@@ -39,6 +39,7 @@ fn capture(
     ),
     mut commands: Commands,
     log: Option<ResMut<crate::telemetry::Logbook>>,
+    speech: Option<Res<crate::speech::Speech>>,
 ) {
     if !keys.just_pressed(KeyCode::Backquote) {
         return;
@@ -51,6 +52,9 @@ fn capture(
     let (run, helm, view, guns, battle) = game;
     let (stamp, when) = timestamp(SystemTime::now());
     let mut note = describe(&when, &window, &run, &helm, &view, &guns, &battle);
+    if let Some(speech) = speech {
+        note += &speech.note();
+    }
     let png = folder.join(format!("{stamp}.png"));
     // A capture during a run is noted in its log, and the note names the run.
     if let Some(mut log) = log {

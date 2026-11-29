@@ -58,9 +58,9 @@ impl Design {
     pub const BREAKWATER_LENGTH: f32 = 30.;
     /// The yard splices midship frames between the original machinery space and after gun.
     pub const BREAKWATER_SPLICE: usize = 4;
-    /// Pace of her crew's repairs and pumps against a stock crew's. A flooded module or a
-    /// knocked-out gun stays down long enough to matter, so a ship that has been badly
-    /// knocked about stays that way for a while.
+    /// Pace of her crew's repairs against a stock crew's. Her pumps are machinery and run
+    /// at their own rate. A flooded module or a knocked-out gun stays down long enough to
+    /// matter, so a ship that has been badly knocked about stays that way for a while.
     pub const BREAKWATER_REPAIR: f32 = 0.65;
 
     /// The player's light cruiser: 30 metres and 100 hull points, a main gun fore and
@@ -182,6 +182,48 @@ impl Design {
             ],
             30.1,
             (Straight, 4.),
+            0.,
+            0.,
+        )
+    }
+
+    /// A fleet oiler: 34 metres of tanks with her engine right aft. Her cargo is split
+    /// among many small tanks, so she takes a deal of punishment before she goes down,
+    /// and leaks oil from every hole meanwhile.
+    pub fn tanker() -> Self {
+        enemy(
+            "Fleet oiler",
+            vec![
+                Module::new(Bow, []),
+                Module::new(Straight, []),
+                Module::new(Straight, []),
+                Module::new(Straight, []),
+                Module::new(Straight, []),
+                Module::new(Straight, [Engine]),
+                Module::new(Stern, []),
+            ],
+            34.,
+            (Straight, 4.5),
+            0.,
+            0.,
+        )
+    }
+
+    /// An ammunition ship: 28 metres, her holds full of shell and cordite and her
+    /// engine aft. She is lighter built than a freighter, and when she goes she goes
+    /// all at once.
+    pub fn ammo_ship() -> Self {
+        enemy(
+            "Ammunition ship",
+            vec![
+                Module::new(Bow, []),
+                Module::new(Straight, []),
+                Module::new(Straight, []),
+                Module::new(Straight, [Engine]),
+                Module::new(Stern, []),
+            ],
+            28.,
+            (Straight, 3.5),
             0.,
             0.,
         )

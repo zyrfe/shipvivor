@@ -42,6 +42,36 @@ pub(crate) fn asking(options: &GameOptions, log: Option<&Logbook>) -> bool {
     options.feedback && log.is_some_and(|log| log.code().is_some())
 }
 
+/// The sheet on its own card, the same in the yard and on the after-action report: dark
+/// fill, a cyan top rule that sets it apart from the game's brass panels, and a note that
+/// it is the playtest's and saves on a click. Placed by the caller; returns the card.
+pub(crate) fn card(cmd: &mut Commands, parent: Entity, heading: &str) -> Entity {
+    let card = cmd
+        .spawn((
+            Node {
+                padding: UiRect::new(px(12), px(12), px(9), px(11)),
+                border: UiRect {
+                    top: px(2),
+                    left: px(1),
+                    right: px(1),
+                    bottom: px(1),
+                },
+                ..column(6.)
+            },
+            BackgroundColor(Color::srgba_u8(17, 31, 36, 247)),
+            BorderColor {
+                top: cyan(),
+                ..BorderColor::all(trim())
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let note = "PLAYTEST FEEDBACK   /   saves on a click";
+    text(cmd, card, note, 11., pale());
+    sheet(cmd, card, heading);
+    card
+}
+
 /// The sheet, built into `parent` under `heading`: a row a metric, a tile a score.
 pub(crate) fn sheet(cmd: &mut Commands, parent: Entity, heading: &str) {
     // As wide as its rows, so "Saved" stands over the last tile in a wider panel too.

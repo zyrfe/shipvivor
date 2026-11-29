@@ -319,7 +319,7 @@ fn start_in_narrows(world: &mut World) {
     );
 }
 
-fn press(world: &mut World, key: KeyCode) {
+pub(crate) fn press(world: &mut World, key: KeyCode) {
     let refit = world.resource::<Campaign>().screen() == Screen::Refit
         && matches!(key, KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3);
     if refit {
@@ -591,7 +591,7 @@ fn turned(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
-fn headless_game() -> App {
+pub(crate) fn headless_game() -> App {
     let mut app = App::new();
     app.init_resource::<Assets<Image>>()
         .add_plugins(GamePlugin)
@@ -2281,46 +2281,27 @@ fn x_pins_the_guns_while_the_camera_can_look_astern() {
 
 #[test]
 fn soft_lock_acquires_a_near_miss_at_both_magnifications_and_releases_on_open_water() {
-    let mut app = headless_game();
-    let w = app.world_mut();
-    start_in_narrows(w);
-    let player = w.resource::<PlayerHelm>().position;
-    let b = w.resource::<Encounter>();
-    // The ship standing most clear of the rest, by bearing, other than the nearest, so a
-    // near miss on her lies nearer her than anyone.
-    let bearing = |r: &shipvivor_encounter::Raider| shipvivor_compass::heading(r.body.pos - player);
-    let nearest = b.nearest_ship(player).unwrap().body.id;
-    let clearance = |r: &shipvivor_encounter::Raider| {
-        b.raiders()
-            .iter()
-            .filter(|o| o.body.id != r.body.id)
-            .map(|o| {
-                use std::f32::consts::{PI, TAU};
-                (bearing(o) - bearing(r) + PI).rem_euclid(TAU) - PI
-            })
-            .map(f32::abs)
-            .fold(f32::INFINITY, f32::min)
-    };
-    let ship = b
-        .raiders()
-        .iter()
-        .filter(|r| r.body.id != nearest && r.body.pos.distance(player) < 900.)
-        .max_by(|x, y| clearance(x).total_cmp(&clearance(y)))
+    use shipvivor_encounter::{Battle, EnemyClass};
+    let chart = Passage::of(Stage::IronNarrows).classic();
+    let mut battle = Battle::for_chart(20., &chart);
+    // Put two contacts on distinct bearings in open water off the generated coast.
+    // The reticle should pick the more distant one even when she is narrowly missed.
+    let player = Vec2::splat(10_000.);
+    let near = battle
+        .dev_spawn(EnemyClass::Patrol, player + Vec2::X * 150., 0., None)
         .unwrap();
-    assert_ne!(nearest, ship.body.id);
+    let far = battle
+        .dev_spawn(EnemyClass::Destroyer, player - Vec2::Y * 400., 0., None)
+        .unwrap();
+    let b = &battle;
+    assert_eq!(b.nearest_ship(player).unwrap().body.id, near);
+    let ship = b.ship(far).unwrap();
     let center = ship.body.pos.extend(ship.class.profile().deck * 0.65).xzy();
     for zoom in [0., 1.] {
         let mut view = ShipView::default();
         view.zoom = zoom;
         view.center_on(player, center);
-        // Miss her to whichever side has open water behind her. Pickets start at one of
-        // several stations, and a miss onto land or ice behind her looks for a battery.
-        let near_miss = if zoom == 0. { 0.058 } else { 0.021 };
-        let on = view.bearing;
-        view.bearing = on + near_miss;
-        if view.sight(player, b).point.y > 0.01 {
-            view.bearing = on - near_miss;
-        }
+        view.bearing += if zoom == 0. { 0.058 } else { 0.021 };
         assert!(
             view.sight(player, b).point.y <= 0.01,
             "open water behind her"
