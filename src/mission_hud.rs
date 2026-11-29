@@ -60,6 +60,9 @@ fn dim() -> Color {
 pub fn ship_class(class: EnemyClass) -> &'static str {
     match class {
         EnemyClass::Patrol => "Patrol boat",
+        EnemyClass::EscortCarrier => "Escort carrier",
+        EnemyClass::Frigate => "Spotting frigate",
+        EnemyClass::Minelayer => "Minelayer",
         EnemyClass::TorpedoBoat => "Torpedo boat",
         EnemyClass::Destroyer => "Destroyer",
         EnemyClass::Cruiser => "Cruiser",

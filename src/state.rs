@@ -358,13 +358,6 @@ impl Campaign {
         (plan.order(&mut run, job, self.listed_under(job)) && plan.orders() != was.as_slice())
             .then(|| i32::from(run.spent()) - i32::from(self.spent()))
     }
-    /// Order one of the selected section's refits.
-    pub fn order_option(&mut self, index: usize) -> bool {
-        self.dock_jobs()
-            .get(index)
-            .copied()
-            .is_some_and(|job| self.order(job))
-    }
     /// Make an order on the planned ship, booking its points at once. Work on the ship as
     /// a whole ordered on a section is listed under that section, and hull work on the
     /// hull. A spliced section is selected, so its own refits are offered next, and a moved

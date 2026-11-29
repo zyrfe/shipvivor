@@ -793,20 +793,21 @@ pub fn follow(
     window: Single<&Window>,
     masthead: Single<&Transform, (With<crate::scene::Masthead>, Without<FollowCamera>)>,
     career: Option<Res<crate::career::CareerBook>>,
-    mut framed_length: Local<Option<f32>>,
+    mut framed_hull: Local<Option<(f32, f32, f32)>>,
     mut camera: Single<(&mut Transform, &mut Projection), With<FollowCamera>>,
 ) {
     let (pose, projection) = &mut *camera;
     if matches!(run.screen(), crate::state::Screen::Drydock(_)) {
-        let length = run.ship.design().length();
-        if *framed_length != Some(length) || !matches!(**projection, Projection::Orthographic(_)) {
-            let (dock_pose, dock_projection) = crate::dockyard::camera(&run);
+        let design = run.ship.design();
+        let framing = (design.length(), design.beam(), masthead.translation.y);
+        if *framed_hull != Some(framing) || !matches!(**projection, Projection::Orthographic(_)) {
+            let (dock_pose, dock_projection) = crate::dockyard::camera(&run, framing.2);
             **pose = dock_pose;
             **projection = dock_projection;
-            *framed_length = Some(length);
+            *framed_hull = Some(framing);
         }
     } else {
-        *framed_length = None;
+        *framed_hull = None;
         let aspect = window.width() / window.height().max(1.);
         let (next_pose, fov) = if run.screen() == crate::state::Screen::Customise {
             flag_pose(&helm, &sea, &masthead, aspect)

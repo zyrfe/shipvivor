@@ -40,6 +40,8 @@ pub const SCREENED: f32 = 0.25;
 /// a minute than with no long fire. Half again her range, with an error that grew with
 /// the square, doubled it.
 const LONG_RANGE: f32 = 1.3;
+/// Height of a frigate's radar array above her deck.
+pub const FRIGATE_AERIAL: f32 = 7.8;
 /// How far a salvo fired at her greatest reach is laid off along the line of fire and
 /// across it, at most. Nearer, the error shrinks in step with how far past her true
 /// range the mark lies, to nothing at it. The whole salvo shares the error.
@@ -98,6 +100,12 @@ pub enum EnemyClass {
     /// builds. Hurt badly, she begins to cook off. Sunk, her magazines go up in one blast
     /// that wrecks whatever lies close by (see [`super::MAGAZINE_BLAST`]).
     AmmoShip,
+    /// A flush-deck escort whose strike aircraft launch from her moving flight deck.
+    EscortCarrier,
+    /// A light escort with a high plotting aerial and one forecastle gun.
+    Frigate,
+    /// A shallow-draft tender with mine rails over her after deck.
+    Minelayer,
 }
 use EnemyClass::*;
 
@@ -145,7 +153,7 @@ impl Profile {
 impl EnemyClass {
     /// Every class, for whatever is built for each of them up front, such as the battle
     /// view's meshes. `listed` below keeps it whole.
-    pub const ALL: [EnemyClass; 12] = [
+    pub const ALL: [EnemyClass; 15] = [
         Freighter,
         Coaster,
         Patrol,
@@ -158,6 +166,9 @@ impl EnemyClass {
         Commodore,
         Tanker,
         AmmoShip,
+        EscortCarrier,
+        Frigate,
+        Minelayer,
     ];
 
     /// Never called. The match is exhaustive, so a new class stops the build here until
@@ -166,7 +177,7 @@ impl EnemyClass {
     fn listed(self) {
         match self {
             Freighter | Coaster | Patrol | TorpedoBoat | Destroyer | Cruiser | Battleship
-            | Parliament | Regent | Commodore | Tanker | AmmoShip => {}
+            | Parliament | Regent | Commodore | Minelayer | Frigate | Tanker | AmmoShip | EscortCarrier => {}
         }
     }
 
@@ -211,8 +222,9 @@ impl EnemyClass {
         match self {
             Coaster | TorpedoBoat => 0.,
             Patrol => 4.,
-            Freighter | Destroyer | Tanker | AmmoShip => 8.,
-            Cruiser => 14.,
+            Frigate => 6.,
+            Freighter | Minelayer | Destroyer | Tanker | AmmoShip => 8.,
+            Cruiser | EscortCarrier => 14.,
             Battleship => 24.,
             Commodore => 28.,
             Parliament => 36.,
@@ -234,15 +246,30 @@ impl EnemyClass {
     pub fn lookout_range(self) -> f32 {
         match self {
             Freighter | Coaster | Tanker | AmmoShip => 0.,
-            Patrol | TorpedoBoat => 520.,
+            Minelayer | Patrol | TorpedoBoat => 520.,
+            Frigate => 960.,
             Destroyer => 650.,
-            Cruiser => 770.,
+            Cruiser | EscortCarrier => 770.,
             Battleship | Commodore | Parliament | Regent => 900.,
         }
     }
 
     pub fn profile(self) -> &'static Profile {
         match self {
+            EscortCarrier => &Profile {
+                hull: Hull { radius: 6.4, bow: 25., stern: 23., mass: 20., shock_per_point: 0.45 },
+                deck: 3.5,
+                gun_scale: 1.,
+                barrels: 0,
+                speed: 5.2,
+                turning: 34.,
+                stand_off: 420.,
+                range: 0.,
+                traverse: 0.,
+                reload: 0.,
+                damage: 0,
+                stores: 4,
+            },
             Freighter => &Profile {
                 hull: Hull::CRUISER,
                 deck: 2.2,
@@ -360,6 +387,40 @@ impl EnemyClass {
                 reload: 4.5,
                 damage: 1,
                 stores: 0,
+            },
+            Minelayer => &Profile {
+                hull: Hull { radius: 3.0, bow: 14.4, stern: 12.6, mass: 4.8, shock_per_point: 0.6 },
+                deck: 1.72,
+                gun_scale: 0.85,
+                barrels: 1,
+                speed: 7.9,
+                turning: 23.,
+                stand_off: 115.,
+                range: 185.,
+                traverse: 38.,
+                reload: 6.2,
+                damage: 3,
+                stores: 2,
+            },
+            Frigate => &Profile {
+                hull: Hull {
+                    radius: 2.4,
+                    bow: 12.5,
+                    stern: 11.5,
+                    mass: 3.8,
+                    shock_per_point: 0.6,
+                },
+                deck: 1.9,
+                gun_scale: 0.94,
+                barrels: 1,
+                speed: 7.4,
+                turning: 22.,
+                stand_off: 220.,
+                range: 240.,
+                traverse: 45.,
+                reload: 6.,
+                damage: 3,
+                stores: 2,
             },
             Destroyer => &Profile {
                 hull: Hull {
@@ -483,7 +544,7 @@ impl EnemyClass {
     /// The module layout that hits on this class land on.
     pub fn design(self) -> Arc<Design> {
         // In the order of the classes.
-        static YARD: OnceLock<[Arc<Design>; 12]> = OnceLock::new();
+        static YARD: OnceLock<[Arc<Design>; EnemyClass::ALL.len()]> = OnceLock::new();
         YARD.get_or_init(|| {
             [
                 Design::freighter(),
@@ -498,6 +559,9 @@ impl EnemyClass {
                 Design::commodore(),
                 Design::tanker(),
                 Design::ammo_ship(),
+                Design::escort_carrier(),
+                Design::spotting_frigate(),
+                Design::minelayer(),
             ]
             .map(Arc::new)
         })[self as usize]
@@ -511,8 +575,10 @@ impl EnemyClass {
     // (starboard, forward, height of raised base above the deck)
     fn stations(self) -> &'static [(f32, f32, f32)] {
         match self {
-            Freighter | Coaster | Tanker | AmmoShip => &[],
+            Freighter | Coaster | Tanker | AmmoShip | EscortCarrier => &[],
             Patrol => &[(0., 4.2, 0.)],
+            Frigate => &[(0., 6., 0.)],
+            Minelayer => &[(0., 7., 0.)],
             // On the turtleback, forward of her bridge.
             TorpedoBoat => &[(0., 4., 0.24)],
             Destroyer => &[(0., 5., 0.), (0., -4.5, 0.)],
@@ -696,16 +762,23 @@ fn works_stage(mangled: f32) -> u8 {
 
 pub struct Raider {
     pub secondaries: Vec<SecondaryMount>,
+    pub(super) air_group: Option<super::carrier::AirGroup>,
     pub(super) cargo_run: Option<(usize, Vec2)>,
     /// The base a coaster lies at anchor off, until it is roused and she weighs.
     pub(super) moored: Option<usize>,
     /// Cargo still in her holds, in grains.
     pub(super) cargo: u32,
+    pub(super) fire: super::damage_control::ShipFire,
+    pub(super) opposing_plate: f32,
     pub body: Body,
     pub class: EnemyClass,
     /// How heavily she is gunned: the barrels in each of her turrets.
     weight: super::Weight,
     pub has_contact: bool,
+    /// The frigate's own lookout has a direct sighting to radio this tick.
+    pub(super) reporting_fix: bool,
+    /// The frigate currently directing this ship's main battery.
+    pub(super) range_fix: Option<u64>,
     pub(super) last_sighting: Option<Vec2>,
     pub(super) guns: Vec<EnemyGun>,
     pub(super) ship: shipvivor_shipyard::Ship,
@@ -725,6 +798,8 @@ pub struct Raider {
     pub(super) knock: Vec2,
     pub(super) way: Vec2,
     pub(super) ram_rest: f32,
+    pub(super) mines_left: u8,
+    pub(super) last_mine: Option<Vec2>,
     /// A torpedo boat's runs from her base's mooring. Other classes have none.
     pub(super) attack: Option<super::torpedo_boat::Attack>,
     /// Her part in her squadron this tick, if she sails in one (see `formation`).
@@ -770,7 +845,8 @@ impl Raider {
             })
             .collect();
         let pairs = match class {
-            Freighter | Coaster | Tanker | AmmoShip | Patrol | TorpedoBoat => 0,
+            Freighter | Coaster | Tanker | AmmoShip | Minelayer | Patrol | TorpedoBoat => 0,
+            Frigate | EscortCarrier => 0,
             Destroyer => 1,
             Cruiser => 2,
             Battleship => 6,
@@ -815,11 +891,16 @@ impl Raider {
             gun.arc = cleared.arc;
         }
         Self {
+            fire: Default::default(),
+            opposing_plate: 0.,
             secondaries,
+            air_group: (class == EscortCarrier).then(super::carrier::AirGroup::default),
             cargo_run: None,
             moored: None,
             cargo: class.cargo_grains(),
             has_contact: false,
+            reporting_fix: false,
+            range_fix: None,
             last_sighting: None,
             body,
             class,
@@ -842,6 +923,8 @@ impl Raider {
             knock: Vec2::ZERO,
             way: Vec2::ZERO,
             ram_rest: 0.,
+            mines_left: if class == Minelayer { super::mines::LOAD } else { 0 },
+            last_mine: None,
             attack: None,
             order: None,
             rail_holes: Vec::new(),
@@ -878,13 +961,35 @@ impl Raider {
             stock
         }
     }
+    pub fn spotter_operational(&self) -> bool {
+        self.class == Frigate
+            && self.afloat()
+            && self.ship.powered()
+            && !self.director_lost
+            && self.works_stage() == 0
+    }
+
+    /// A live plotting aerial with its own view of Breakwater.
+    pub fn spotting(&self) -> bool {
+        self.reporting_fix && self.spotter_operational()
+    }
+
+    pub fn has_range_fix(&self) -> bool {
+        self.range_fix.is_some()
+    }
+
+    pub fn plotting_frigate(&self) -> Option<u64> {
+        self.range_fix
+    }
+
+    /// Maximum main-battery range with the current fleet sighting.
+    pub fn main_reach(&self) -> f32 {
+        self.class.reach() * if self.has_range_fix() { 1.35 } else { 1. }
+    }
+
     /// Whether an ammunition ship's cargo has begun to cook off in her.
     pub fn cooking_off(&self) -> bool {
         self.class == AmmoShip && self.afloat() && self.ship.integrity() < COOKING_OFF
-    }
-    /// Whether an oiler is ablaze: shot through enough that her own oil burns in her.
-    pub fn ablaze(&self) -> bool {
-        self.class == Tanker && self.ship.integrity() < 0.45
     }
     /// Wreck every module she has: her magazines have gone up.
     pub(super) fn blow_up(&mut self) {
@@ -1189,6 +1294,7 @@ impl Raider {
             self.ship.assign(urgent);
         }
         self.sync();
+        self.fight_fire(dt);
         self.ram_rest = (self.ram_rest - dt).max(0.);
         self.conn_lost = (self.conn_lost - dt).max(0.);
         self.suppressed = (self.suppressed - dt).max(0.);
@@ -1349,7 +1455,7 @@ impl Raider {
     }
 
     /// Her crews can work her guns: she has power, and she is no stripped flagship.
-    fn guns_worked(&self) -> bool {
+    pub(super) fn guns_working(&self) -> bool {
         self.ship.powered() && !(self.class.is_flagship() && !self.protected())
     }
 
@@ -1367,24 +1473,70 @@ impl Raider {
     /// main gun clear of its arc stops has her within its reach, or a live secondary
     /// on her side has her within its arc and range.
     pub fn bears_on(&self, player: Vec2) -> bool {
-        if !self.afloat() || !self.has_contact || !self.guns_worked() {
+        self.batteries_bearing(player, true, Some(1), |_, _| true)
+    }
+
+    /// Whether the bearing, working guns pose a material threat to this player's hull.
+    pub(super) fn threatens(&self, player: Vec2, clear: impl Fn(Vec3, Battery) -> bool) -> bool {
+        self.suppressed <= 0.
+            && self.batteries_bearing(
+                player,
+                self.main_pierces() && self.round_damage() >= 2,
+                self.secondary_pierces().then_some(3),
+                clear,
+            )
+    }
+
+    pub(super) fn main_pierces(&self) -> bool {
+        self.class.profile().gun_scale * super::projectile::RAIDER_BORE / 0.0254
+            > self.opposing_plate
+    }
+
+    pub(super) fn secondary_pierces(&self) -> bool {
+        super::projectile::SECONDARY_BORE / 0.0254 > self.opposing_plate
+    }
+
+    fn batteries_bearing(
+        &self,
+        player: Vec2,
+        check_main: bool,
+        required_secondaries: Option<usize>,
+        clear: impl Fn(Vec3, Battery) -> bool,
+    ) -> bool {
+        if !self.afloat() || !self.has_contact || !self.guns_working() {
             return false;
         }
         let p = self.class.profile();
-        let reach = self.class.reach();
-        let mains = self.guns.iter().filter(|gun| gun.live()).any(|gun| {
-            let offset = player - gun.base(&self.body, p).xz();
-            offset.length_squared() <= reach * reach
-                && main_arc_clear(self.class, &self.body, gun, offset.normalize_or_zero())
-        });
+        let reach = self.main_reach();
+        if check_main
+            && self.guns.iter().filter(|gun| gun.live()).any(|gun| {
+                let at = gun.base(&self.body, p) + Vec3::Y * p.gun_scale * 0.72;
+                let offset = player - at.xz();
+                offset.length_squared() <= reach * reach
+                    && main_arc_clear(self.class, &self.body, gun, offset.normalize_or_zero())
+                    && clear(at, Battery::Raider)
+            })
+        {
+            return true;
+        }
+        let Some(required) = required_secondaries else {
+            return false;
+        };
         let close = self.secondary_range();
-        mains
-            || self.secondaries.iter().filter(|gun| gun.live()).any(|gun| {
-                let delta = player - gun.station(&self.body, p).xz();
+        self.secondaries
+            .iter()
+            .filter(|gun| gun.live())
+            .filter(|gun| {
+                let at = gun.station(&self.body, p);
+                let delta = player - at.xz();
                 delta.length_squared() <= close * close
                     && secondary_off(&self.body, gun, delta)
                         .is_some_and(|off| (gun.arc.0..=gun.arc.1).contains(&off))
+                    && clear(at, Battery::EnemySecondary)
             })
+            .take(required)
+            .count()
+            == required
     }
 
     /// Lay every gun that bears on where the player will be, and fire those loaded.
@@ -1398,7 +1550,7 @@ impl Raider {
         effects: &mut Vec<Effect>,
         serial: &mut u64,
     ) {
-        if !self.guns_worked() {
+        if !self.guns_working() {
             return;
         }
         let p = self.class.profile();
@@ -1462,7 +1614,7 @@ impl Raider {
                 gun.reload = loading * (1. + RAGGED * (2. * luck(seed, index as u64) - 1.));
             }
         }
-        let reach = self.class.reach();
+        let reach = self.main_reach();
         let barrels = self.barrels();
         for (number, gun) in self.guns.iter_mut().enumerate() {
             gun.charging = false;

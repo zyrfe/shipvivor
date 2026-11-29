@@ -32,6 +32,9 @@ pub(crate) enum Emblem {
     /// A torpedo boat: long, lean and fine in the bow, with her tube along the
     /// centreline aft.
     TorpedoBoat,
+    Minelayer,
+    Frigate,
+    EscortCarrier,
     Destroyer,
     Cruiser,
     Battleship,
@@ -56,9 +59,12 @@ pub(crate) enum Emblem {
     Torpedo,
 }
 impl Emblem {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Patrol,
         Self::TorpedoBoat,
+        Self::Frigate,
+        Self::Minelayer,
+        Self::EscortCarrier,
         Self::Destroyer,
         Self::Cruiser,
         Self::Battleship,
@@ -81,6 +87,9 @@ impl Emblem {
             EnemyClass::AmmoShip => Self::AmmoShip,
             EnemyClass::Patrol => Self::Patrol,
             EnemyClass::TorpedoBoat => Self::TorpedoBoat,
+            EnemyClass::Minelayer => Self::Minelayer,
+            EnemyClass::Frigate => Self::Frigate,
+            EnemyClass::EscortCarrier => Self::EscortCarrier,
             EnemyClass::Destroyer => Self::Destroyer,
             EnemyClass::Cruiser => Self::Cruiser,
             EnemyClass::Battleship => Self::Battleship,
@@ -117,8 +126,8 @@ impl Emblem {
             Self::Unknown | Self::AmmoShip => 1,
             Self::Patrol => 2,
             Self::Plane | Self::Fort => 3,
-            Self::Destroyer | Self::TorpedoBoat => 4,
-            Self::Cruiser => 5,
+            Self::Destroyer | Self::TorpedoBoat | Self::Frigate | Self::Minelayer => 4,
+            Self::Cruiser | Self::EscortCarrier => 5,
             Self::Battleship | Self::Heavy => 6,
             Self::Crown => 7,
             Self::Torpedo => 8,
@@ -132,6 +141,10 @@ impl Emblem {
             |wells: &[(f32, f32)]| wells.iter().any(|&(y, r)| p.distance(Vec2::new(0., y)) < r);
         match self {
             Self::Patrol => hull(p, 11.5, 4., 6.) && !wells(&[(-3., 2.4)]),
+            Self::Minelayer => hull(p, 15., 5.8, 6.) && !wells(&[(-6., 2.2), (2., 2.4), (9., 2.4)]),
+            Self::Frigate => hull(p, 15.5, 4.3, 7.) && !(p.y.abs() < 1.5 || wells(&[(-7., 2.)])),
+            Self::EscortCarrier => (p.x.abs() < 6. && p.y.abs() < 16. && !(p.x.abs() < 0.9 && p.y.abs() < 12.))
+                || ((6. ..9.).contains(&p.x) && (-6. ..1.).contains(&p.y)),
             Self::TorpedoBoat => {
                 let tube = p.x.abs() < 1. && (1.5..=9.5).contains(&p.y);
                 hull(p, 13.5, 3., 9.) && !tube

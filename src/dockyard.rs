@@ -16,10 +16,32 @@ use shipvivor_encounter::Hull;
 use shipvivor_shipyard::Design;
 
 mod catalog;
+mod mooring;
+pub(crate) use mooring::{Berthing, tend};
 mod proposal;
 
 /// A dedicated basin keeps the drydock view independent of where the patrol ended.
 pub const BERTH: Vec3 = Vec3::new(8000., 0., 0.);
+
+const SILL_WIDTH: f32 = 1.9;
+const BOLLARD_PITCH: i32 = 5;
+const FIRST_BOLLARD: i32 = -9;
+// Breakwater lengthens aft. Leave a post beyond the longest stern for each after line.
+const LAST_BOLLARD: i32 =
+    ((shipvivor_campaign::MAX_LENGTH - Hull::CRUISER.bow) / BOLLARD_PITCH as f32) as i32 + 1;
+
+/// Centre of the innermost step, leaving five metres of water outside either beam.
+fn quay_x(side: f32) -> f32 {
+    side * (ShipBeam::BROADEST.metres() * 0.5 + 5. + SILL_WIDTH * 0.5)
+}
+
+fn bollard(side: f32, station: i32) -> Vec3 {
+    Vec3::new(
+        quay_x(side) + side * 3.8,
+        2.68,
+        (station * BOLLARD_PITCH) as f32,
+    )
+}
 
 #[derive(Component)]
 pub struct YardButton {
@@ -168,17 +190,18 @@ fn coords(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
-pub fn camera(run: &Campaign) -> (Transform, Projection) {
+pub fn camera(run: &Campaign, mast_height: f32) -> (Transform, Projection) {
     let length = run.ship.design().length();
     let target = BERTH + Vec3::new(0., 1., (length - Design::BREAKWATER_LENGTH) * 0.5 - 2.0);
     let pose =
         Transform::from_translation(target + Vec3::new(-52., 30., 3.)).looking_at(target, Vec3::Y);
-    // Frame the ship high, leaving the water below her for the refit callout.
-    let pose = pose.with_translation(pose.translation - pose.up() * 5.5);
+    // Keep the keel above the work panels and the fitted mast below the yard header.
+    let pose = pose.with_translation(pose.translation - pose.up() * 1.4);
+    let clearance = mast_height + 2. + run.ship.design().beam() * 0.25;
     let projection = OrthographicProjection {
         scaling_mode: ScalingMode::AutoMin {
             min_width: (length + 11.) * 1.22,
-            min_height: 24.,
+            min_height: (clearance * 2.5).max(26.),
         },
         ..OrthographicProjection::default_3d()
     };
@@ -209,7 +232,7 @@ pub fn setup(
     let yellow = paint(216, 156, 57);
     let wood = paint(145, 119, 81);
     let crate_edge = paint(170, 149, 113);
-    // Stepped sill, a quay rail and the caisson gate at the head of the berth.
+    // Stepped sills on either side of the open-ended berth.
     let mut part = |mesh: &Handle<Mesh>,
                     material: &Handle<StandardMaterial>,
                     at: Vec3,
@@ -232,27 +255,34 @@ pub fn setup(
         coords(185., 0.5, 190.),
         still,
     );
+    let port = quay_x(-1.);
+    let starboard = quay_x(1.);
+    let first_z = FIRST_BOLLARD * BOLLARD_PITCH;
+    let last_z = LAST_BOLLARD * BOLLARD_PITCH;
+    let row_length = (last_z - first_z) as f32;
+    let row_mid = (last_z + first_z) as f32 * 0.5;
     for side in [-1., 1.] {
-        let x = if side < 0. { -11.6 } else { 8.3 };
+        let x = quay_x(side);
         for lane in 0..3 {
             let rise = lane as f32 * 0.62;
             part(
                 &cube,
                 &wet,
-                coords(x + side * lane as f32, -1.05 + rise, 0.),
-                coords(1.9, 2.1, 105.),
+                coords(x + side * lane as f32, -1.05 + rise, row_mid),
+                coords(SILL_WIDTH, 2.1, row_length + 15.),
                 still,
             );
         }
         part(
             &cube,
             &concrete,
-            coords(x + side * 21., 0.26, 0.),
-            coords(38., 3.5, 110.),
+            coords(x + side * 21., 0.26, row_mid),
+            coords(38., 3.5, row_length + 20.),
             still,
         );
-        for z in (-45..=45).step_by(5) {
-            let z = z as f32;
+        for station in FIRST_BOLLARD..=LAST_BOLLARD {
+            let post = bollard(side, station);
+            let z = post.z;
             part(
                 &cube,
                 &pale,
@@ -263,14 +293,14 @@ pub fn setup(
             part(
                 &cylinder,
                 &black,
-                coords(x + side * 3.8, 2.40, z),
+                post.with_y(2.40),
                 coords(0.48, 0.75, 0.48),
                 still,
             );
             part(
                 &cylinder,
                 &metal,
-                coords(x + side * 3.8, 2.78, z),
+                post.with_y(2.78),
                 coords(0.72, 0.16, 0.72),
                 still,
             );
@@ -291,29 +321,29 @@ pub fn setup(
             );
         }
     }
-    for x in [14.5, 20.5] {
+    for x in [starboard + 6.2, starboard + 12.2] {
         part(
             &cube,
             &metal,
-            coords(x, 2.13, 0.),
-            coords(0.20, 0.25, 95.),
+            coords(x, 2.13, row_mid),
+            coords(0.20, 0.25, row_length + 5.),
             still,
         );
     }
     // Expansion joints in the apron and a grated channel along the working edge.
     for side in [-1., 1.] {
         for across in 0..6 {
-            let x = if side < 0. { -16.9 } else { 13.5 } + side * 3.8 * across as f32;
+            let x = quay_x(side) + side * (5.2 + 3.8 * across as f32);
             part(
                 &cube,
                 &wet,
-                coords(x, 2.021, 0.),
-                coords(0.048, 0.018, 96.),
+                coords(x, 2.021, row_mid),
+                coords(0.048, 0.018, row_length + 6.),
                 still,
             );
         }
-        for z in (-44..48).step_by(4) {
-            let x = if side < 0. { -24. } else { 21.6 };
+        for z in (first_z + 1..last_z + 3).step_by(4) {
+            let x = quay_x(side) + side * 13.;
             part(
                 &cube,
                 &wet,
@@ -326,21 +356,21 @@ pub fn setup(
     part(
         &cube,
         &metal,
-        coords(-15.7, 2.05, 0.),
-        coords(0.42, 0.09, 96.),
+        coords(port - 4.1, 2.05, row_mid),
+        coords(0.42, 0.09, row_length + 6.),
         still,
     );
-    for z in -46..46 {
+    for z in first_z - 1..last_z + 1 {
         part(
             &cube,
             &wet,
-            coords(-15.7, 2.105, z as f32),
+            coords(port - 4.1, 2.105, z as f32),
             coords(0.52, 0.04, 0.15),
             still,
         );
     }
     // Spare plate is stored in low stacks with timber spacers.
-    for (x, z) in [(-17.2, 12.4), (17.2, -6.8)] {
+    for (x, z) in [(port - 5.6, 12.4), (starboard + 8.9, -6.8)] {
         for lift in 0..4 {
             let y = 2.24 + lift as f32 * 0.23;
             part(
@@ -362,13 +392,13 @@ pub fn setup(
         }
     }
     for (x, z) in [
-        (14.2, -16.),
-        (15.7, -15.),
-        (14.8, 17.),
-        (17.2, 16.),
-        (16.4, 20.),
-        (-17.3, -8.),
-        (-18., -5.),
+        (starboard + 5.9, -16.),
+        (starboard + 7.4, -15.),
+        (starboard + 6.5, 17.),
+        (starboard + 8.9, 16.),
+        (starboard + 8.1, 20.),
+        (port - 5.7, -8.),
+        (port - 6.4, -5.),
     ] {
         part(
             &cube,
@@ -387,18 +417,19 @@ pub fn setup(
             );
         }
     }
+    let workshop = starboard + 20.7;
     for z in [-27., -9., 11., 29.] {
         part(
             &cube,
             &concrete,
-            coords(29., 5.0, z),
+            coords(workshop, 5.0, z),
             coords(13., 6., 16.9),
             still,
         );
         part(
             &cube,
             &metal,
-            coords(29., 8.22, z),
+            coords(workshop, 8.22, z),
             coords(14., 0.45, 17.9),
             still,
         );
@@ -406,14 +437,14 @@ pub fn setup(
             part(
                 &cube,
                 &black,
-                coords(22.43, 5.7, z + dz),
+                coords(workshop - 6.57, 5.7, z + dz),
                 coords(0.16, 1.8, 2.25),
                 still,
             );
             part(
                 &cube,
                 &pale,
-                coords(22.3, 5.7, z + dz),
+                coords(workshop - 6.7, 5.7, z + dz),
                 coords(0.10, 1.8, 0.1),
                 still,
             );
@@ -423,7 +454,7 @@ pub fn setup(
         part(
             &cube,
             &metal,
-            coords(22.24, 3.72, door_z),
+            coords(workshop - 6.76, 3.72, door_z),
             coords(0.22, 3.3, 2.6),
             still,
         );
@@ -431,7 +462,7 @@ pub fn setup(
             part(
                 &cube,
                 &wet,
-                coords(22.10, 2.35 + h as f32 * 0.46, door_z),
+                coords(workshop - 6.90, 2.35 + h as f32 * 0.46, door_z),
                 coords(0.08, 0.055, 2.44),
                 still,
             );
@@ -440,19 +471,21 @@ pub fn setup(
             part(
                 &cube,
                 &pale,
-                coords(22.32, 5.15, z + dz),
+                coords(workshop - 6.68, 5.15, z + dz),
                 coords(0.26, 6.15, 0.25),
                 still,
             );
         }
     }
     // Crane bogies, cross-braced uprights and an offset travelling hoist.
+    let crane = starboard + 6.2;
+    let hoist = crane - 10.7;
     for z in [-21., 24.] {
         for dz in [-2.1, 2.1] {
             part(
                 &cube,
                 &yellow,
-                coords(15., 7.55, z + dz),
+                coords(crane, 7.55, z + dz),
                 coords(0.64, 10.7, 0.66),
                 still,
             );
@@ -460,7 +493,7 @@ pub fn setup(
         part(
             &cube,
             &metal,
-            coords(15., 2.63, z),
+            coords(crane, 2.63, z),
             coords(2.35, 1.03, 5.9),
             still,
         );
@@ -469,7 +502,7 @@ pub fn setup(
                 part(
                     &cube,
                     &yellow,
-                    coords(15., 4.0 + tier as f32 * 2.5, z),
+                    coords(crane, 4.0 + tier as f32 * 2.5, z),
                     coords(0.23, 4.8, 0.22),
                     Quat::from_rotation_x(sign * 1.03),
                 );
@@ -478,21 +511,21 @@ pub fn setup(
         part(
             &cube,
             &yellow,
-            coords(9., 12.65, z),
-            coords(15.6, 0.76, 0.9),
+            coords(crane - 4.5, 12.65, z),
+            coords(13., 0.76, 0.9),
             still,
         );
         part(
             &cube,
             &metal,
-            coords(15., 12.9, z),
+            coords(crane, 12.9, z),
             coords(2.85, 2.2, 3.4),
             still,
         );
         part(
             &cube,
             &yellow,
-            coords(3.6, 12.0, z),
+            coords(hoist, 12.0, z),
             coords(1.5, 0.9, 1.25),
             still,
         );
@@ -500,7 +533,7 @@ pub fn setup(
             part(
                 &cube,
                 &black,
-                coords(3.6, 9.85, z + dz),
+                coords(hoist, 9.85, z + dz),
                 coords(0.065, 3.7, 0.065),
                 still,
             );
@@ -508,12 +541,17 @@ pub fn setup(
         part(
             &cube,
             &yellow,
-            coords(3.6, 7.85, z),
+            coords(hoist, 7.85, z),
             coords(0.55, 0.55, 0.8),
             still,
         );
     }
 
+    let rope = paints.add(Color::srgb_u8(182, 151, 98));
+    mooring::rig(&mut cmd, root, &cylinder, rope);
+    let tools = cmd.spawn((
+        mooring::YardControls, Transform::default(), Visibility::Hidden, ChildOf(root),
+    )).id();
     // Wire cages: cyan for the refit being previewed, brass round the selected section
     // and a pale one round the section under the cursor.
     let mut cage = |cmd: &mut Commands, kind: Cage, color: Color, tint: Option<Color>| {
@@ -527,7 +565,7 @@ pub fn setup(
                 kind,
                 Transform::default(),
                 Visibility::Hidden,
-                ChildOf(root),
+                ChildOf(tools),
             ))
             .id();
         if let Some(tint) = tint {
@@ -593,7 +631,7 @@ pub fn setup(
             Transform::default(),
             Visibility::Hidden,
             bevy::light::NotShadowCaster,
-            ChildOf(root),
+            ChildOf(tools),
         ));
     }
 }
@@ -660,6 +698,7 @@ pub struct Pointer {
 
 #[allow(clippy::too_many_arguments)]
 pub fn point(
+    berthing: Res<Berthing>,
     run: Res<Campaign>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -669,7 +708,7 @@ pub fn point(
     tiles: Query<(&StockTile, &RelativeCursorPosition)>,
     mut pointer: ResMut<Pointer>,
 ) {
-    if !matches!(run.screen(), Screen::Drydock(_)) {
+    if !matches!(run.screen(), Screen::Drydock(_)) || !berthing.alongside() {
         pointer.set_if_neq(Pointer::default());
         return;
     }
@@ -1100,7 +1139,11 @@ pub fn place(
         let room = OPTIONS_WIDTH + 24. + FIGURES_WIDTH + 15.;
         let left =
             (anchor.x - 0.5 * OPTIONS_WIDTH - 12.).clamp(12., (screen.x - room - 12.).max(12.));
-        let top = (anchor.y + 34. + listed)
+        let preferred_top = anchor.y + 34. + listed;
+        // Reserve space for changing figures only below the hull. A short list on a
+        // laptop screen should not push a mostly empty panel up over the ship.
+        node.min_height = px((ceiling - 10. - preferred_top).clamp(0., CALLOUT_HEIGHT));
+        let top = preferred_top
             .min(ceiling - extent.y - 10.)
             .max(12.);
         node.display = Display::Flex;
@@ -1419,6 +1462,16 @@ pub fn screen(
     reason: LegEnd,
     ask: bool,
 ) {
+    let root = cmd.spawn((
+        mooring::YardControls,
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        ChildOf(root),
+    )).id();
     // The length a section carried over a seam would add, measured under where it goes.
     let measure = cmd
         .spawn((
@@ -1715,12 +1768,6 @@ fn callout(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia) {
         run.beam_class().most_turrets(),
     );
     catalog::options(cmd, options, run, art, &jobs);
-    // The callout keeps one size whatever its figures show, so the tiles stay put from one
-    // order to the next.
-    cmd.entity(callout).entry::<Node>().and_modify(|mut node| {
-        node.min_height = px(CALLOUT_HEIGHT);
-    });
-
     // The figures for the refit picked out with the keys, or else for the order just made
     // here, read against the ship as she stood before it. Their column keeps its room when
     // there is neither.
@@ -1743,7 +1790,7 @@ fn callout(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia) {
     }
 }
 
-/// Least height of a section's callout: room for its options and the tallest figures.
+/// Height reserved for changing figures when there is room below the selected section.
 const CALLOUT_HEIGHT: f32 = 290.;
 
 /// The column a refit's figures stand in, beside the options or on top of the hull panel.
@@ -2809,10 +2856,84 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stock_and_maximum_hulls_clear_the_quays_and_fit_under_the_yard_header() {
+        use bevy::camera::CameraProjection;
+        let stock = Campaign::default();
+        let mut large = stock.exercise(shipvivor_campaign::Stage::IronNarrows, 351);
+        for module in [
+            DockModule::Turret,
+            DockModule::Turret,
+            DockModule::EngineRoom,
+            DockModule::Turret,
+            DockModule::Turret,
+            DockModule::Missiles,
+            DockModule::Turret,
+            DockModule::Turret,
+        ] {
+            let at = large.default_gap();
+            assert!(large.refit_in_dock(DockJob::Insert { at, module }));
+            if DockJob::WidenBeam.fits(&large) {
+                assert!(large.refit_in_dock(DockJob::WidenBeam));
+            }
+        }
+        assert_eq!(large.beam_class(), ShipBeam::BROADEST);
+        assert_eq!(large.ship.design().length(), shipvivor_campaign::MAX_LENGTH);
+        assert_eq!(
+            large.ship.design().gun_stations().len(),
+            large.beam_class().most_turrets()
+        );
+        for run in [&stock, &large] {
+            let look = crate::scene::Look::of_run(run);
+            let mast = look
+                .on_bridge(Vec3::new(0., 8.09, -0.85), Vec3::ONE)
+                .translation;
+            let hull = run.hull_shape();
+            let port = quay_x(-1.) + SILL_WIDTH * 0.5;
+            let starboard = quay_x(1.) - SILL_WIDTH * 0.5;
+            assert!((-hull.radius - port).min(starboard - hull.radius) >= 5. - 1e-4);
+            for tick in 0..=40 {
+                let t = tick as f32 * 0.1;
+                for state in [Berthing::Arriving(t), Berthing::Departing(t)] {
+                    let roll = state.ship_pose(run.ship.design().length()).rotation;
+                    for (x, z) in hull.outline() {
+                        let deck = roll * Vec3::new(x, look.floor(x, z), z);
+                        assert!((deck.x - port).min(starboard - deck.x) > 4.9);
+                    }
+                }
+            }
+            for (w, h) in [(1280., 800.), (1920., 1080.), (3440., 1440.)] {
+                let (pose, Projection::Orthographic(mut lens)) = camera(run, mast.y) else {
+                    unreachable!()
+                };
+                lens.update(w, h);
+                let screen = |p| {
+                    let xy = pose
+                        .compute_affine()
+                        .inverse()
+                        .transform_point3(BERTH + p)
+                        .truncate();
+                    let uv = (xy - lens.area.min) / lens.area.size();
+                    Vec2::new(uv.x, 1. - uv.y)
+                };
+                assert!(screen(mast + Vec3::Y).y > 0.14, "flag clears the header");
+                assert!(
+                    (0.40..0.62).contains(&screen(Vec3::ZERO).y),
+                    "hull clears the work panels"
+                );
+                for (x, z) in hull.outline() {
+                    let point = screen(Vec3::new(x, 0., z));
+                    assert!((0.04..0.96).contains(&point.x));
+                    assert!((0.14..0.72).contains(&point.y));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_click_along_the_yard_camera_picks_the_section_under_it() {
         let run = Campaign::default();
         let design = run.ship.design();
-        let look = *camera(&run).0.forward();
+        let look = *camera(&run, 9.).0.forward();
         for at in 0..design.modules().len() {
             let (centre, _) = section_box(design, at);
             let deck = centre + Vec3::Y;
@@ -2857,7 +2978,7 @@ mod tests {
     fn a_section_carried_over_the_ship_goes_into_the_nearest_seam_between_bow_and_stern() {
         let run = Campaign::default();
         let design = run.ship.design();
-        let look = *camera(&run).0.forward();
+        let look = *camera(&run, 9.).0.forward();
         let last = design.modules().len() - 1;
         let over = |aft: f32| {
             let deck = coords(0., 2.5, aft - Hull::CRUISER.bow);

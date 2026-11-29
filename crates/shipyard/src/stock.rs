@@ -168,6 +168,42 @@ impl Design {
         )
     }
 
+    /// A mine tender with a bow gun, engines amidships and a low working deck aft.
+    pub fn minelayer() -> Self {
+        enemy(
+            "Minelayer",
+            vec![
+                Module::new(Bow, []),
+                Module::new(Straight, [MainGun]),
+                Module::new(Straight, [Engine]),
+                Module::new(Straight, []),
+                Module::new(Stern, []),
+            ],
+            27.,
+            (Straight, 3.5),
+            1.,
+            0.25,
+        )
+    }
+
+    /// A fleet observer with a forecastle gun and a director under the aerial.
+    pub fn spotting_frigate() -> Self {
+        enemy(
+            "Spotting frigate",
+            vec![
+                Module::new(Bow, []),
+                Module::new(Straight, [MainGun]),
+                Module::new(Straight, [Director]),
+                Module::new(Straight, [Engine]),
+                Module::new(Stern, []),
+            ],
+            24.,
+            (Straight, 3.),
+            2.,
+            0.22,
+        )
+    }
+
     /// An unarmed merchant hull with its engine aft.
     pub fn freighter() -> Self {
         enemy(
@@ -184,6 +220,25 @@ impl Design {
             (Straight, 4.),
             0.,
             0.,
+        )
+    }
+
+    /// An escort carrier with an amidships aircraft bay under the flight deck.
+    pub fn escort_carrier() -> Self {
+        enemy(
+            "Escort carrier",
+            vec![
+                Module::new(Bow, []),
+                Module::new(Wide, []),
+                Module::new(Wide, [Catapult]),
+                Module::new(Wide, []),
+                Module::new(Wide, [Engine]),
+                Module::new(Stern, []),
+            ],
+            48.,
+            (Wide, 7.),
+            3.,
+            0.35,
         )
     }
 

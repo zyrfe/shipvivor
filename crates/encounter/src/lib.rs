@@ -19,11 +19,14 @@ pub use supply::{
     Rewards, SUPPLY_FIRST, SUPPLY_INTERVAL, SUPPLY_ISSUE, TOW_RANGE,
 };
 mod fleet;
+pub use fleet::FRIGATE_AERIAL;
 pub use fleet::{
     ARMED_DAMAGE, ARMED_RELOAD, COASTER_CARGO, EnemyClass, EnemyGun, FREIGHTER_CARGO,
     FUELLED_SPEED, Profile, Raider,
 };
 mod magazine;
+mod mines;
+pub use mines::{Mine, MINE_RADIUS};
 pub use magazine::{MAGAZINE_BLAST, MagazineBlast, blast_share};
 mod oil;
 pub use oil::{BURN_TIME, SLICK_SPREAD, SLICK_START, Slick};
@@ -31,6 +34,7 @@ mod pall;
 pub use pall::{SOOT_LIFE, SOOT_SIZE, Soot, blindness, smoke_between};
 mod weight;
 pub use weight::Weight;
+mod damage_control;
 mod doctrine;
 pub use doctrine::{Doctrine, RUN_ROUNDS, Surprise};
 mod formation;
@@ -50,8 +54,10 @@ pub use industrial::IndustrialYard;
 pub use mounts::{Control, DeckOffsets, MainMount, MountStatus, Station, WingGun};
 pub use plating::{HULL_OUTLINE, STRAKE_RISE, STRAKES_A_SIDE, Scar, Strake, breakwater_outline};
 mod air_station;
+pub mod carrier;
 mod airfield;
 pub use airfield::{
+    Airbase,
     AIRFIELD_RADIUS, AIRFIELD_WORKS, Airfield, AirfieldPart, DEPOT, DEPOT_SIZE, FACTORIES,
     FIELD_LEVEL, Field, FieldWork, HANGAR_SIZE, HANGARS, HEAVY_GUNS, LIGHT_GUNS, PLANE_HEIGHT,
     PLANE_REACH, Parked, PlaneKind, RUNWAY, RUNWAY_HALF_WIDTH, RUNWAY_LINE, Roll, SHELTER_LINE,
@@ -172,6 +178,8 @@ pub enum EffectKind {
     /// An enemy torpedo bursting against Breakwater's side below the waterline, and the
     /// column of water it throws up over her.
     Torpedoed,
+    /// A floating mine burst, either swept by gunfire or touched by the player.
+    MineBurst,
     /// Ice breaking apart, and how big it was: its waterline radius in whole metres.
     Shatter(u8),
     /// One of a capital ship's side strakes shot loose and thrown clear of her: her
@@ -229,7 +237,7 @@ impl EffectKind {
             Self::Crunch => 0.9,
             Self::Flak => 1.6,
             Self::Downed(_) | Self::Shredded(_) => 3.4,
-            Self::Torpedoed => 2.4,
+            Self::Torpedoed | Self::MineBurst => 2.4,
             Self::Shatter(_) => 1.4,
             Self::StrakeLost(..) => 1.6,
             Self::Felled(_) => 3.,
@@ -328,7 +336,7 @@ const REGENT_RANGE: f32 = 800.;
 #[rustfmt::skip]
 const REGENT_SCREEN: [EnemyClass; 9] = {
     use EnemyClass::*;
-    [Cruiser, Cruiser, Cruiser, Cruiser, Destroyer, Destroyer, Destroyer, Destroyer, Destroyer]
+    [Cruiser, Cruiser, Cruiser, Cruiser, EscortCarrier, Destroyer, Minelayer, Destroyer, Frigate]
 };
 /// The battle line that comes up the deep with the Regent and forms on her.
 const REGENT_LINE: [EnemyClass; 3] = [EnemyClass::Battleship; 3];
@@ -558,6 +566,7 @@ pub struct Battle {
     fairway: Vec<Vec2>,
     shots: Vec<Shot>,
     torpedoes: Vec<Torpedo>,
+    mines: Vec<Mine>,
     /// Her sets of torpedo tubes, from the bow aft.
     tubes: Vec<TubeSet>,
     /// How her torpedoes are fitted out: their guidance, reload and run.
@@ -612,6 +621,7 @@ pub struct Battle {
     last_strike: Option<(Impact, f32)>,
     /// The player's heading and hull this tick, for placing hits along her length.
     keel: (Vec2, Hull),
+    side_plate: [f32; 2],
     next_wave: f32,
     wave_interval: f32,
     serial: u64,
@@ -737,6 +747,7 @@ impl Battle {
             sunk: vec![],
             shots: vec![],
             torpedoes: vec![],
+            mines: vec![],
             tubes: vec![],
             torpedo_fit: shipvivor_shipyard::Torpedoes::STOCK,
             floatplanes: vec![],
@@ -790,6 +801,7 @@ impl Battle {
             slugs: Vec::new(),
             last_strike: None,
             keel: (Vec2::NEG_Y, Hull::CRUISER),
+            side_plate: [0.; 2],
             next_wave: wave_interval,
             wave_interval,
             serial,
@@ -1509,6 +1521,22 @@ impl Battle {
         self.fit_bombards(design);
     }
     pub fn update_mount_service(&mut self, ship: &shipvivor_shipyard::Ship) {
+        // A damaged strake can admit a shell that intact plate on the other beam stops.
+        let thickness = ship.design().protection().thickness;
+        self.side_plate = [
+            shipvivor_shipyard::Side::Port,
+            shipvivor_shipyard::Side::Starboard,
+        ]
+        .map(|side| {
+            ship.compartments()
+                .iter()
+                .filter(|h| !h.wrecked())
+                .fold(thickness, |least, h| {
+                    [true, false].into_iter().fold(least, |least, fore| {
+                        least.min(thickness * h.plating(shipvivor_shipyard::Panel::new(side, fore)))
+                    })
+                })
+        });
         self.gun_train_rate = ship.gun_train_rate();
         for mount in &mut self.main_mounts {
             mount.in_service = ship.ready(mount.position.berth);
@@ -1782,13 +1810,14 @@ impl Battle {
         self.send_convoys(dt, orders.player);
         self.send_supply_ships(dt, orders.player);
         self.ply_coasters(dt, orders.player);
-        self.update_lookouts(dt, orders.player);
+        let plotting_frigates = self.update_lookouts(dt, orders.player);
         // Every enemy gun leads the player by her present course and speed, and the set.
         let way = shipvivor_compass::direction(orders.heading) * orders.speed
             + self.floe.currents.at(orders.player);
         self.fly_air_raid(dt, orders.player, way);
         self.fly_harriers(dt, orders.player, way);
         self.run_airfields(dt);
+        self.launch_carrier_bombers(dt, orders.player);
         self.fly_warplanes(dt, orders.player, way, &mut events);
         for port in &mut self.ports {
             port.fire_turrets(
@@ -1801,6 +1830,10 @@ impl Battle {
             );
         }
         self.range_heavy_guns(dt, orders, way);
+        for r in &mut self.raiders {
+            let starboard = (r.body.pos - orders.player).dot(self.keel.0.perp()) >= 0.;
+            r.opposing_plate = self.side_plate[usize::from(starboard)];
+        }
         self.work_torpedo_boats(dt, orders.player, orders.heading, way);
         self.keep_formation(dt, orders.player);
         let ground = self.patrol_ground();
@@ -1813,13 +1846,22 @@ impl Battle {
                 },
             );
             // A torpedo boat is bound wherever her run takes her.
-            let bound = raider.attack.as_ref().map_or(charted, |run| run.goal);
+            let retreat = raider.should_withdraw() && raider.last_sighting.is_some();
+            let bound = if retreat {
+                let threat = raider.last_sighting.unwrap_or(orders.player);
+                let away = (raider.body.pos - threat)
+                    .try_normalize()
+                    .unwrap_or(-raider.body.forward());
+                raider.body.pos + away * 450.
+            } else {
+                raider.attack.as_ref().map_or(charted, |run| run.goal)
+            };
             let destination = pilotage(&self.fairway, &self.landmarks, raider.body.pos, bound);
             let stream = self.floe.currents.at(raider.body.pos);
             raider.sail(
                 dt,
                 destination,
-                destination != bound,
+                retreat || destination != bound,
                 &self.ports,
                 &self.landmarks,
                 &self.floe.icebergs,
@@ -1838,6 +1880,7 @@ impl Battle {
                 &mut self.serial,
             );
         }
+        self.work_mines(dt, orders, &mut events);
         self.resolve_contacts(orders, &mut events);
         self.ice_contacts(orders, &mut events);
         self.jostle_moorings(dt, orders, &mut events);
@@ -2110,6 +2153,12 @@ impl Battle {
         }
         self.receive_convoys();
         self.tend_oil(dt, orders.player, &mut events);
+        // Withdraw the fix on the same damage tick a director or its ship was lost.
+        if plotting_frigates > 0
+            && plotting_frigates != self.raiders.iter().filter(|r| r.spotting()).count()
+        {
+            self.relay_range_fixes(orders.player);
+        }
         self.roll_smoke(dt);
         self.salvage.retain_mut(|package| {
             let stream = self.floe.currents.at(package.body.pos);

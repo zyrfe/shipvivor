@@ -14,7 +14,7 @@ use super::{Battle, Body, Effect, EffectKind, Events, Port, body};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 mod warplane;
-pub use warplane::Warplane;
+pub use warplane::{Airbase, Warplane};
 #[cfg(test)]
 mod tests;
 
@@ -907,16 +907,20 @@ impl Battle {
         }
     }
 
-    /// Every airfield's aircraft, shelters, trucks and tower for a step, and the wings it
-    /// sends up, until her guns or its loss ground it.
-    pub(super) fn run_airfields(&mut self, dt: f32) {
-        let size = if self.squadron_round >= 5 { 4 } else { 3 };
-        // Room in the air for another wing, counting those already rolling out.
+    /// Aircraft still clear to launch from land or sea, including those taxiing out.
+    pub(super) fn flight_room(&self) -> usize {
         let rolling: usize = (self.ports.iter())
             .filter_map(|port| port.airfield())
             .map(|field| field.taxiing.iter().filter(|t| t.roll != Roll::In).count())
             .sum();
-        let mut room = warplane::MOST_ALOFT.saturating_sub(self.warplanes.len() + rolling);
+        warplane::MOST_ALOFT.saturating_sub(self.warplanes.len() + rolling)
+    }
+
+    /// Every airfield's aircraft, shelters, trucks and tower for a step, and the wings it
+    /// sends up, until her guns or its loss ground it.
+    pub(super) fn run_airfields(&mut self, dt: f32) {
+        let size = if self.squadron_round >= 5 { 4 } else { 3 };
+        let mut room = self.flight_room();
         let mut lifted = vec![];
         for (i, port) in self.ports.iter_mut().enumerate() {
             let wrecked = port.wrecked();

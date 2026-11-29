@@ -5,6 +5,7 @@
 use super::spotter_model::{skin, wing};
 use crate::scene::Facets;
 use bevy::prelude::*;
+use shipvivor_encounter::PlaneKind;
 
 const DRAB: Color = Color::srgb(0.36, 0.40, 0.30);
 const BELLY: Color = Color::srgb(0.55, 0.58, 0.54);
@@ -22,14 +23,18 @@ pub const BOMBER: f32 = 0.34;
 pub const TORPEDO_PLANE: f32 = 0.33;
 
 pub fn bomber() -> Mesh {
-    airframe(false)
+    airframe(Some(PlaneKind::Bomber))
 }
 
 pub fn torpedo_plane() -> Mesh {
-    airframe(true)
+    airframe(Some(PlaneKind::Torpedo))
 }
 
-fn airframe(torpedo: bool) -> Mesh {
+pub fn unladen() -> Mesh {
+    airframe(None)
+}
+
+fn airframe(payload: Option<PlaneKind>) -> Mesh {
     let mut m = Facets::default();
     let v = Vec3::new;
     skin(
@@ -114,7 +119,7 @@ fn airframe(torpedo: bool) -> Mesh {
         );
     }
     m.tube(v(0., -0.6, 6.2), v(0., -1.0, 6.3), 0.06, 0.06, STEEL);
-    if torpedo {
+    if payload == Some(PlaneKind::Torpedo) {
         // The torpedo, slung long under the belly.
         let (nose, tail) = (v(0., -1.25, -3.1), v(0., -1.25, 3.0));
         m.tube(nose, tail, 0.3, 0.26, STEEL);
@@ -131,7 +136,7 @@ fn airframe(torpedo: bool) -> Mesh {
             );
         }
         m.tube(v(0., -0.9, -2.6), v(0., -1.0, 1.9), 0.06, 0.06, STEEL);
-    } else {
+    } else if payload == Some(PlaneKind::Bomber) {
         // A bomb on its crutch under the belly.
         let (nose, tail) = (v(0., -1.35, -0.9), v(0., -1.35, 1.4));
         m.tube(nose, tail, 0.36, 0.22, INK);

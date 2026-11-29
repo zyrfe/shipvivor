@@ -47,3 +47,47 @@ pub fn watch(battle: Res<Encounter>, mut alerts: ResMut<BaseAlerts>) {
         }
     }
 }
+
+/// One blast per engagement. Brief turns or a salvo suppressing a mount cannot rearm it.
+#[derive(Default)]
+pub(crate) struct FleetWatch {
+    sounded: bool,
+    last_group: f32,
+}
+
+impl FleetWatch {
+    pub const GROUP_SIZE: usize = 3;
+
+    pub fn warn(&mut self, now: f32, threats: usize) -> bool {
+        if threats >= Self::GROUP_SIZE {
+            self.last_group = now;
+            return !std::mem::replace(&mut self.sounded, true);
+        }
+        if now - self.last_group >= 8. {
+            self.sounded = false;
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FleetWatch;
+    #[test]
+    fn one_horn_per_group_with_a_quiet_interval_between() {
+        let mut watch = FleetWatch::default();
+        for (time, ships, warn) in [
+            (0., 0, false),
+            (1., 2, false),
+            (2., 3, true),
+            (3., 7, false),
+            (4., 1, false),
+            (5., 3, false),
+            (13., 0, false),
+            (14., 2, false),
+            (15., 3, true),
+        ] {
+            assert_eq!(watch.warn(time, ships), warn);
+        }
+    }
+}

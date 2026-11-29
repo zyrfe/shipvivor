@@ -250,6 +250,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Assets<Image>>()
             .add_plugins(crate::GamePlugin)
+            .insert_resource(crate::tests::menu_clock())
             .insert_resource(crate::state::ChartSeeds::fixed(4))
             .insert_resource(Logbook::in_memory())
             .add_plugins(crate::telemetry::TelemetryPlugin)

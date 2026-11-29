@@ -1,9 +1,9 @@
-//! The airfields' aircraft in the air. A wing climbs away from the runway and comes for
+//! Shore- and carrier-based aircraft in the air. A wing climbs away and comes for
 //! her together, spread across her track. A light bomber lines up, glides down and drops
 //! a stick of two bombs across where she will be. A torpedo plane swings out onto her
 //! beam, comes in low and drops its torpedo ahead of her, then breaks away. Each flies
 //! home empty, lands and taxis back to its shelter to fuel again.
-use super::{FIELD_LEVEL, LIFT_OFF, PlaneKind, RUNWAY, TOUCH_DOWN, Taxi};
+use super::{FIELD_LEVEL, LIFT_OFF, PlaneKind, TOUCH_DOWN, Taxi};
 use crate::air_station::Transit;
 use crate::aviation::Bomb;
 use crate::{Battle, Body, Effect, EffectKind, Events, LandmarkKind, TORPEDO_SPEED, intercept};
@@ -57,15 +57,26 @@ enum Leg {
     Inbound,
     /// A bomber's run to the mark, or a torpedo plane's run in low.
     Run { mark: Vec2, dropped: u8 },
+    /// Level and wings steady, a carrier bomber holds this course through its drop.
+    DeckRun(f32),
     /// Clear of her after a run, round to the given point.
     Away(Vec2),
     /// Home to the end of the runway.
     Home(Transit),
     /// Down onto the runway.
     Finals,
+    /// Its carrier is gone. The aircrew leave the engagement.
+    Divert,
 }
 
-/// One of an airfield's aircraft in the air.
+/// Where a strike aircraft launched and where it can refuel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Airbase {
+    Field(usize),
+    Carrier(u64),
+}
+
+/// An aircraft from a field or a carrier.
 #[derive(Clone)]
 pub struct Warplane {
     pub body: Body,
@@ -73,8 +84,9 @@ pub struct Warplane {
     pub bank: f32,
     pub way: Vec2,
     pub kind: PlaneKind,
-    /// The base it flies from, and its shelter there.
-    pub base: usize,
+    /// The field or ship this aircraft came from.
+    pub base: Airbase,
+    /// Its shelter ashore or its spot on a flight deck.
     pub shelter: usize,
     pub(crate) health: u16,
     armed: bool,
@@ -92,11 +104,26 @@ impl Warplane {
             bank: 0.,
             way: taxi.body.forward() * LIFT_OFF,
             kind,
-            base,
+            base: Airbase::Field(base),
             shelter: taxi.shelter,
             health: STRENGTH[kind as usize],
             armed: true,
             side: (taxi.shelter as f32 - 2.) * 0.5,
+            leg: Leg::Climb,
+        }
+    }
+    pub(crate) fn off_deck(body: Body, carrier: u64, spot: usize) -> Self {
+        Self {
+            body,
+            altitude: crate::carrier::DECK_HEIGHT + 0.8,
+            bank: 0.,
+            way: body.forward() * LIFT_OFF,
+            kind: PlaneKind::Torpedo,
+            base: Airbase::Carrier(carrier),
+            shelter: spot,
+            health: STRENGTH[PlaneKind::Torpedo as usize],
+            armed: true,
+            side: if spot == 0 { -1. } else { 1. },
             leg: Leg::Climb,
         }
     }
@@ -105,7 +132,11 @@ impl Warplane {
     }
     /// Still carrying its bomb or torpedo, and coming for her.
     pub fn attacking(&self) -> bool {
-        self.armed && matches!(self.leg, Leg::Inbound | Leg::Run { .. } | Leg::Climb)
+        self.armed
+            && matches!(
+                self.leg,
+                Leg::Inbound | Leg::Run { .. } | Leg::DeckRun(_) | Leg::Climb
+            )
     }
     pub fn armed(&self) -> bool {
         self.armed
@@ -159,16 +190,56 @@ impl Battle {
         let mut landed = vec![];
         for n in 0..self.warplanes.len() {
             let clearance = self.air_clearance(self.warplanes[n].body.pos);
-            let Some(field) = self.ports[self.warplanes[n].base].airfield.as_deref() else {
-                landed.push(n);
-                continue;
+            let plane = &self.warplanes[n];
+            let (approach, inbound, touchdown, level) = match plane.base {
+                Airbase::Field(i) => {
+                    let Some(field) = self.ports[i].airfield.as_deref() else {
+                        landed.push(n);
+                        continue;
+                    };
+                    let (approach, inbound) = field.approach();
+                    (
+                        approach,
+                        inbound,
+                        field.threshold() + inbound * 4.,
+                        FIELD_LEVEL,
+                    )
+                }
+                Airbase::Carrier(id) => {
+                    let deck = self
+                        .raiders
+                        .iter()
+                        .find(|r| r.body.id == id && r.flight_deck_open());
+                    let Some(ship) = deck.filter(|_| !matches!(plane.leg, Leg::Divert)) else {
+                        // With no deck to return to, the remaining aircrew climb clear and leave.
+                        let plane = &mut self.warplanes[n];
+                        let away = (plane.body.pos - player).normalize_or(plane.body.forward());
+                        plane.turn_toward(dt, plane.body.pos + away * 300.);
+                        plane.armed = false;
+                        plane.leg = Leg::Divert;
+                        plane.climb_toward(dt, 65_f32.max(clearance));
+                        plane.fly(dt, plane.speed());
+                        if plane.body.pos.distance_squared(player) > 1400_f32.powi(2) {
+                            landed.push(n);
+                        }
+                        continue;
+                    };
+                    let inbound = ship.body.forward();
+                    let touchdown = crate::carrier::touchdown(ship.body);
+                    (
+                        touchdown - inbound * 110.,
+                        inbound,
+                        touchdown,
+                        crate::carrier::DECK_HEIGHT + 0.8,
+                    )
+                }
             };
-            let (approach, inbound) = field.approach();
-            let field_frame = field.field;
             let plane = &mut self.warplanes[n];
             let speed = plane.speed();
             let range = plane.body.pos.distance(player);
-            let ahead = way.try_normalize().unwrap_or(plane.body.forward());
+            // Even a stationary ship has a beam. Use its hull heading rather than the
+            // continuously turning aircraft's heading when it has stopped.
+            let ahead = way.try_normalize().unwrap_or(self.keel.0);
             let across = ahead.perp();
             let spread = across * plane.side * SPREAD;
             let mut drop_bomb = None;
@@ -176,6 +247,7 @@ impl Battle {
             // The leg comes out while the plane flies it, and goes back after.
             let mut leg = std::mem::replace(&mut plane.leg, Leg::Finals);
             let next = match &mut leg {
+                Leg::Divert => unreachable!("a diverting plane leaves before turning for the deck"),
                 Leg::Climb => {
                     let cruise = match plane.kind {
                         PlaneKind::Bomber => BOMBER_HEIGHT,
@@ -247,9 +319,10 @@ impl Battle {
                     }
                     PlaneKind::Torpedo => {
                         let side = if plane.side < 0. { -1. } else { 1. };
+                        let carrier = matches!(plane.base, Airbase::Carrier(_));
                         let error = across
                             * side
-                            * TORPEDO_ERROR
+                            * if carrier { 1. } else { TORPEDO_ERROR }
                             * if plane.body.id % 2 == 0 { 1. } else { -1. };
                         let aim = intercept(plane.body.pos, player, way, TORPEDO_SPEED)
                             .unwrap_or(player)
@@ -260,11 +333,17 @@ impl Battle {
                         let f = plane.body.forward();
                         let lined = f.angle_to(aim - plane.body.pos).abs() < DROP_LINE;
                         if (DROP.0..=DROP.1).contains(&range) && lined && plane.altitude < 10. {
-                            plane.armed = false;
-                            drop_torpedo = Some((plane.body.pos, heading(aim - plane.body.pos)));
-                            Some(Leg::Away(
-                                plane.body.pos + f * BREAK - f.perp() * side * BREAK,
-                            ))
+                            if carrier {
+                                plane.body.heading = heading(aim - plane.body.pos);
+                                Some(Leg::DeckRun(((range - DROP.0) / speed).clamp(0., 1.4)))
+                            } else {
+                                plane.armed = false;
+                                drop_torpedo =
+                                    Some((plane.body.pos, heading(aim - plane.body.pos)));
+                                Some(Leg::Away(
+                                    plane.body.pos + f * BREAK - f.perp() * side * BREAK,
+                                ))
+                            }
                         } else if range < DROP.0 {
                             Some(Leg::Away(
                                 plane.body.pos + f * BREAK - f.perp() * side * BREAK,
@@ -274,6 +353,22 @@ impl Battle {
                         }
                     }
                 },
+                Leg::DeckRun(left) => {
+                    plane.bank *= (-4. * dt).exp();
+                    plane.fly(dt, speed);
+                    plane.climb_toward(dt, TORPEDO_RUN.max(clearance));
+                    *left -= dt;
+                    if *left <= 0. {
+                        plane.armed = false;
+                        drop_torpedo = Some((plane.body.pos, plane.body.heading));
+                        let f = plane.body.forward();
+                        Some(Leg::Away(
+                            plane.body.pos + f * BREAK - f.perp() * plane.side.signum() * BREAK,
+                        ))
+                    } else {
+                        None
+                    }
+                }
                 Leg::Away(to) => {
                     let to = *to;
                     plane.turn_toward(dt, to);
@@ -296,7 +391,8 @@ impl Battle {
                 Leg::Home(transit) => {
                     let before = plane.body.pos;
                     let (pos, tangent, t) = transit.step(dt);
-                    plane.body.pos = pos;
+                    // The ship keeps moving under the approach while a plane is on finals.
+                    plane.body.pos = pos + (approach - transit.destination()) * t;
                     if tangent.length_squared() > 1e-6 {
                         let turned = heading(tangent);
                         let rate = wrap(turned - plane.body.heading) / dt.max(1e-3);
@@ -304,22 +400,40 @@ impl Battle {
                             * (dt * 4.).min(1.);
                         plane.body.heading = turned;
                     }
-                    plane.way = (pos - before) / dt.max(1e-3);
+                    plane.way = (plane.body.pos - before) / dt.max(1e-3);
                     plane.climb_toward(dt, FINALS.max(clearance));
                     (t >= 1.).then_some(Leg::Finals)
                 }
                 Leg::Finals => {
-                    plane.body.heading = heading(inbound);
+                    if matches!(plane.base, Airbase::Carrier(_)) {
+                        plane.turn_toward(dt, touchdown);
+                    } else {
+                        plane.body.heading = heading(inbound);
+                    }
                     plane.bank *= 1. - (dt * 3.).min(1.);
                     let slow = (speed - (speed - TOUCH_DOWN) * 0.8).max(TOUCH_DOWN);
                     plane.fly(dt, slow);
-                    let along = field_frame.local(plane.body.pos).x;
-                    let height = FIELD_LEVEL + GLIDE * (along - RUNWAY.1 + 6.).max(0.);
-                    plane.altitude = plane.altitude.min(height.max(FIELD_LEVEL));
-                    if along <= RUNWAY.1 - 4. {
+                    let remaining = (touchdown - plane.body.pos).dot(inbound);
+                    let height = level + GLIDE * (remaining + 2.).max(0.);
+                    plane.altitude = plane.altitude.min(height.max(level));
+                    if remaining > 0. {
+                        None
+                    } else if matches!(plane.base, Airbase::Carrier(_))
+                        && (touchdown - plane.body.pos).dot(inbound.perp()).abs() > 4.
+                    {
+                        // The deck turned across the approach. Go around instead of
+                        // touching down beside the ship.
+                        Some(Leg::Home(Transit::new(
+                            plane.body.pos,
+                            plane.body.forward(),
+                            approach,
+                            inbound,
+                            speed,
+                        )))
+                    } else {
                         landed.push(n);
+                        None
                     }
-                    None
                 }
             };
             plane.leg = next.unwrap_or(leg);
@@ -329,14 +443,34 @@ impl Battle {
             if let Some((from, toward)) = drop_torpedo {
                 let id = self.warplanes[n].body.id;
                 self.fire_torpedo(from, toward, id);
+                self.effects.push(Effect {
+                    body: crate::body(&mut self.serial, from, toward),
+                    height: 0.25,
+                    kind: EffectKind::Splash,
+                    age: 0.,
+                });
             }
         }
         // Those down on the runway taxi home, and those whose field is gone are lost.
         for &n in landed.iter().rev() {
             let plane = self.warplanes.remove(n);
-            let serial = &mut self.serial;
-            if let Some(field) = self.ports[plane.base].airfield.as_deref_mut() {
-                field.land(&plane, serial);
+            match plane.base {
+                Airbase::Field(i) => {
+                    if let Some(field) = self.ports[i].airfield.as_deref_mut() {
+                        field.land(&plane, &mut self.serial);
+                    }
+                }
+                Airbase::Carrier(id) => {
+                    if let Some(carrier) = self.raiders.iter_mut().find(|r| r.body.id == id)
+                        && let Some(group) = &mut carrier.air_group
+                    {
+                        if matches!(plane.leg, Leg::Divert) {
+                            group.lose(plane.shelter);
+                        } else {
+                            group.recover(plane.shelter);
+                        }
+                    }
+                }
             }
         }
     }
@@ -345,8 +479,22 @@ impl Battle {
     /// from where it was hit.
     pub(crate) fn down_warplane(&mut self, n: usize, events: &mut Events) {
         let plane = self.warplanes.remove(n);
-        if let Some(field) = self.ports[plane.base].airfield.as_deref_mut() {
-            field.lost(plane.shelter);
+        match plane.base {
+            Airbase::Field(i) => {
+                if let Some(field) = self.ports[i].airfield.as_deref_mut() {
+                    field.lost(plane.shelter);
+                }
+            }
+            Airbase::Carrier(id) => {
+                if let Some(group) = self
+                    .raiders
+                    .iter_mut()
+                    .find(|r| r.body.id == id)
+                    .and_then(|r| r.air_group.as_mut())
+                {
+                    group.lose(plane.shelter);
+                }
+            }
         }
         events.planes_downed += 1;
         let frame = match plane.kind {

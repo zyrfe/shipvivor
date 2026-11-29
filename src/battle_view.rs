@@ -45,6 +45,8 @@ use std::collections::HashMap;
 enum Shape {
     Rail(harbour_models::RailModel, u8),
     RadioLamp(bool),
+    PlotPulse,
+    PlotCall(u8),
     Spotter,
     AttackPlane,
     MooredPlane,
@@ -74,7 +76,9 @@ enum Shape {
     Torpedo,
     /// An enemy torpedo, red in the head.
     EnemyTorpedo,
-    /// A torpedo boat's bow wave either side and the wash under her stern, at speed.
+    Mine,
+    RackedMine(u8),
+    /// Foaming water thrown up by a boat or a running torpedo.
     Wash(u8),
     Ship(EnemyClass),
     /// One half of a ship broken in two, parted at one of the breaks `foundering`
@@ -145,7 +149,7 @@ enum Shape {
     Depot(bool),
     Truck,
     /// An airfield's aircraft, on the ground or in the air.
-    Warplane(shipvivor_encounter::PlaneKind),
+    Warplane(shipvivor_encounter::PlaneKind, bool),
     /// A pine on a pine islet, by its place in the islet's plan.
     Pine(u8),
     /// A tier of a sea stack: the stack's place in its islet's plan, and the tier,
@@ -182,6 +186,9 @@ pub struct Kit {
     impact_flash: Handle<Mesh>,
     streak: Handle<Mesh>,
     incandescent: Handle<StandardMaterial>,
+    signal_light: Handle<StandardMaterial>,
+    signal_ring: Handle<Mesh>,
+    signal_chevron: Handle<Mesh>,
     fleet: HashMap<EnemyClass, VesselMeshes>,
     slipways: HashMap<Harbour, Handle<Mesh>>,
     coasts: HashMap<Coast, Handle<Mesh>>,
@@ -216,7 +223,7 @@ pub struct Kit {
     plume: Handle<Mesh>,
     casing: Handle<StandardMaterial>,
     gunmetal: Handle<StandardMaterial>,
-    spray_paint: Handle<StandardMaterial>,
+    unlit_paint: Handle<StandardMaterial>,
     smoke: Handle<StandardMaterial>,
     flak: Handle<StandardMaterial>,
     ball: Handle<Mesh>,
@@ -236,6 +243,8 @@ pub struct Kit {
     truck: Handle<Mesh>,
     bomber: Handle<Mesh>,
     torpedo_plane: Handle<Mesh>,
+    unladen_plane: Handle<Mesh>,
+    mine: Handle<Mesh>,
     /// A pine islet's trees, and each tier of a stack islet's sea stacks, by their
     /// places in the islet's plan.
     pines: Vec<Handle<Mesh>>,
@@ -282,13 +291,18 @@ pub fn setup(
         cull_mode: None,
         ..default()
     });
+    let signal_light = paint.add(StandardMaterial {
+        base_color: Color::linear_rgb(0.23, 1.8, 1.42),
+        unlit: true,
+        ..default()
+    });
     let gunmetal = paint.add(StandardMaterial {
         emissive: LinearRgba::rgb(0.028, 0.032, 0.036),
         metallic: 0.12,
         perceptual_roughness: 0.62,
         ..default()
     });
-    let spray_paint = paint.add(StandardMaterial {
+    let unlit_paint = paint.add(StandardMaterial {
         unlit: true,
         cull_mode: None,
         ..default()
@@ -368,6 +382,9 @@ pub fn setup(
         impact_flash: meshes.add(armor_fx::flash_mesh()),
         streak: meshes.add(armor_fx::spark_mesh()),
         incandescent,
+        signal_light,
+        signal_ring: meshes.add(Torus::new(0.80, 1.)),
+        signal_chevron: meshes.add(signal_chevron()),
         scars: [false, true].map(|open| meshes.add(armor_fx::scar(open))),
         slipways: Harbour::ALL
             .map(|harbour| (harbour, meshes.add(harbour_models::slipway(harbour))))
@@ -440,7 +457,7 @@ pub fn setup(
         plume: meshes.add(Cone::new(0.5, 1.).mesh().resolution(8)),
         casing,
         gunmetal,
-        spray_paint,
+        unlit_paint,
         smoke,
         flak,
         ball: meshes.add(Sphere::new(1.).mesh().ico(1).unwrap()),
@@ -460,6 +477,8 @@ pub fn setup(
         truck: meshes.add(airfield_models::truck()),
         bomber: meshes.add(warplane_model::bomber()),
         torpedo_plane: meshes.add(warplane_model::torpedo_plane()),
+        unladen_plane: meshes.add(warplane_model::unladen()),
+        mine: meshes.add(crate::fleet_models::floating_mine()),
         pines: (LandmarkKind::Pines.sites().iter().enumerate())
             .map(|(i, site)| meshes.add(foreshore::pine(site, i)))
             .collect(),
@@ -542,7 +561,7 @@ fn draw_airfields(
                 let k = warplane_scale(parked.kind);
                 let mut plane = at(p, LEVEL + WHEELS * k).with_scale(Vec3::splat(k));
                 plane.rotate_local_y(std::f32::consts::PI);
-                wanted.insert(Actor(dock_key(id, 40 + i), Shape::Warplane(parked.kind)), plane);
+                wanted.insert(Actor(dock_key(id, 40 + i), Shape::Warplane(parked.kind, true)), plane);
             }
         }
         for i in 0..HANGARS.len() {
@@ -567,7 +586,7 @@ fn draw_airfields(
         for taxi in field.taxiing() {
             let k = warplane_scale(taxi.kind);
             let airframe = pose(&taxi.body, LEVEL + WHEELS * k).with_scale(Vec3::splat(k));
-            wanted.insert(Actor(taxi.body.id, Shape::Warplane(taxi.kind)), airframe);
+            wanted.insert(Actor(taxi.body.id, Shape::Warplane(taxi.kind, taxi.roll != shipvivor_encounter::Roll::In)), airframe);
             if !taxi.sheltered() {
                 wanted.insert(Actor(taxi.body.id, Shape::Propeller), airframe.mul_transform(spin(40.)));
             }
@@ -577,7 +596,7 @@ fn draw_airfields(
         let k = warplane_scale(plane.kind);
         let mut airframe = pose(&plane.body, plane.altitude).with_scale(Vec3::splat(k));
         airframe.rotate_local_z(plane.bank);
-        wanted.insert(Actor(plane.body.id, Shape::Warplane(plane.kind)), airframe);
+        wanted.insert(Actor(plane.body.id, Shape::Warplane(plane.kind, plane.armed())), airframe);
         wanted.insert(Actor(plane.body.id, Shape::Propeller), airframe.mul_transform(spin(44.)));
     }
 }
@@ -823,6 +842,72 @@ const GLOWING: f32 = 0.3;
 /// Holes that smoulder on one ship at a time, the freshest first.
 const SMOULDERING: usize = 8;
 
+const SIGNAL_PERIOD: f32 = 3.2;
+const SIGNAL_TRAVEL: f32 = 1.5;
+
+fn signal_chevron() -> Mesh {
+    let mut mark = crate::scene::Facets::default();
+    for side in [-1., 1.] {
+        mark.tube(
+            Vec3::new(-0.63, 0.65 * side, 0.),
+            Vec3::X * 0.38,
+            0.10,
+            0.14,
+            Color::WHITE,
+        );
+    }
+    mark.finish()
+}
+
+/// A brief train of chevrons runs from the reporting aerial to each battery using
+/// its fix. The endpoints follow both ships as they roll, and the marks face the eye.
+fn draw_range_signals(
+    wanted: &mut HashMap<Actor, Transform>,
+    battle: &Encounter,
+    kit: &Kit,
+    eye: Transform,
+    spread: f32,
+) {
+    let age = battle.at_sea().rem_euclid(SIGNAL_PERIOD);
+    for receiver in battle.raiders() {
+        let Some(source) = receiver.plotting_frigate() else {
+            continue;
+        };
+        let (Some(tx), Some(rx)) = (
+            wanted.get(&Actor(source, Shape::Ship(EnemyClass::Frigate))),
+            wanted.get(&Actor(receiver.body.id, Shape::Ship(receiver.class))),
+        ) else {
+            continue;
+        };
+        let antenna = EnemyClass::Frigate.profile().deck + shipvivor_encounter::FRIGATE_AERIAL;
+        let from = tx.transform_point(Vec3::Y * (antenna + 1.2));
+        let to = rx.transform_point(Vec3::Y * (kit.fleet[&receiver.class].masthead + 1.2));
+        for i in 0..3 {
+            let t = (age - 0.15 - f32::from(i) * 0.12) / SIGNAL_TRAVEL;
+            if !(0.0..1.).contains(&t) {
+                continue;
+            }
+            let position = from.lerp(to, t);
+            let sight = eye.translation - position;
+            let Some(normal) = sight.try_normalize() else {
+                continue;
+            };
+            let Some(along) = (to - from).reject_from_normalized(normal).try_normalize() else {
+                continue;
+            };
+            let facing = Quat::from_mat3(&Mat3::from_cols(along, normal.cross(along), normal));
+            let size =
+                (sight.length() * spread * 0.012).clamp(0.85, 9.) * (1. - f32::from(i) * 0.14);
+            wanted.insert(
+                Actor(receiver.body.id, Shape::PlotCall(i)),
+                Transform::from_translation(position)
+                    .with_rotation(facing)
+                    .with_scale(Vec3::splat(size)),
+            );
+        }
+    }
+}
+
 /// Metres across the middle of the mark a round leaves on a ship, from the scale the
 /// encounter gives it (its calibre over six inches): about a third of a metre from a
 /// four-inch round and a metre from an eighteen-inch, growing slower than the bore so
@@ -855,12 +940,59 @@ fn draw_vessel(
         xf
     };
     wanted.insert(Actor(id, Shape::Ship(r.class)), ship);
+    // An outgoing wave expands above the observer's aerial. The gunships repeat it
+    // inward a beat later, so a player can follow the call and response from the bridge.
+    if r.afloat() && (r.spotting() || r.has_range_fix()) {
+        let sending = r.spotting();
+        let age = (clock - if sending { 0. } else { SIGNAL_TRAVEL }).rem_euclid(SIGNAL_PERIOD);
+        if age < 0.9 {
+            let phase = age / 0.9;
+            let radius = if sending {
+                2.5 + 6. * phase
+            } else {
+                5.0 - 3.5 * phase
+            };
+            let height = if sending {
+                p.deck + shipvivor_encounter::FRIGATE_AERIAL
+            } else {
+                kit.fleet[&r.class].masthead
+            };
+            let mut wave = local(Vec3::new(0., height + 0.6 + phase * 1.25, 0.));
+            wave.scale = Vec3::new(radius, 2.2, radius);
+            wanted.insert(Actor(id, Shape::PlotPulse), wave);
+        }
+    }
+    for slot in 0..r.mines_left() {
+        let side = if slot.is_multiple_of(2) { 1. } else { -1. };
+        let rack = Vec3::new(side * 1.08, p.deck + 0.79, 3.4 + f32::from(slot / 2) * 2.18);
+        wanted.insert(
+            Actor(id, Shape::RackedMine(slot)),
+            local(rack).with_scale(Vec3::splat(0.48)),
+        );
+    }
+    for slot in r.deck_aircraft() {
+        use shipvivor_encounter::{
+            PlaneKind,
+            carrier::{DECK_HEIGHT, SPOTS},
+        };
+        let (side, fore) = SPOTS[slot];
+        let scale = warplane_scale(PlaneKind::Torpedo);
+        let parked = Transform::from_xyz(side, DECK_HEIGHT + warplane_model::WHEELS * scale, -fore)
+            .with_scale(Vec3::splat(scale));
+        wanted.insert(
+            Actor(
+                dock_key(id, 60 + slot),
+                Shape::Warplane(PlaneKind::Torpedo, true),
+            ),
+            ship.mul_transform(parked),
+        );
+    }
     let stage = r.works_stage();
     if kit.fleet[&r.class].upperworks.is_some() {
         wanted.insert(Actor(id, Shape::Upperworks(r.class, stage)), ship);
         // Smoke pours from her shot-up bridge, and fire licks round the wreck of it.
         let top = p.deck + s * if stage >= 2 { 0.9 } else { 1.7 };
-        for puff in 0..stage {
+        for puff in 0..if r.ablaze() { stage } else { 0 } {
             let life = (elapsed * 0.5 + f32::from(puff) * 0.5 + (id % 7) as f32 * 0.13).fract();
             let mut cloud = drifting(
                 local(Vec3::new(0., top + s * 2.6 * life, 0.)),
@@ -870,7 +1002,7 @@ fn draw_vessel(
             cloud.scale = Vec3::splat(s * swell * (0.6 + 0.4 * f32::from(stage)));
             wanted.insert(Actor(id, Shape::Soot(200 + puff)), cloud);
         }
-        if stage >= 2 {
+        if stage >= 2 && r.ablaze() {
             let mut flame = local(Vec3::new(0.2 * s, top - 0.1, 0.));
             flame.scale = Vec3::splat(s * (0.42 + 0.1 * (elapsed * 9. + id as f32).sin()));
             wanted.insert(Actor(id, Shape::GunFire(200)), flame);
@@ -930,12 +1062,12 @@ fn draw_vessel(
     if r.class == EnemyClass::Battleship {
         let height = p.deck + 2.48 * s;
         // Her director stands over her bridge, and goes with it.
-        if r.director_lost || stage > 0 {
+        if (r.director_lost || stage > 0) && r.ablaze() {
             let life = (elapsed * 0.65).fract();
             let mut soot = drifting(local(Vec3::Y * (height + life * 4.)), life * life * 2.);
             soot.scale = Vec3::splat(0.3 + life * (1. - life) * 4.);
             wanted.insert(Actor(id, Shape::Smoke), soot);
-        } else {
+        } else if !r.director_lost && stage == 0 {
             wanted.insert(Actor(id, Shape::Director), local(Vec3::Y * height));
         }
     }
@@ -964,6 +1096,7 @@ fn draw_vessel(
         let mount = Transform::from_xyz(at.x, p.deck, -at.y)
             .with_rotation(Quat::from_rotation_y(-gun.train()))
             .with_scale(Vec3::splat(0.72));
+        if !gun.live() && !r.ablaze() { continue; }
         wanted.insert(
             Actor(
                 id,
@@ -991,7 +1124,7 @@ fn draw_vessel(
                 Actor(id, Shape::Gun(i, r.class, r.barrels())),
                 at(base).with_scale(Vec3::splat(s)),
             );
-        } else {
+        } else if r.ablaze() {
             let flame = s * (0.52 + 0.12 * (elapsed * 8. + f32::from(i)).sin());
             wanted.insert(
                 Actor(id, Shape::GunFire(i)),
@@ -1003,7 +1136,7 @@ fn draw_vessel(
             wanted.insert(Actor(id, Shape::Soot(i)), soot);
         }
     }
-    if r.is_disabled() {
+    if r.ablaze() {
         let mut xf = local(Vec3::Y * (p.deck + 0.9));
         xf.scale = Vec3::splat(s);
         xf.scale.y *= 1. + 0.16 * (elapsed * 9.).sin();
@@ -1075,6 +1208,8 @@ fn create(
             Vec3::ZERO,
             Vec3::ONE,
         ),
+        Shape::PlotPulse => part(&kit.signal_ring, &kit.signal_light, Vec3::ZERO, Vec3::ONE),
+        Shape::PlotCall(_) => part(&kit.signal_chevron, &kit.signal_light, Vec3::ZERO, Vec3::ONE),
         Shape::RadioLamp(alert) => part(
             &kit.drum,
             if alert { &kit.red } else { &kit.gold },
@@ -1185,6 +1320,7 @@ fn create(
             Vec3::ONE,
         ),
         Shape::Tow(_) => part(&kit.cube, &kit.quay, Vec3::ZERO, Vec3::ONE),
+        Shape::Mine | Shape::RackedMine(_) => part(&kit.mine, &kit.unlit_paint, Vec3::ZERO, Vec3::ONE),
         Shape::Torpedo | Shape::EnemyTorpedo => {
             let head = if key.1 == Shape::Torpedo {
                 &kit.gold
@@ -1388,7 +1524,7 @@ fn create(
             part(&kit.plume, &kit.gold, v(0.35, 1.12, 0.22), v(0.9, 2.8, 1.1));
         }
         Shape::Splash => {
-            part(&kit.spray, &kit.spray_paint, Vec3::ZERO, Vec3::ONE);
+            part(&kit.spray, &kit.unlit_paint, Vec3::ZERO, Vec3::ONE);
             part(&kit.plume, &kit.foam, v(0., 0.54, 0.), v(0.26, 1.08, 0.28));
         }
         Shape::Debris(_) => part(&kit.cube, &kit.dark, Vec3::ZERO, v(0.8, 0.7, 1.3)),
@@ -1414,10 +1550,11 @@ fn create(
             Vec3::ONE,
         ),
         Shape::Truck => part(&kit.truck, &kit.construction, Vec3::ZERO, Vec3::ONE),
-        Shape::Warplane(kind) => {
-            let airframe = match kind {
-                shipvivor_encounter::PlaneKind::Bomber => &kit.bomber,
-                shipvivor_encounter::PlaneKind::Torpedo => &kit.torpedo_plane,
+        Shape::Warplane(kind, armed) => {
+            let airframe = match (kind, armed) {
+                (_, false) => &kit.unladen_plane,
+                (shipvivor_encounter::PlaneKind::Bomber, true) => &kit.bomber,
+                (shipvivor_encounter::PlaneKind::Torpedo, true) => &kit.torpedo_plane,
             };
             part(airframe, &kit.gunmetal, Vec3::ZERO, Vec3::ONE);
         }
@@ -1931,6 +2068,14 @@ pub fn sync(
                 }
             }
         }
+        for mine in battle.mines() {
+            let phase = mine.age * 2.25 + (mine.body.id % 29) as f32;
+            let heave = sea.height(mine.body.pos) + 0.54 + 0.14 * phase.sin();
+            let mut floating = pose(&mine.body, heave);
+            floating.rotate_local_z(0.16 * phase.sin());
+            floating.rotate_local_x(0.11 * (phase * 0.81).cos());
+            wanted.insert(Actor(mine.body.id, Shape::Mine), floating);
+        }
         for fish in battle.torpedoes() {
             let shape = if fish.hostile() {
                 Shape::EnemyTorpedo
@@ -1940,6 +2085,23 @@ pub fn sync(
             // It runs at a set depth, so it holds a level line through the waves and
             // only the swell lifts it a little.
             let swell = sea.height(fish.body.pos);
+            if fish.hostile() {
+                // The long bubble track lies level with the water. Two short, breaking
+                // shoulders at its head stay legible against wind-whitened crests.
+                let forward = fish.body.forward();
+                for (i, side) in [-1., 1.].into_iter().enumerate() {
+                    let length = fish.run().min(9.);
+                    let at = fish.body.pos - forward * length * 0.48
+                        + forward.perp() * (side * length * 0.12);
+                    let crest = 0.45 + 0.12 * (battle.at_sea() * 9. + side).sin();
+                    let mut wake = pose(&fish.body, sea.height(at) + 0.26);
+                    wake.translation.x = at.x;
+                    wake.translation.z = at.y;
+                    wake.rotate_local_y(side * 0.23);
+                    wake.scale = Vec3::new(0.85, crest, length);
+                    wanted.insert(Actor(fish.body.id, Shape::Wash(i as u8)), wake);
+                }
+            }
             wanted.insert(
                 Actor(fish.body.id, shape),
                 pose(&fish.body, TORPEDO_RIDE.0 + TORPEDO_RIDE.1 * swell),
@@ -2161,7 +2323,7 @@ pub fn sync(
                     ring.scale = Vec3::new(2. + t * 12., 0.9 * (1. - t), 2. + t * 12.);
                     wanted.insert(Actor(e.body.id, Shape::FoamRing), ring);
                 }
-                EffectKind::Torpedoed => {
+                EffectKind::Torpedoed | EffectKind::MineBurst => {
                     // A wide column of white water thrown up over her side, higher than
                     // her masts, with a little dark smoke from the warhead in it.
                     let t = age / e.kind.lifetime();
@@ -2312,6 +2474,7 @@ pub fn sync(
                 | EffectKind::Column
                 | EffectKind::Crunch
                 | EffectKind::Torpedoed
+                | EffectKind::MineBurst
                 | EffectKind::Shatter(_) => {
                     afloat.insert(e.body.id, level(e.body.pos));
                 }
@@ -2326,6 +2489,9 @@ pub fn sync(
                 *xf = lift.mul_transform(*xf);
             }
         }
+    }
+    if let Some((eye, spread)) = eye {
+        draw_range_signals(&mut wanted, &battle, &kit, eye, spread);
     }
     if let Some(lens) = lens {
         clear_lens(&mut wanted, lens.0, lens.1);

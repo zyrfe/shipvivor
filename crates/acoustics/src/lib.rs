@@ -216,9 +216,17 @@ pub enum Sound {
     /// up after it, her cargo going off in a crackle of rounds for seconds on end, steel
     /// raining into the sea, and a rumble that rolls round the whole anchorage.
     MagazineBlast,
+    /// A heavy plate lands on its bed, then the fitter drives it home.
+    YardPlate,
+    /// A spanner seats a fitting and rings against its collar.
+    YardFitting,
+    /// The final riveting strokes as the blueprint becomes a finished refit.
+    YardRivets,
+    /// One short blast aboard Breakwater as a group of dangerous batteries bears.
+    FleetWarning,
 }
 impl Sound {
-    pub const ALL: [Self; 67] = [
+    pub const ALL: [Self; 71] = [
         Self::MainGun,
         Self::SecondaryGun,
         Self::RaiderGun,
@@ -286,6 +294,10 @@ impl Sound {
         Self::SteamChuff,
         Self::TrainBrake,
         Self::MagazineBlast,
+        Self::YardPlate,
+        Self::YardFitting,
+        Self::YardRivets,
+        Self::FleetWarning,
     ];
 
     /// Level of the detail, body and rumble layers at close range.
@@ -322,6 +334,9 @@ impl Sound {
             Self::Creak => [0.12, 0.3, 0.12],
             Self::Telegraph => [0.4, 0.08, 0.],
             Self::Upgrade => [0.18, 0.5, 0.25],
+            Self::YardPlate => [0.42, 0.62, 0.],
+            Self::YardFitting => [0.46, 0.30, 0.],
+            Self::YardRivets => [0.52, 0.56, 0.],
             Self::UnrollChart | Self::RollChart => [0.28, 0.39, 0.],
             Self::Klaxon => [0.35, 0.6, 0.],
             Self::Chime => [0.2, 0.42, 0.],
@@ -369,6 +384,7 @@ impl Sound {
             Self::Triumph => [0.28, 0.7, 0.5],
             // A coaster's horn is soft. A freighter's carries.
             Self::Quack => [0.42, 0.78, 0.1],
+            Self::FleetWarning => [0.52, 0.32, 0.],
             Self::Honk => [0.3, 0.6, 0.5],
             // As loud as anything she carries, and harder at the front.
             Self::RailShot => [1.1, 1., 0.7],
@@ -393,8 +409,12 @@ impl Sound {
                 | Self::Creak
                 | Self::Telegraph
                 | Self::Upgrade
+                | Self::YardPlate
+                | Self::YardFitting
+                | Self::YardRivets
                 | Self::UnrollChart
                 | Self::RollChart
+                | Self::FleetWarning
                 | Self::Klaxon
                 | Self::Chime
                 | Self::TorpedoAlarm

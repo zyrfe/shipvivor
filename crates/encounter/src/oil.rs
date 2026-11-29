@@ -167,7 +167,7 @@ impl Battle {
                 EffectKind::Splash => (0.3, 0.),
                 EffectKind::Column => (0.6, 2.),
                 EffectKind::Burst if fx.height < 6. => (0.55, 1.),
-                EffectKind::Torpedoed | EffectKind::Crunch => (1., 3.),
+                EffectKind::Torpedoed | EffectKind::MineBurst | EffectKind::Crunch => (1., 3.),
                 EffectKind::Wreck(_) => (1., 6.),
                 EffectKind::FuelBlast { .. } | EffectKind::Bombarded => (1., 10.),
                 EffectKind::MagazineBlast => (1., super::MAGAZINE_BLAST.reach * 0.6),

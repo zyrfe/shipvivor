@@ -567,7 +567,9 @@ fn threat_rank(r: &Raider, at: Vec2) -> f32 {
         | EnemyClass::Coaster
         | EnemyClass::Tanker
         | EnemyClass::AmmoShip => 1.6,
-        EnemyClass::Patrol => 1.,
+        EnemyClass::EscortCarrier => 0.7,
+        EnemyClass::Frigate if r.spotting() => 0.65,
+        EnemyClass::Minelayer | EnemyClass::Frigate | EnemyClass::Patrol => 1.,
         // A torpedo boat is quick to sink but no great matter: her torpedo is the threat.
         EnemyClass::TorpedoBoat => 1.3,
         EnemyClass::Destroyer => 0.85,

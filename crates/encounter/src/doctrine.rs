@@ -18,6 +18,9 @@ use Doctrine::*;
 
 const P: EnemyClass = Patrol;
 const D: EnemyClass = Destroyer;
+const M: EnemyClass = Minelayer;
+const F: EnemyClass = Frigate;
+const V: EnemyClass = EscortCarrier;
 const C: EnemyClass = Cruiser;
 const B: EnemyClass = Battleship;
 
@@ -35,20 +38,20 @@ type Squadrons = [&'static [EnemyClass]; 3];
 #[rustfmt::skip]
 const MIXED: [Squadrons; RUN_ROUNDS] = [
     [&super::GARRISON, &[P, P, D], &[D, D, C]],
-    [&[P, P], &[D, D, D, C], &[D, D, D, C, C]],
-    [&[P, P, D], &[D, D, D, C], &[D, D, D, C, C, B]],
+    [&[P, P], &[M, D, D, C], &[F, D, D, C, C]],
+    [&[P, P, D], &[M, D, D, C], &[F, D, D, C, C, B]],
     [&[D, D, C], &[D, D, D, C, C], &[D, D, D, C, C, C, B]],
-    [&[D, D, D, C], &[D, D, D, C, C, B], &[D, D, D, D, C, C, C, B, B]],
-    [&[D, D, D, C, C, B], &[D, D, D, D, C, C, B, B], &[D, D, D, D, D, C, C, C, C, B, B, B]],
-    [&[D, D, D, C, C, B], &[D, D, D, D, C, C, B, B], &[D, D, D, D, D, C, C, C, C, B, B, B]],
+    [&[M, D, D, C], &[F, D, D, C, C, B], &[M, F, V, D, C, C, C, B, B]],
+    [&[D, D, D, C, C, B], &[D, D, D, D, C, C, B, B], &[M, F, V, D, D, C, C, C, C, B, B, B]],
+    [&[D, D, D, C, C, B], &[D, D, D, D, C, C, B, B], &[M, F, V, D, D, C, C, C, C, B, B, B]],
 ];
 /// Flotillas: swarms of patrol boats and destroyers, led late on by a cruiser or three.
 #[rustfmt::skip]
 const FLOTILLAS: [Squadrons; RUN_ROUNDS] = [
     [&[P, P], &[P, P, P, D], &[D, D, P, P, P]],
-    [&[P, P, P], &[D, D, P, P, P], &[D, D, D, D, P, P]],
-    [&[D, P, P, P], &[D, D, D, P, P, P], &[D, D, D, D, D, C, P, P]],
-    [&[D, D, P, P, P], &[D, D, D, D, P, P], &[D, D, D, D, D, D, C, P, P]],
+    [&[P, P, P], &[D, D, P, P, P], &[M, D, D, D, P, P]],
+    [&[D, P, P, P], &[D, D, D, P, P, P], &[M, F, D, D, D, C, P, P]],
+    [&[D, D, P, P, P], &[M, D, D, D, P, P], &[D, D, D, D, D, D, C, P, P]],
     [&[D, D, D, P, P], &[D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, C, C, P, P]],
     [&[D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, C, P, P],
      &[D, D, D, D, D, D, D, D, D, D, C, C, C, P]],
@@ -62,11 +65,11 @@ const FLOTILLAS: [Squadrons; RUN_ROUNDS] = [
 const BATTLE_LINE: [Squadrons; RUN_ROUNDS] = [
     [&[D], &[C, D], &[C, C, D]],
     [&[C], &[C, C, D], &[C, C, C, D]],
-    [&[C, D], &[C, C, D], &[B, C, C, D]],
+    [&[C, D], &[C, C, D], &[B, C, C, F]],
     [&[C, C, D], &[B, C, D], &[B, B, C, D]],
-    [&[C, C, D], &[B, C, C, D], &[B, B, C, C, D]],
-    [&[B, C, C, D, D], &[B, B, C, C, D], &[B, B, B, C, C, C, D, D]],
-    [&[B, C, C, D, D], &[B, B, C, C, D], &[B, B, B, C, C, C, D, D]],
+    [&[C, C, D], &[B, C, C, F], &[B, B, C, C, F]],
+    [&[B, C, C, D, D], &[B, B, C, C, F], &[B, B, B, C, C, C, F, V]],
+    [&[B, C, C, D, D], &[B, B, C, C, F], &[B, B, B, C, C, C, F, V]],
 ];
 
 /// The ships that put to sea with a boss, by round, in close order on her. Each is
@@ -186,7 +189,7 @@ mod tests {
             .iter()
             .map(|class| match class {
                 Patrol => 0.5,
-                Destroyer => 1.,
+                Destroyer | Frigate | Minelayer | EscortCarrier => 1.,
                 Cruiser => 2.,
                 _ => 4.,
             })

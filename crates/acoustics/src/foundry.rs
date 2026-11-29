@@ -103,6 +103,25 @@ impl Cast {
             Sound::Creak => creak(rng),
             Sound::Telegraph => telegraph(rng),
             Sound::Upgrade => upgrade(),
+            Sound::YardPlate => workshop(
+                rng,
+                &[
+                    (0., Tool::Plate),
+                    (0.18, Tool::Hammer),
+                    (0.32, Tool::Spanner),
+                ],
+            ),
+            Sound::YardFitting => workshop(rng, &[(0., Tool::Hammer), (0.095, Tool::Spanner)]),
+            Sound::YardRivets => workshop(
+                rng,
+                &[
+                    (0., Tool::Plate),
+                    (0.19, Tool::Hammer),
+                    (0.29, Tool::Hammer),
+                    (0.43, Tool::Hammer),
+                    (0.65, Tool::Spanner),
+                ],
+            ),
             Sound::UnrollChart => chart_paper(rng, true),
             Sound::RollChart => chart_paper(rng, false),
             Sound::Klaxon => klaxon(rng),
@@ -136,6 +155,7 @@ impl Cast {
             Sound::Rally => rally(rng),
             Sound::Triumph => triumph(rng),
             Sound::Quack => Alarm::COASTER.cast(rng),
+            Sound::FleetWarning => Alarm::BRIDGE.cast(rng),
             Sound::Honk => Alarm::FREIGHTER.cast(rng),
             Sound::Typebar => typebar(rng),
             Sound::Carriage => carriage(rng),
@@ -1476,6 +1496,14 @@ impl Alarm {
         closing: 0.03,
         drop: 0.08,
     };
+    const BRIDGE: Self = Self {
+        note: 292.,
+        blast: (0.32, 0.32),
+        blasts: (1, 1),
+        opening: 0.026,
+        closing: 0.055,
+        ..Self::FREIGHTER
+    };
     const FREIGHTER: Self = Self {
         note: 165.,
         tones: &crate::horn::TONES_DB,
@@ -2338,6 +2366,49 @@ fn breath(
         }
         *x += air * envelope(n as f32 / RATE);
     }
+}
+
+#[derive(Clone, Copy)]
+enum Tool {
+    Plate,
+    Hammer,
+    Spanner,
+}
+
+/// Inharmonic steel resonances over a short contact noise. Each blow lands in a
+/// slightly different place and the light tools ring on after the heavier metal stops.
+fn workshop(rng: &mut Rng, blows: &[(f32, Tool)]) -> [Vec<f32>; 3] {
+    let duration = blows.last().map_or(0., |b| b.0) + 0.35;
+    let mut edge = vec![0.; (duration * RATE) as usize];
+    let mut body = vec![0.; edge.len()];
+    for &(beat, tool) in blows {
+        let (hz, ring, weight) = match tool {
+            Tool::Plate => (126., 0.067, 1.),
+            Tool::Hammer => (387., 0.052, 0.78),
+            Tool::Spanner => (1180., 0.105, 0.50),
+        };
+        let at = beat * rng.within(0.96, 1.04);
+        let pitch = rng.within(0.91, 1.09);
+        strike(
+            &mut body,
+            at,
+            &[(hz, 1., ring), (hz * 2.68, 0.55, ring * 0.67)],
+            (weight, pitch, 0.46),
+            rng,
+        );
+        strike(
+            &mut edge,
+            at,
+            &[(hz * 3.83, 0.7, ring), (hz * 5.17, 0.32, ring * 0.56)],
+            (weight, pitch, 0.30),
+            rng,
+        );
+        let mut band = [Biquad::band_pass(hz * 3.1 + 480., 0.85)];
+        breath(&mut edge, at, 0.026, &mut band, rng, |t| {
+            weight * 0.9 * (-t / 0.0045).exp()
+        });
+    }
+    [edge, body, vec![0.]]
 }
 
 /// An engine hurt but still running. A recording of a heavy steel part struck in a

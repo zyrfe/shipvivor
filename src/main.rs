@@ -114,6 +114,7 @@ impl Plugin for GamePlugin {
             .init_resource::<options::GameOptions>()
             .init_resource::<feedback::Feedback>()
             .init_resource::<dockyard::Pointer>()
+            .init_resource::<dockyard::Berthing>()
             .init_resource::<Guns>()
             .init_resource::<ShipView>()
             .init_resource::<seascape::Sea>()
@@ -135,6 +136,8 @@ impl Plugin for GamePlugin {
                     .before(sound::keep_time)
                     .before(camera::cursor_mode),
             )
+            .add_systems(Update, advance_dock.before(dockyard::open).before(seascape::roll))
+            .add_systems(Update, dockyard::tend.after(ui::rebuild_screen).after(advance_dock))
             .add_systems(Startup, strike_craft::setup)
             .add_systems(Startup, flares::setup)
             .add_systems(Update, flares::draw)
@@ -239,7 +242,7 @@ impl Plugin for GamePlugin {
                     captain::wind,
                     scene::place_racks,
                     scene::animate_gun_tubes,
-                    camera::follow.after(seascape::roll),
+                    camera::follow.after(seascape::roll).after(scene::refit_hull),
                     scene::spray::animate.after(camera::follow),
                     camera::cursor_mode,
                     scene::place_horizon,
@@ -322,9 +325,33 @@ struct Voyage<'w, 's> {
     view: ResMut<'w, ShipView>,
     seeds: ResMut<'w, ChartSeeds>,
     options: Res<'w, options::GameOptions>,
+    sound: Res<'w, sound::Soundboard>,
     commands: Commands<'w, 's>,
 }
 impl Voyage<'_, '_> {
+    fn order(&mut self, run: &mut Campaign, job: shipvivor_campaign::DockJob) -> bool {
+        use shipvivor_acoustics::Sound;
+        use shipvivor_campaign::{Card, DockJob};
+        let revision = run.dock_revision;
+        if !run.order(job) {
+            return false;
+        }
+        self.encounter.fit_player(run);
+        if revision != run.dock_revision {
+            let sound = match job {
+                DockJob::Fitting(Card::Armor)
+                | DockJob::WidenBeam
+                | DockJob::Insert { .. }
+                | DockJob::Move { .. }
+                | DockJob::Replace { .. }
+                | DockJob::Barbette { .. } => Sound::YardPlate,
+                _ => Sound::YardFitting,
+            };
+            self.sound.notice(sound, 0.85, u64::from(run.dock_revision));
+        }
+        true
+    }
+
     /// Put the ship at the start of the course for the current mode and stage. A patrol
     /// sails waters charted from the run's seed. The trial and the title keep fixed charts.
     fn outfit(&mut self, run: &mut Campaign) {
@@ -394,9 +421,17 @@ impl Voyage<'_, '_> {
         self.commands.trigger(Embarked);
     }
 }
-fn apply_action(In(action): In<Option<ui::Action>>, mut run: ResMut<Campaign>, mut voyage: Voyage) {
+fn apply_action(
+    In(action): In<Option<ui::Action>>,
+    mut run: ResMut<Campaign>,
+    mut voyage: Voyage,
+    mut berth: ResMut<dockyard::Berthing>,
+) {
     use ui::Action;
     let Some(action) = action else { return };
+    if matches!(run.screen(), Screen::Drydock(_)) && !berth.alongside() {
+        return;
+    }
     // A mouse press used to launch or choose a card is consumed until released.
     voyage.guns.mouse_captured = true;
     match (run.screen(), action) {
@@ -495,16 +530,13 @@ fn apply_action(In(action): In<Option<ui::Action>>, mut run: ResMut<Campaign>, m
         // A number key on work the yard cannot make picks it out, so its figures say why.
         // A tile it cannot make takes no click.
         (Screen::Drydock(_), Action::Order(index)) => {
-            if run.order_option(index) {
-                voyage.encounter.fit_player(&run);
-            } else {
+            let job = run.dock_jobs().get(index).copied();
+            if !job.is_some_and(|job| voyage.order(&mut run, job)) {
                 run.focus_option(index);
             }
         }
         (Screen::Drydock(_), Action::Draft(job)) => {
-            if run.order(job) {
-                voyage.encounter.fit_player(&run);
-            }
+            voyage.order(&mut run, job);
         }
         (Screen::Drydock(_), Action::Undo(index)) => {
             run.undo_order(index);
@@ -512,9 +544,7 @@ fn apply_action(In(action): In<Option<ui::Action>>, mut run: ResMut<Campaign>, m
         }
         (Screen::Drydock(_), Action::Confirm) => {
             if let Some(job) = run.dock_job() {
-                if run.order(job) {
-                    voyage.encounter.fit_player(&run);
-                }
+                voyage.order(&mut run, job);
             } else {
                 finalize_refit(&mut run, &mut voyage);
             }
@@ -523,11 +553,7 @@ fn apply_action(In(action): In<Option<ui::Action>>, mut run: ResMut<Campaign>, m
         (Screen::Drydock(_), Action::Sail) if run.plan().is_some() => {
             finalize_refit(&mut run, &mut voyage);
         }
-        (Screen::Drydock(_), Action::Sail) => {
-            if run.sail_from_dock() {
-                voyage.outfit(&mut run);
-            }
-        }
+        (Screen::Drydock(_), Action::Sail) => berth.cast_off(),
         (Screen::Intercept(_), Action::Engage) if run.engage_regent() => voyage.outfit(&mut run),
         (Screen::Chart, Action::Depart(next)) if run.depart(next) => voyage.outfit(&mut run),
         (Screen::Chart, Action::Punish(lane)) => {
@@ -570,16 +596,33 @@ fn dev_start(seed: u64) -> Option<shipvivor_campaign::Run> {
 
 fn finalize_refit(run: &mut Campaign, voyage: &mut Voyage) {
     let Some(plan) = run.finalize() else { return };
-    if plan.cost() > 0 {
-        voyage
-            .commands
-            .trigger(sound::Notice(shipvivor_acoustics::Sound::Upgrade));
+    if !plan.orders().is_empty() {
+        voyage.sound.notice(
+            shipvivor_acoustics::Sound::YardRivets,
+            1.,
+            u64::from(run.dock_revision),
+        );
     }
     voyage
         .commands
         .insert_resource(blueprint::Reveal::of(&plan, run));
     voyage.encounter.fit_player(run);
 }
+fn advance_dock(
+    time: Res<Time<Virtual>>,
+    mut berth: ResMut<dockyard::Berthing>,
+    mut run: ResMut<Campaign>,
+    mut voyage: Voyage,
+) {
+    if !matches!(run.screen(), Screen::Drydock(_)) {
+        berth.set_if_neq(dockyard::Berthing::Away);
+        return;
+    }
+    if !berth.alongside() && berth.advance(time.delta_secs()) && run.sail_from_dock() {
+        voyage.outfit(&mut run);
+    }
+}
+
 fn engine_orders(
     keys: Res<ButtonInput<KeyCode>>,
     run: Res<Campaign>,

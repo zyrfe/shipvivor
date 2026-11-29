@@ -547,6 +547,9 @@ fn silhouette(class: EnemyClass) -> Image {
     let mut pixmap = Pixmap::new(PROFILE.0, PROFILE.1).expect("a silhouette has pixels");
     // Length as a share of the width, freeboard and turrets fore and aft.
     let (length, freeboard, fore, aft, funnels) = match class {
+        EscortCarrier => (0.94, 0.34, 0, 0, 1),
+        Frigate => (0.50, 0.16, 1, 1, 1),
+        Minelayer => (0.56, 0.21, 1, 1, 1),
         TorpedoBoat => (0.28, 0.14, 0, 0, 1),
         Patrol => (0.34, 0.16, 1, 0, 1),
         Coaster => (0.3, 0.18, 0, 0, 1),

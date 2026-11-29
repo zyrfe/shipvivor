@@ -30,20 +30,7 @@ const MOST_STEP: f32 = 30.;
 const SHOT_WIDTH: u32 = 1280;
 const SHOT_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/work/mcp");
 
-const CLASSES: [EnemyClass; 12] = [
-    EnemyClass::Freighter,
-    EnemyClass::Coaster,
-    EnemyClass::Tanker,
-    EnemyClass::AmmoShip,
-    EnemyClass::Patrol,
-    EnemyClass::TorpedoBoat,
-    EnemyClass::Destroyer,
-    EnemyClass::Cruiser,
-    EnemyClass::Battleship,
-    EnemyClass::Commodore,
-    EnemyClass::Parliament,
-    EnemyClass::Regent,
-];
+const CLASSES: [EnemyClass; EnemyClass::ALL.len()] = EnemyClass::ALL;
 const WEIGHTS: [Weight; 4] = [
     Weight::Light,
     Weight::Standard,
@@ -856,7 +843,7 @@ mod tests {
         use EnemyClass::*;
         match class {
             Freighter | Coaster | Patrol | TorpedoBoat | Destroyer | Cruiser | Battleship
-            | Commodore | Parliament | Regent | Tanker | AmmoShip => {}
+            | Commodore | Parliament | Regent | Tanker | AmmoShip | Frigate | Minelayer | EscortCarrier => {}
         }
         use Card::*;
         match card {

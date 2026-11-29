@@ -267,6 +267,9 @@ pub(super) struct FlightPath {
     pub duration: f32,
 }
 
+pub(super) const RAIDER_BORE: f32 = 0.15;
+pub(super) const SECONDARY_BORE: f32 = 0.07;
+
 impl FlightPath {
     pub fn to(mount: Vec3, target: Vec3, battery: Battery) -> Option<Self> {
         let barrel = match battery {
@@ -319,11 +322,11 @@ impl FlightPath {
         };
         let diameter = match battery {
             Battery::Main => shell.diameter_metres(),
-            Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft => 0.07,
+            Battery::Secondary | Battery::EnemySecondary | Battery::Aircraft => SECONDARY_BORE,
             Battery::AntiAir => 0.05,
             Battery::Ciws => 0.03,
             // The same gun asset is drawn at a different scale on each enemy class.
-            Battery::Raider => 0.15 * barrel / 3.2,
+            Battery::Raider => RAIDER_BORE * barrel / 3.2,
             Battery::Shore => 0.32,
             Battery::Heavy => super::HEAVY_CALIBRE * 0.0254,
             Battery::Bombard => super::BOMBARD_CALIBRE * 0.0254,
@@ -591,7 +594,29 @@ impl Raider {
             };
             visit(span, 0., roof, ShipPart::Hull);
         }
+        if self.class == super::EnemyClass::EscortCarrier {
+            let forward = self.body.forward();
+            if let Some(span) = rectangle(a, b, self.body.pos, forward, 22.8, 6.45) {
+                visit(span, p.deck, crate::carrier::DECK_HEIGHT, ShipPart::Hull);
+            }
+            let island = self.body.pos + forward.perp() * 4.5 + forward * 2.;
+            if let Some(span) = rectangle(a, b, island, forward, 4.6, 1.35) {
+                visit(span, crate::carrier::DECK_HEIGHT, 9.1, ShipPart::Tower);
+            }
+            return;
+        }
         // The central tower is also a hull target after the flagship is stripped.
+        if self.class == super::EnemyClass::Frigate
+            && self.works_stage() == 0
+            && let Some(span) = footprint(a, b, self.body.pos, 3.25)
+        {
+            visit(
+                span,
+                p.deck + super::FRIGATE_AERIAL - 2.4,
+                p.deck + super::FRIGATE_AERIAL,
+                ShipPart::Tower,
+            );
+        }
         if let Some(span) = footprint(a, b, self.body.pos, p.hull.radius * 0.67) {
             let tiers = if self.class.is_flagship() { 3.5 } else { 2.6 };
             visit(span, p.deck, p.deck + tiers * p.gun_scale, ShipPart::Tower);
@@ -607,6 +632,7 @@ enum Contact {
     Feature(usize, usize),
     /// A piece of ice, by its index among the battle's icebergs.
     Ice(usize),
+    Mine(usize),
     /// Her hull, or with `upperworks` the bridge and funnel standing above the deck.
     Player {
         upperworks: bool,
@@ -695,6 +721,7 @@ fn first_visible(
     ports: &[Port],
     landmarks: &[Landmark],
     ice: &[super::Iceberg],
+    mines: &[super::Mine],
     trees: bool,
 ) -> Option<(f32, Contact)> {
     let hit = |span: Option<(f32, f32)>, bottom: f32, top: f32| {
@@ -743,6 +770,12 @@ fn first_visible(
         record(
             hit(footprint(eye.xz(), end.xz(), center, radius), 0., top),
             Contact::Ice(i),
+        );
+    }
+    for (i, mine) in mines.iter().enumerate() {
+        record(
+            hit(footprint(eye.xz(), end.xz(), mine.body.pos, super::mines::TARGET_RADIUS), 0., super::mines::TOP),
+            Contact::Mine(i),
         );
     }
     for (i, port) in ports.iter().enumerate() {
@@ -803,7 +836,7 @@ impl WingGun {
                     continue;
                 }
                 let point = pos.extend(height).xzy();
-                if matches!(first_visible(eye, point, raiders, ports, landmarks, ice, true),
+                if matches!(first_visible(eye, point, raiders, ports, landmarks, ice, &[], true),
                     Some((_,Contact::Port(hit, object))) if hit == i && object == part)
                 {
                     nearest = Some(point);
@@ -855,6 +888,7 @@ impl Battle {
             &self.ports,
             &self.landmarks,
             &self.floe.icebergs,
+            &self.mines,
             false,
         );
         let mut sight = Sighting {
@@ -912,6 +946,7 @@ impl Battle {
                 &self.ports,
                 &self.landmarks,
                 &self.floe.icebergs,
+                &[],
                 true,
             )
             .map(|(_, contact)| contact)
@@ -1035,6 +1070,10 @@ impl Battle {
                 });
             }
             if friendly {
+                for (i, mine) in self.mines.iter().enumerate() {
+                    let span = footprint(a, b, mine.body.pos, super::mines::TARGET_RADIUS);
+                    consider(contact_time(span, 0., super::mines::TOP), Contact::Mine(i));
+                }
                 for (i, span) in self.moorings.crossings(a, b) {
                     consider(contact_time(Some(span), 0., MOORED_TOP), Contact::Moored(i));
                 }
@@ -1147,6 +1186,11 @@ impl Battle {
                     // A heavy shell throws up a column that reads from far off.
                     Contact::Water if shot.battery == Battery::Heavy => EffectKind::Column,
                     Contact::Water => EffectKind::Splash,
+                    Contact::Mine(i) => {
+                        let mine = self.mines.swap_remove(i);
+                        effect_at = mine.body.pos.extend(0.).xzy();
+                        EffectKind::MineBurst
+                    }
                     Contact::Ice(i) => {
                         self.floe.icebergs[i].strike(f32::from(damage), travel.xz());
                         EffectKind::Burst
@@ -1337,8 +1381,11 @@ impl Battle {
                                         age: 0.,
                                     });
                                 }
-                                if r.class == super::EnemyClass::Battleship {
-                                    // Her director stands in them, and her hull below.
+                                if matches!(
+                                    r.class,
+                                    super::EnemyClass::Battleship | super::EnemyClass::Frigate
+                                ) {
+                                    // Her director stands in the upperworks with its own berth.
                                     if struck.impact.opened() {
                                         r.disable_director();
                                     }

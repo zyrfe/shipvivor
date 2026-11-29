@@ -132,7 +132,38 @@ impl Battle {
         &self.spotters
     }
 
-    pub(super) fn update_lookouts(&mut self, dt: f32, player: Vec2) {
+    pub(super) fn relay_range_fixes(&mut self, player: Vec2) -> usize {
+        use super::EnemyClass::{Battleship, Commodore, Cruiser, Destroyer, Parliament, Regent};
+        let stations: Vec<_> = self
+            .raiders
+            .iter()
+            .filter(|r| r.spotting())
+            .map(|r| r.body)
+            .collect();
+        for ship in &mut self.raiders {
+            let receives = matches!(
+                ship.class,
+                Destroyer | Cruiser | Battleship | Commodore | Parliament | Regent
+            ) && ship.vessel().powered()
+                && ship.guns().iter().any(|gun| gun.live());
+            ship.range_fix = None;
+            if receives {
+                ship.range_fix = stations
+                    .iter()
+                    .map(|mast| (mast.pos.distance_squared(ship.body.pos), mast.id))
+                    .filter(|&(dist, _)| dist <= RADIO_RANGE * RADIO_RANGE)
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map(|(_, id)| id);
+            }
+            if ship.has_range_fix() {
+                ship.has_contact = true;
+                ship.last_sighting = Some(player);
+            }
+        }
+        stations.len()
+    }
+
+    pub(super) fn update_lookouts(&mut self, dt: f32, player: Vec2) -> usize {
         // Every base keeps a lookout from its tallest standing works, roused or not, and
         // its guns keep one while they stand. A sleeping yard that sights the ship is
         // roused, and stirs the stages before it.
@@ -223,21 +254,29 @@ impl Battle {
             .map(|p| p.roused && p.lookout().is_some() && hears_report(p.body.pos))
             .collect();
         for ship in &mut self.raiders {
-            ship.has_contact = !ship.class.is_merchant()
-                && (hears_report(ship.body.pos)
-                    || sees(
-                        ship.body.pos,
-                        ship.class.profile().deck + 7.,
-                        player,
-                        ship.class.lookout_range(),
-                        &self.ports,
-                        &self.landmarks,
-                        &self.floe.icebergs,
-                    ));
+            let sight = || {
+                sees(
+                    ship.body.pos,
+                    ship.class.profile().deck + 7.,
+                    player,
+                    ship.class.lookout_range(),
+                    &self.ports,
+                    &self.landmarks,
+                    &self.floe.icebergs,
+                )
+            };
+            // A plotting frigate must see the fall of shot for herself. Hearing a
+            // shore report or another frigate cannot pass a fix on round a headland.
+            let heard = !ship.class.is_merchant() && hears_report(ship.body.pos);
+            let observing = ship.spotter_operational();
+            let seen = !ship.class.is_merchant() && (observing || !heard) && sight();
+            ship.reporting_fix = observing && seen;
+            ship.has_contact = heard || seen;
             if ship.has_contact {
                 ship.last_sighting = Some(player);
             }
         }
+        let plotting_frigates = self.relay_range_fixes(player);
         self.signal_squadrons(player);
         // A heavy battery has her through its own rangefinder, which sees as far as its
         // guns reach, or by its base's word. A floatplane reporting her, or another base's
@@ -294,6 +333,7 @@ impl Battle {
                 }
             }
         }
+        plotting_frigates
     }
 
     /// Rouse each stage whose turn has come: every base of the stage before it is
@@ -370,6 +410,102 @@ mod tests {
         let mut battle = Battle::for_chart(1000., &chart);
         battle.raiders.clear();
         battle
+    }
+
+    #[test]
+    fn a_frigate_cannot_range_the_guns_on_a_secondhand_sighting() {
+        let mut battle = open_sector();
+        battle.spotters[0].phase = 0.;
+        let player = Vec2::new(0., -670.);
+        let observer = Vec2::new(900., -230.);
+        battle.spawn(EnemyClass::Frigate, observer, player);
+        battle.spawn(EnemyClass::Cruiser, observer + Vec2::Y * 48., player);
+        battle.update_lookouts(0., player);
+        assert!(battle.spotters[0].reporting);
+        assert!(battle.raiders[0].has_contact && battle.raiders[0].spotter_operational());
+        assert!(!battle.raiders[0].spotting());
+        assert!(!battle.raiders[1].has_range_fix());
+    }
+
+    #[test]
+    fn only_a_live_frigates_own_fix_extends_the_fleets_main_gunfire() {
+        use crate::{Aim, Battery, EnemyClass::*, Hull, MainShell, Orders, projectile::FlightPath};
+        use glam::{Vec3, Vec3Swizzles};
+        let mut battle = open_sector();
+        let player = Vec2::splat(4000.);
+        battle.spawn(Cruiser, player - Vec2::Y * 530., player);
+        battle.spawn(Frigate, player + Vec2::X * 170., player);
+        battle.spawn(Frigate, player - Vec2::X * 160., player);
+        // One fleet gunship out of radio range, and a patrol boat still in it.
+        battle.spawn(Destroyer, player + Vec2::Y * 1600., player);
+        battle.spawn(Patrol, player + Vec2::X * 130., player);
+        let fire_cruiser = |b: &mut Battle| {
+            b.shots.clear();
+            for _ in 0..100 {
+                b.raiders[0].fire_guns(
+                    0.1,
+                    player,
+                    Vec2::ZERO,
+                    &mut b.shots,
+                    &mut b.effects,
+                    &mut b.serial,
+                );
+            }
+            b.shots.iter().any(|s| s.battery == Battery::Raider)
+        };
+        battle.update_lookouts(0.1, player);
+        assert!(battle.raiders[1].spotting() && battle.raiders[2].spotting());
+        assert_eq!(
+            battle.raiders[0].plotting_frigate(),
+            Some(battle.raiders[2].body.id)
+        );
+        assert!(battle.raiders[0].bears_on(player));
+        let reach = battle.raiders[0].main_reach();
+        assert!(reach > Cruiser.reach() && fire_cruiser(&mut battle));
+        assert_eq!(battle.raiders[3].main_reach(), Destroyer.reach());
+        assert_eq!(battle.raiders[4].main_reach(), Patrol.reach());
+
+        battle.raiders[2].disable_director();
+        battle.update_lookouts(0.1, player);
+        assert!(!battle.raiders[2].spotting());
+        assert_eq!(
+            battle.raiders[0].plotting_frigate(),
+            Some(battle.raiders[1].body.id)
+        );
+        assert_eq!(battle.raiders[0].main_reach(), reach);
+        assert!(fire_cruiser(&mut battle));
+
+        // A main round at the visible array, high above the bridge, leaves her afloat
+        // but ends the fix in the same simulation step as the impact.
+        let top = battle.raiders[1]
+            .body
+            .pos
+            .extend(Frigate.profile().deck + crate::FRIGATE_AERIAL - 1.2)
+            .xzy();
+        FlightPath::main(top + Vec3::X * 50., top, MainShell::STOCK)
+            .unwrap()
+            .launch(
+                &mut battle.shots,
+                &mut battle.effects,
+                &mut battle.serial,
+                Battery::Main,
+                20,
+            );
+        let orders = Orders {
+            player,
+            heading: 0.,
+            speed: 0.,
+            hull: Hull::CRUISER,
+            aim: Aim::Hold,
+            reload: 6.,
+            shell: MainShell::STOCK,
+        };
+        battle.step(0.45, &orders);
+        assert!(battle.raiders[1].afloat());
+        assert!(!battle.raiders[1].spotter_operational());
+        assert_eq!(battle.raiders[0].main_reach(), Cruiser.reach());
+        assert!(!battle.raiders[0].bears_on(player));
+        assert!(!fire_cruiser(&mut battle));
     }
 
     /// Three bases far apart, one to a stage, the first nearest the origin.

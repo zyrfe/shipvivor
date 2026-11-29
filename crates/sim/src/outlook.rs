@@ -99,6 +99,8 @@ const HELD: (f32, f32) = (0.25, 0.35);
 fn toughness(class: EnemyClass) -> Toughness {
     let (damage, least, plate, held) = match class {
         Patrol => (4., 1., 2., HELD),
+        Minelayer | Frigate => (12., 2., 2., HELD),
+        EscortCarrier => (32., 3., 2., HELD),
         TorpedoBoat => (3., 1., 2., HELD),
         Destroyer => (14.5, 3., 2., HELD),
         Cruiser => (22.5, 3.3, 2., HELD),
@@ -140,6 +142,8 @@ fn hits_to_sink(class: EnemyClass, round: Round, damage: f32) -> f32 {
 fn aim(class: EnemyClass) -> f32 {
     match class {
         TorpedoBoat => 0.4,
+        Frigate | Minelayer => 0.65,
+        EscortCarrier => 0.85,
         Patrol => 0.5,
         Destroyer => 0.65,
         Cruiser => 0.75,
@@ -297,6 +301,7 @@ impl Her {
 
     /// Damage a second a ship of `class` does her in round `round`.
     fn threat(&self, class: EnemyClass, round: usize) -> f32 {
+        if class == EscortCarrier { return 2. * TORPEDO_BOAT; }
         if class == TorpedoBoat {
             return TORPEDO_BOAT;
         }
@@ -307,7 +312,7 @@ impl Her {
         let main = barrels * f32::from(p.damage()) * self.felt(calibre, TURNED.0) / p.reload();
         let (secondary, bore) = ENEMY_SECONDARY;
         let secondaries = enemy_secondary_pairs(class) * secondary * self.felt(bore, TURNED.0);
-        (main + secondaries) * ENEMY_AIM
+        (main + secondaries) * ENEMY_AIM + if class == Minelayer { TORPEDO_BOAT * 0.5 } else { 0. }
     }
 
     /// Share of a round `calibre` inches across that tells on her: a light round stings,
@@ -801,8 +806,8 @@ pub fn moored(exit: &Exit) -> Vec<(EnemyClass, usize)> {
         Parliament => 8,
         Commodore => 7,
         Battleship => 6,
-        Cruiser => 5,
-        Destroyer => 4,
+        Cruiser | EscortCarrier => 5,
+        Destroyer | Minelayer | Frigate => 4,
         Patrol => 3,
         TorpedoBoat => 2,
         Freighter | Tanker | AmmoShip => 1,

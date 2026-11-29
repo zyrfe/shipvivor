@@ -47,6 +47,8 @@ fn dim() -> Color {
 /// many it sank, so a long one is worth far more than its ships one at a time.
 pub fn worth(class: EnemyClass) -> u32 {
     match class {
+        EnemyClass::Frigate | EnemyClass::Minelayer => 250,
+        EnemyClass::EscortCarrier => 550,
         EnemyClass::Coaster => 50,
         EnemyClass::Patrol | EnemyClass::TorpedoBoat => 100,
         EnemyClass::Freighter | EnemyClass::Tanker | EnemyClass::AmmoShip => 150,

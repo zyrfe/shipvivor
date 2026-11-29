@@ -591,8 +591,16 @@ fn turned(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
+pub(crate) fn menu_clock() -> Time<Virtual> {
+    // Menu tests step a whole berthing animation per update. Motion tests set a smaller step.
+    let mut clock = Time::<Virtual>::default();
+    clock.advance_by(std::time::Duration::from_secs(5));
+    clock
+}
+
 pub(crate) fn headless_game() -> App {
     let mut app = App::new();
+    app.insert_resource(menu_clock());
     app.init_resource::<Assets<Image>>()
         .add_plugins(GamePlugin)
         // Every run in a test sails the same waters.
@@ -4099,4 +4107,50 @@ fn a_chain_of_kills_is_cheered_once_with_a_call_as_long_as_the_chain() {
             Sound::Triumph,
         ]
     );
+}
+
+#[test]
+fn the_bridge_sounds_one_short_horn_for_three_dangerous_hulls() {
+    use shipvivor_acoustics::{SAMPLE_RATE, Sound};
+    use shipvivor_encounter::EnemyClass::{Cruiser, TorpedoBoat};
+    let mut app = headless_game();
+    let w = app.world_mut();
+    let mut mixer = w.resource::<sound::Soundboard>().claim().unwrap();
+    start_in_narrows(w);
+    let player = Vec2::splat(-6000.);
+    w.resource_mut::<PlayerHelm>().position = player;
+    let ids = [-45., 0., 45.].map(|x| {
+        w.resource_mut::<Encounter>()
+            .dev_spawn(
+                TorpedoBoat,
+                player + Vec2::new(x, -100.),
+                std::f32::consts::PI,
+                None,
+            )
+            .unwrap()
+    });
+    let mut audio = vec![[0.; 2]; (SAMPLE_RATE / 60) as usize];
+    let mut strokes = |world: &mut World, ticks| {
+        let mut count = 0;
+        let mut playing = false;
+        for _ in 0..ticks {
+            world.run_schedule(FixedUpdate);
+            mixer.render(&mut audio);
+            let audible = mixer.making(Sound::FleetWarning).0 != 0;
+            count += usize::from(audible && !playing);
+            playing = audible;
+        }
+        count
+    };
+    assert_eq!(strokes(w, 15), 0);
+    for id in &ids[..2] {
+        w.resource_mut::<Encounter>()
+            .dev_replace(*id, Cruiser, None)
+            .unwrap();
+    }
+    assert_eq!(strokes(w, 15), 0);
+    w.resource_mut::<Encounter>()
+        .dev_replace(ids[2], Cruiser, None)
+        .unwrap();
+    assert_eq!(strokes(w, 150), 1);
 }

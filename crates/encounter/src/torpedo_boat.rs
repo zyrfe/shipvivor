@@ -410,10 +410,12 @@ impl Battle {
         };
         // Without word of the ship, she searches as far as her last fix and no further.
         let lost = fix.is_none_or(|fix| !r.has_contact && fix.distance(at) < 60.);
-        // A run kept up too long is given up. With her tubes empty she has no run to
-        // give up, and stays out to harry the ship for as long as she has her.
+        // A spent boat can keep the ship occupied only while her gun can hurt it.
+        // Otherwise she runs back to her mooring for fresh torpedoes.
         let gave_up = run.torpedoes > 0 && run.run > RUN_LIMIT;
-        let homeward = run.homeward || recalled || gave_up || lost;
+        let spent = run.torpedoes == 0
+            && !(r.guns_working() && r.live_guns() > 0 && r.main_pierces());
+        let homeward = run.homeward || recalled || gave_up || spent || lost;
         let harrying = run.torpedoes == 0 || run.rerun > 0.;
         let mut standing_out = run.standing_out;
         let mut fired = None;

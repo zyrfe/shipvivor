@@ -94,7 +94,7 @@ fn crippled_raider_drifts_and_falls_silent_when_its_reserve_power_runs_out() {
     };
     // Its gun has 20 seconds of power after the engine stops, and nobody to restart it.
     let mut fired = [0, 0];
-    for tick in 0..60 * 45 {
+    for tick in 0..60 * 28 {
         assert_eq!(b.step(1. / 60., &orders).sunk, 0);
         fired[usize::from(tick > 60 * 21)] += b
             .effects
@@ -106,6 +106,11 @@ fn crippled_raider_drifts_and_falls_silent_when_its_reserve_power_runs_out() {
     assert_eq!(fired[1], 0);
     assert!(b.raiders[0].is_disabled());
     assert_ne!(b.raiders[0].body.pos, start);
+    let id = b.raiders[0].body.id;
+    assert!(b.raiders[0].ablaze());
+    let lost: u16 = (0..60 * 10).map(|_| b.step(1. / 60., &orders).sunk).sum();
+    assert_eq!(lost, 1, "the uncontrolled fire sinks her exactly once");
+    assert!(b.ship(id).is_none());
 }
 #[test]
 fn shell_sweeps_and_stops_at_first_contact() {

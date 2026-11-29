@@ -929,10 +929,11 @@ impl RunLog {
     /// they fall and rise again.
     fn airfields(&mut self, battle: &Encounter, helm: &PlayerHelm) {
         use shipvivor_encounter::PlaneKind;
-        let mut wings: Vec<usize> = (battle.warplanes().iter())
+        let mut wings: Vec<_> = (battle.warplanes().iter())
             .filter(|plane| !self.waters.warplanes.contains(&plane.body.id))
             .map(|plane| plane.base)
             .collect();
+        wings.sort_unstable();
         wings.dedup();
         for base in wings {
             let fresh = |kind: PlaneKind| {
@@ -942,14 +943,19 @@ impl RunLog {
                     .count()
             };
             let (bombers, torpedo) = (fresh(PlaneKind::Bomber), fresh(PlaneKind::Torpedo));
-            let place = whereabouts(helm, battle.ports()[base].body.pos);
-            self.write(
-                "airfield",
-                format!(
-                    "took off from base {}: {bombers} light bomber(s), {torpedo} torpedo plane(s) {place}",
-                    base + 1
-                ),
-            );
+            match base {
+                shipvivor_encounter::Airbase::Field(i) => {
+                    let place = whereabouts(helm, battle.ports()[i].body.pos);
+                    self.write("airfield", format!(
+                        "took off from base {}: {bombers} light bomber(s), {torpedo} torpedo plane(s) {place}", i + 1));
+                }
+                shipvivor_encounter::Airbase::Carrier(id) => {
+                    if let Some(ship) = battle.ship(id) {
+                        let place = whereabouts(helm, ship.body.pos);
+                        self.write("carrier", format!("{torpedo} torpedo plane(s) off the flight deck {place}"));
+                    }
+                }
+            }
         }
         for (base, port) in battle.ports().iter().enumerate() {
             let Some(field) = port.airfield() else {
@@ -1791,6 +1797,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Assets<Image>>()
             .add_plugins(crate::GamePlugin)
+            .insert_resource(crate::tests::menu_clock())
             .insert_resource(crate::state::ChartSeeds::fixed(4))
             .insert_resource(Logbook::in_memory())
             .add_plugins(TelemetryPlugin)

@@ -1,4 +1,5 @@
 //! Low-poly fleet fittings. Static deckwork and each moving gun use one mesh apiece.
+mod carrier;
 use crate::scene::{Facets, fittings};
 use EnemyClass::*;
 use bevy::prelude::*;
@@ -23,6 +24,47 @@ const COASTER_MAST: (f32, f32) = (-2.2, 2.7);
 const PATROL_STAFF: (f32, f32) = (5.5, 2.4);
 /// A torpedo boat wears hers on a short staff right aft, over the tube's breech.
 const TORPEDO_BOAT_STAFF: (f32, f32) = (5.1, 1.9);
+
+/// The scarlet casing, split at its dark flange, with blunt ivory-capped horns that
+/// break the silhouette above white water. Both the tender's racks and the sea use it.
+pub fn floating_mine() -> Mesh {
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    let mut m = Facets::default();
+    let radius = shipvivor_encounter::MINE_RADIUS;
+    // Give the painted casing a red shadow side even when she is directly in the
+    // sun glitter. The dark shells of the horns read against foam, their cream
+    // tips against the troughs, without a marker floating over the mine.
+    let shaded = Color::srgb_u8(175, 33, 27);
+    let lit = Color::srgb_u8(250, 75, 47);
+    let ivory = Color::srgb_u8(255, 225, 161);
+    let key = Vec3::new(-0.48, 0.82, -0.32).normalize();
+    let ring = |latitude: f32, slice: usize| {
+        let (s, c) = (TAU * slice as f32 / 16.).sin_cos();
+        let (y, r) = latitude.sin_cos();
+        Vec3::new(c * r, y, s * r) * radius
+    };
+    for band in 0..10 {
+        let a = -FRAC_PI_2 + band as f32 * PI / 10.;
+        let b = a + PI / 10.;
+        for i in 0..16 {
+            let face = [ring(a, i), ring(b, i), ring(b, i + 1), ring(a, i + 1)];
+            let normal = (face[0] + face[2]).normalize();
+            let light = (0.34 + 0.66 * normal.dot(key)).clamp(0., 1.);
+            m.quad(face, shaded.mix(&lit, light));
+        }
+    }
+    m.tube(-Vec3::Y * 0.09, Vec3::Y * 0.09, radius + 0.035, radius + 0.035, IRON);
+    for i in 0..8 {
+        let yaw = i as f32 * TAU / 8.;
+        let rise = if i % 2 == 0 { 0.23 } else { 0.94 };
+        let axis = Vec3::new(yaw.cos(), rise, yaw.sin()).normalize();
+        m.tube(axis * (radius - 0.12), axis * (radius + 0.67), 0.23, 0.16, IRON);
+        m.tube(axis * (radius + 0.61), axis * (radius + 0.93), 0.21, 0.17, ivory);
+    }
+    m.tube(Vec3::Y * (radius - 0.08), Vec3::Y * (radius + 0.45), 0.23, 0.18, IRON);
+    m.tube(Vec3::Y * (radius + 0.42), Vec3::Y * (radius + 0.68), 0.21, 0.17, ivory);
+    m.finish()
+}
 
 /// What fire leaves of paint: the colour a wrecked ship's upperworks burn down to.
 const SOOT: Color = Color::srgb(0.085, 0.08, 0.075);
@@ -138,6 +180,8 @@ pub fn ensigns(class: EnemyClass) -> Vec<(Vec3, f32)> {
     let mut flags = vec![if class == Patrol {
         let (aft, height) = PATROL_STAFF;
         (Vec3::new(0., d + height - 0.05, aft), 0.42 * s)
+    } else if class == EscortCarrier {
+        (Vec3::new(4.5, carrier::MASTHEAD, -3.), 0.65)
     } else if class == Coaster {
         let (aft, height) = COASTER_MAST;
         (Vec3::new(0., d + height - 0.05, aft), 0.3)
@@ -164,8 +208,10 @@ fn stacks(class: EnemyClass) -> &'static [f32] {
         Tanker => &[12.2],
         // Just abaft her bridge, between her fore and after holds.
         AmmoShip => &[2.6],
-        Coaster | TorpedoBoat => &[],
+        Minelayer => &[-3.8],
+        Coaster | TorpedoBoat | EscortCarrier => &[],
         Patrol => &[2.7],
+        Frigate => &[4.7],
         // One funnel between the bridge and the after gun.
         Destroyer => &[2.3],
         Cruiser => &[3.0, 5.35],
@@ -193,6 +239,7 @@ pub fn funnels(class: EnemyClass) -> Vec<(Vec3, f32)> {
     let p = class.profile();
     let (d, s) = (p.deck, p.gun_scale);
     match class {
+        EscortCarrier => vec![(Vec3::new(4.65, 9.15, 1.5), 1.)],
         Coaster => vec![(Vec3::new(0., d + 1.21, 2.8), 0.4)],
         TorpedoBoat => vec![(Vec3::new(0., d + 1.36, 0.42), 0.52)],
         _ => stacks(class)
@@ -255,6 +302,10 @@ pub fn colours_aloft(class: EnemyClass) -> bool {
 }
 
 fn upperworks_into(m: &mut Metal, class: EnemyClass, stage: u8) {
+    if class == EscortCarrier {
+        carrier::island(m, stage);
+        return;
+    }
     let p = class.profile();
     let v = Vec3::new;
     let d = p.deck;
@@ -426,8 +477,54 @@ fn upperworks_into(m: &mut Metal, class: EnemyClass, stage: u8) {
     if class.is_flagship() {
         flagship_works(m, class, stage);
     }
+    if class == Frigate {
+        frigate_aerial(m, d, stage);
+    }
     if class == Regent {
         regent_works(m, stage);
+    }
+}
+
+/// A tall tripod and a broad open radar mattress. Its orange rim reads against
+/// cloud; the dark ribs and the pale diagonal braces read against open sky.
+fn frigate_aerial(m: &mut Metal, deck: f32, stage: u8) {
+    let top = deck + shipvivor_encounter::FRIGATE_AERIAL;
+    let head = Vec3::new(0., top - 2.4, 0.);
+    let foot = |x, z| Vec3::new(x, deck + 1.2, z);
+    for (x, z) in [(-1.5, 1.4), (1.5, 1.4), (0., -1.6)] {
+        let base = foot(x, z);
+        let end = if stage == 0 {
+            head
+        } else {
+            base.lerp(head, if stage == 1 { 0.42 } else { 0.18 })
+        };
+        m.0.tube(
+            base,
+            end,
+            0.18,
+            0.12,
+            scorched(PALE, f32::from(stage) * 0.45),
+        );
+    }
+    if stage != 0 {
+        return;
+    }
+    let at = |x, y| Vec3::new(x, head.y + y, 0.45 * x);
+    for y in [0., 2.4] {
+        m.0.tube(at(-3., y), at(3., y), 0.20, 0.20, GOLD);
+    }
+    for x in [-3., -1.5, 0., 1.5, 3.] {
+        m.0.tube(at(x, 0.), at(x, 2.4), 0.13, 0.13, IRON);
+    }
+    for x in [-3., 0.] {
+        m.0.tube(at(x, 0.), at(x + 3., 2.4), 0.10, 0.10, PALE);
+        m.0.tube(at(x, 2.4), at(x + 3., 0.), 0.10, 0.10, PALE);
+    }
+    for z in [-1.1, 1.1] {
+        let back = Vec3::new(0., head.y + 1.2, z);
+        for x in [-3., 3.] {
+            m.0.tube(back, at(x, 1.2), 0.10, 0.10, STEEL);
+        }
     }
 }
 
@@ -589,6 +686,10 @@ fn quarterdeck(m: &mut Metal, class: EnemyClass) {
 }
 
 fn deckwork_into(m: &mut Metal, class: EnemyClass) {
+    if class == EscortCarrier {
+        carrier::flight_deck(m);
+        return;
+    }
     let p = class.profile();
     let v = Vec3::new;
     let d = p.deck;
@@ -646,6 +747,20 @@ fn deckwork_into(m: &mut Metal, class: EnemyClass) {
         // Her derrick, right aft.
         m.tier(v(0., d, 11.8), v(0.35, 6.6, 0.35), 1., GOLD, GOLD);
         m.tier(v(0., d + 6.3, 9.4), v(0.36, 0.32, 5.1), 1., GOLD, GOLD);
+    }
+    if class == Minelayer {
+        // Twin open mine racks run to a squared-off stern gate, with room to see the
+        // red casings disappear from their cradles as she lays the string.
+        for side in [-1., 1.] {
+            for x in [0.53, 1.64] {
+                m.0.tube(v(side * x, d + 0.27, 2.5), v(side * x, d + 0.27, 11.8), 0.10, 0.10, IRON);
+            }
+            let foot = v(side * 1.78, d, 10.6);
+            let head = v(side * 1.78, d + 3.6, 9.8);
+            m.0.tube(foot, head, 0.17, 0.13, GOLD);
+            m.0.tube(v(side * 1.78, d, 8.7), head, 0.09, 0.09, IRON);
+        }
+        m.0.tube(v(-1.94, d + 3.6, 9.8), v(1.94, d + 3.6, 9.8), 0.16, 0.16, GOLD);
     }
     if class == Tanker {
         tanker_deck(m, class);

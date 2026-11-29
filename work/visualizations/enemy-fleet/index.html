@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Enemy fleet playtest · Shipvivor</title>
+  <style>
+    :root { color-scheme: dark; background: #0d1a20; color: #edeadf; font: 17px/1.55 "Atkinson Hyperlegible Next", system-ui, sans-serif; }
+    body { margin: 0; }
+    main { max-width: 66rem; margin: 0 auto; padding: 2.5rem clamp(1rem, 4vw, 3rem) 4rem; }
+    h1, h2 { margin: 0 0 .5rem; line-height: 1.12; }
+    h1 { font-size: clamp(2.1rem, 6vw, 4rem); }
+    h2 { font-size: 1.55rem; color: #f2c772; }
+    p { margin: .5rem 0 1rem; max-width: 68ch; }
+    a { color: #91d8d2; text-underline-offset: .16em; }
+    video { display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: #10191b; }
+    audio { width: min(100%, 23rem); }
+    table { width: 100%; border-collapse: collapse; }
+    td, th { text-align: left; vertical-align: top; padding: .65rem .65rem .65rem 0; border-bottom: 1px solid #34454b; }
+    tbody th { color: #bcd2d3; min-width: 5rem; }
+    section { margin-top: 2.4rem; }
+    .pair { display: grid; gap: 1.8rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); }
+    .pair section { min-width: 0; }
+    .caption { font-size: .92rem; color: #bbc8ca; }
+    .refs { padding-top: 1.2rem; border-top: 1px solid #34454b; font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Enemy fleet playtest</h1>
+  <p>Three specialist ships join the Crown Deep screen. The clips below use the game renderer, sea and combat simulation.</p>
+  <section aria-labelledby="mixed">
+    <h2 id="mixed">Crown Deep</h2>
+    <video src="mixed-screen.mp4" controls playsinline preload="metadata" aria-label="The revised Crown Deep screen"></video>
+    <p class="caption">Nine ships, seen from the same camera as the earlier screen. Four cruisers and two destroyers sail with the three new hulls. <a href="original-screen.mp4">Watch the earlier screen</a>.</p>
+  </section>
+  <div class="pair">
+    <section aria-labelledby="mine">
+      <h2 id="mine">Minelayer</h2>
+      <video src="mines.mp4" controls playsinline preload="metadata" aria-label="Red mines bobbing in the whitecaps"></video>
+      <p>Look for the dark red spheres and their bright prongs above the whitecaps. You can steer through a gap, shoot a mine clear, or hit the laying gear before the next one drops.</p>
+    </section>
+    <section aria-labelledby="carrier">
+      <h2 id="carrier">Escort carrier</h2>
+      <video src="carrier.mp4" controls playsinline preload="metadata" aria-label="Deck launch, torpedo drop and crossing wake"></video>
+      <p>Follow the first bomber from the deck to its drop at about 17 seconds. It banks away and a fork of white water marks the approaching torpedo. Surviving bombers can land and rearm.</p>
+    </section>
+  </div>
+  <section aria-labelledby="frigate">
+    <h2 id="frigate">Spotting frigate</h2>
+    <video src="frigate-comparison.mp4" controls playsinline preload="metadata" aria-label="Two synchronized views of a cruiser with and without its spotter"></video>
+    <p>The mint chevrons travel from the frigate to the cruiser using its range fix. Both cruisers fire at 568 m. The top view loses its frigate at 8 seconds. At 10.4 seconds only the lower cruiser fires again, at 537 m. Its unaided range is 455 m. <a href="frigate.mp4">Watch at normal game scale</a>.</p>
+  </section>
+  <section aria-labelledby="damage">
+    <h2 id="damage">Damage control and withdrawal</h2>
+    <video src="fire-outcomes.mp4" controls playsinline preload="metadata" aria-label="Side-by-side footage of one destroyer saving the ship and another foundering"></video>
+    <p class="caption">Two destroyers after a hit, shown at game speed. The left take begins four seconds after ignition at 55% hull integrity. The right begins 26 seconds after ignition at 41.5%. Watch the flames on deck and the stern at the waterline.</p>
+    <table aria-label="Results from matched 30 Hz encounter simulations">
+      <tbody>
+        <tr><th scope="row">Fire</th><td>One destroyer contained its fire in 10 seconds and was still afloat at 48 seconds. Its more badly damaged counterpart burned for 32 seconds and sank. Watch the <a href="fire-contained.mp4">fire go out</a> or the <a href="fire-sinking.mp4">full sinking sequence</a>.</td></tr>
+        <tr><th scope="row">Withdrawal</th><td>A patrol boat started 200 m away in both encounters. After 30 seconds it had closed to 47 m against light plating. Against plating its gun could no longer penetrate, it opened the range to 308 m.</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section aria-labelledby="horn">
+    <h2 id="horn">Bridge horn</h2>
+    <audio src="bridge-horn.wav" controls preload="metadata" aria-label="Short fleet warning horn"></audio>
+    <p>Three ships with working guns and a clear, damaging shot sound one warning. The same three cruisers behind a headland stay quiet. The horn rearms after eight seconds below the threshold.</p>
+  </section>
+  <section aria-labelledby="checks">
+    <h2 id="checks">Verification</h2>
+    <p>The release build and all 277 encounter tests passed. Across the workspace, 708 tests passed, one was ignored, and the pre-existing bilge-pump preview test failed. That test expects 40% and 31% where the pump formula displays 31% and 21%.</p>
+  </section>
+  <p class="refs">The visual comparisons used matched Shipvivor recordings. For the carrier reference, see the publisher’s <a href="https://wiki.worldofwarships.com/Ship%3ATranscript_of_Video_%22How_It_Works%3A_New_Carriers_Gameplay%22">World of Warships carrier walkthrough transcript</a>.</p>
+</main>
+</body>
+</html>

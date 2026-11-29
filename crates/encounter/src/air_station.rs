@@ -92,6 +92,10 @@ impl Transit {
         }
     }
 
+    pub(super) fn destination(&self) -> Vec2 {
+        self.points[3]
+    }
+
     /// Where it is after `dt` more seconds, which way it is going, and how far along.
     pub(super) fn step(&mut self, dt: f32) -> (Vec2, Vec2, f32) {
         self.elapsed += dt;

@@ -207,6 +207,7 @@ struct Countdown {
 /// and where each aircraft was.
 #[derive(Default)]
 pub struct Surroundings {
+    fleet: crate::alert::FleetWatch,
     ambience: Ambience,
     order: Option<f32>,
     klaxon: Klaxon,
@@ -401,6 +402,7 @@ pub fn report(
         struck.clear();
         around.order = None;
         around.klaxon = Klaxon::default();
+        around.fleet = Default::default();
         around.countdown = Countdown::default();
         around.torpedoes.clear();
         around.alarmed.clear();
@@ -412,6 +414,10 @@ pub fn report(
         *chain = Chain::default();
         around.engines.clear();
         around.mending = 0.;
+    }
+    let threats = battle.threatening_ships(helm.position, crate::alert::FleetWatch::GROUP_SIZE);
+    if around.fleet.warn(voyage, threats) {
+        board.emit(Sound::FleetWarning, bridge, u64::from(voyage.to_bits()));
     }
     if around.order.is_some_and(|last| last != ordered) {
         board.cues.send(Cue::Emit {
@@ -643,7 +649,7 @@ pub fn report(
             // A factory crumbles. The gantry takes the whole yard down with it.
             EffectKind::Demolition { dock: false } => Sound::BrickFall,
             EffectKind::Demolition { dock: true } => Sound::Ruin,
-            EffectKind::Torpedoed => Sound::Torpedoed,
+            EffectKind::Torpedoed | EffectKind::MineBurst => Sound::Torpedoed,
             // A slab off an ice shelf comes apart like a glacier's front. Lesser ice cracks.
             EffectKind::Shatter(radius) if radius >= 19 => Sound::Calving,
             EffectKind::Shatter(_) => Sound::IceCrack,

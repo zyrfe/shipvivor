@@ -171,6 +171,21 @@ impl Battle {
             d += LAND_STEP;
         }
         let b = a + line.dir * stop;
+        self.mines.retain(|mine| {
+            let Some((enter, leave)) = super::footprint(a, b, mine.body.pos, super::mines::TARGET_RADIUS) else {
+                return true;
+            };
+            if line.at(enter * stop).y.min(line.at(leave * stop).y) > super::mines::TOP {
+                return true;
+            }
+            self.effects.push(Effect {
+                body: body(&mut self.serial, mine.body.pos, mine.body.heading),
+                height: 0.,
+                kind: EffectKind::MineBurst,
+                age: 0.,
+            });
+            false
+        });
         // Every ship it passes through, nearest first.
         let mut through: Vec<(usize, f32, f32)> = (self.raiders.iter().enumerate())
             .filter(|(_, r)| r.afloat())

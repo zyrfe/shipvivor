@@ -130,9 +130,10 @@ fn precedence(class: EnemyClass, weight: Weight) -> (u8, Weight) {
         EnemyClass::Parliament => 8,
         EnemyClass::Commodore => 7,
         EnemyClass::Battleship => 6,
-        EnemyClass::Cruiser => 5,
+        EnemyClass::Cruiser | EnemyClass::EscortCarrier => 5,
         EnemyClass::Destroyer => 4,
-        EnemyClass::Patrol => 3,
+        EnemyClass::Frigate => 3,
+        EnemyClass::Patrol | EnemyClass::Minelayer => 3,
         EnemyClass::TorpedoBoat => 2,
         EnemyClass::Freighter | EnemyClass::Coaster | EnemyClass::Tanker | EnemyClass::AmmoShip => 1,
     };
@@ -143,7 +144,7 @@ fn precedence(class: EnemyClass, weight: Weight) -> (u8, Weight) {
 /// Regent keeps her own stand-off, and her line forms on her.
 pub fn line_range(class: EnemyClass) -> f32 {
     let p = class.profile();
-    if class == EnemyClass::Regent {
+    if matches!(class, EnemyClass::Regent | EnemyClass::EscortCarrier) {
         p.stand_off()
     } else {
         LINE_RANGE * p.range()
@@ -237,7 +238,10 @@ impl Battle {
         for squadron in &mut squadrons {
             let find = |id: u64| self.raiders.iter().position(|r| r.body.id == id);
             squadron.ships.retain(|&id| {
-                find(id).is_some_and(|i| self.raiders[i].afloat() && !self.raiders[i].is_disabled())
+                find(id).is_some_and(|i| {
+                    let ship = &self.raiders[i];
+                    ship.afloat() && !ship.is_disabled() && !ship.should_withdraw()
+                })
             });
             if squadron.ships.len() < 2 {
                 continue;

@@ -2096,13 +2096,14 @@ fn distant_shore() -> Mesh {
 }
 
 pub fn place_ship(
+    berthing: Res<crate::dockyard::Berthing>,
     run: Res<Campaign>,
     helm: Res<PlayerHelm>,
     sea: Res<Sea>,
     mut ship: Single<&mut Transform, With<Ship>>,
 ) {
     if matches!(run.screen(), crate::state::Screen::Drydock(_)) {
-        **ship = Transform::from_translation(crate::dockyard::BERTH);
+        **ship = berthing.ship_pose(run.ship.design().length());
         return;
     }
     let heel = helm.rudder * (helm.speed / Helm::FULL_AHEAD) * 0.055;

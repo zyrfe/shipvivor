@@ -206,6 +206,23 @@ fn a_boat_makes_two_runs_to_her_beam_twenty_seconds_apart_and_each_torpedo_flood
 }
 
 #[test]
+fn empty_tubes_and_a_gun_that_cannot_pierce_send_a_boat_home_to_reload() {
+    let mut b = sector(&[(Vec2::new(0., -1000.), 0)]);
+    let mut at = orders(Vec2::new(520., -1000.), 0., 0.);
+    sail(&mut b, &mut at, FIRST_RUN + 12.);
+    assert!(boats(&b).all(|r| r.moored_at().is_none() && r.has_contact));
+    for boat in &mut b.raiders {
+        boat.attack.as_mut().unwrap().torpedoes = 0;
+    }
+    b.side_plate = [8.; 2];
+    b.step(DT, &at);
+    for boat in boats(&b) {
+        let run = boat.attack.as_ref().unwrap();
+        assert!(run.homeward && run.goal == run.mooring);
+    }
+}
+
+#[test]
 fn spent_she_harries_the_ship_until_she_loses_her_then_reloads_at_the_mooring_and_comes_again() {
     let mut b = sector(&[(Vec2::new(0., -1000.), 0)]);
     let base = b.ports[0].body.pos;

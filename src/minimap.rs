@@ -824,8 +824,8 @@ impl<'a> Chart<'a> {
                     | EnemyClass::Tanker
                     | EnemyClass::AmmoShip
                     | EnemyClass::Patrol => 2.,
-                    EnemyClass::Destroyer => 3.,
-                    EnemyClass::Cruiser => 4.,
+                    EnemyClass::Destroyer | EnemyClass::Frigate | EnemyClass::Minelayer => 3.,
+                    EnemyClass::Cruiser | EnemyClass::EscortCarrier => 4.,
                     EnemyClass::Battleship
                     | EnemyClass::Commodore
                     | EnemyClass::Parliament
