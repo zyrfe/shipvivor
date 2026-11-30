@@ -120,7 +120,7 @@ impl AaMount {
 /// An enemy aircraft the guns can engage: where it is and where it is heading.
 struct Quarry {
     at: Vec3,
-    way: Vec2,
+    way: Vec3,
 }
 
 impl Battle {
@@ -155,7 +155,7 @@ impl Battle {
             .and_then(|station| station.aircraft.as_ref())
             .map(|plane| Quarry {
                 at: plane.position_3d(),
-                way: plane.way,
+                way: plane.way.extend(0.).xzy(),
             });
         let spotters = self
             .spotters
@@ -163,15 +163,15 @@ impl Battle {
             .filter(|plane| plane.airborne())
             .map(|plane| Quarry {
                 at: plane.position_3d(),
-                way: plane.way,
+                way: plane.way.extend(0.).xzy(),
             });
         let harriers = self.harriers.iter().map(|plane| Quarry {
             at: plane.position_3d(),
-            way: plane.way,
+            way: plane.way.extend(0.).xzy(),
         });
         let warplanes = self.warplanes.iter().map(|plane| Quarry {
             at: plane.position_3d(),
-            way: plane.way,
+            way: plane.way.extend(plane.vertical_speed).xzy(),
         });
         // Aircraft rolling out or taking off are in reach of the AA as well.
         let rolling = self
@@ -182,7 +182,7 @@ impl Battle {
             .filter(|taxi| !taxi.sheltered())
             .map(|taxi| Quarry {
                 at: taxi.position_3d(),
-                way: taxi.velocity(),
+                way: taxi.velocity().extend(0.).xzy(),
             });
         raid.into_iter()
             .chain(spotters)
@@ -248,7 +248,7 @@ impl Battle {
             let mut aim = target.at;
             for _ in 0..3 {
                 let flight = aim.xz().distance(pivot.xz()) / speed;
-                aim = target.at + (target.way * flight).extend(0.).xzy();
+                aim = target.at + target.way * flight;
             }
             let offset = aim - pivot;
             let bearing = shipvivor_compass::heading(offset.xz()) - orders.heading;

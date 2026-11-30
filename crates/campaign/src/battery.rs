@@ -136,6 +136,10 @@ impl ShipBeam {
             Self::UltraHeavyBattleship => "Ultra b'ship",
         }
     }
+    /// Classes she has been rebuilt up past an escort.
+    pub const fn steps(self) -> u16 {
+        self as u16
+    }
     pub fn next(self) -> Option<Self> {
         match self {
             Self::Escort => Some(Self::HeavyCruiser),

@@ -87,7 +87,10 @@ impl Design {
     /// and sections, but one main gun forward with an empty bay aft where the cruiser
     /// mounts her second, tubes in the bow, amidships and the stern, and a second engine
     /// under the fore turret so one hit cannot stop her. Her hull is a third again as
-    /// strong ([`Design::DESTROYER_TOUGHNESS`]) under [`Protection::HEAVY_DESTROYER`].
+    /// strong ([`Design::DESTROYER_TOUGHNESS`]) under [`Protection::HEAVY_DESTROYER`],
+    /// squat and beamy ([`Design::DESTROYER_BEAM`]): slower than the cruiser for all her
+    /// power ([`Design::DESTROYER_SPEED`]), but she turns tighter
+    /// ([`Design::DESTROYER_TURN`]).
     pub fn heavy_destroyer() -> Self {
         let mut ship = Self::player(
             "Breakwater",
@@ -103,11 +106,22 @@ impl Design {
         );
         ship.toughness = Self::DESTROYER_TOUGHNESS;
         ship.hull_casemates = true;
+        ship.widen(ship.beam() * Self::DESTROYER_BEAM);
+        ship.speed_factor = Self::DESTROYER_SPEED;
+        ship.turn_factor = Self::DESTROYER_TURN;
         ship
     }
 
     /// The heavy destroyer's structure against the light cruiser's.
     pub const DESTROYER_TOUGHNESS: f32 = 1.3;
+    /// The heavy destroyer's beam against a cruiser's of the same class: squat and beamy.
+    pub const DESTROYER_BEAM: f32 = 1.15;
+    /// Her squat hull form's share of the speed her two engines would give a cruiser's
+    /// lines: as built she makes about seven-eighths of the light cruiser's speed.
+    pub const DESTROYER_SPEED: f32 = 0.75;
+    /// Her short, deep forefoot and big rudder turn her this much faster than a cruiser
+    /// of her length.
+    pub const DESTROYER_TURN: f32 = 1.35;
 
     /// A hull for the player: she founders once two thirds of her vital length is
     /// wrecked, mends at [`Design::BREAKWATER_REPAIR`] pace, leaks, and drives on her

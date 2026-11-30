@@ -1,4 +1,4 @@
-//! A shell in flight, heard from where it was when the sound left it.
+//! Shell rush and falling bomb whistles, heard from where the projectile was when the sound left it.
 //!
 //! A shell slower than sound is heard once, a little behind where it is. A shell faster
 //! than sound outruns its own noise: nothing is heard until the cone of its shock
@@ -37,6 +37,8 @@ pub(crate) struct Flight {
     position: Vec3,
     velocity: Vec3,
     weight: f32,
+    /// For a dive bomb, seconds from its last reported position to impact.
+    bomb_remaining: Option<f32>,
     /// Seconds of flight up to the last word from the game, and seconds since it.
     flown: f32,
     since: f32,
@@ -59,7 +61,8 @@ struct Wake {
     rush: Biquad,
     whistle: Biquad,
     lows: f32,
-    wobble: f32,
+    phase: f32,
+    hz: f32,
 }
 
 /// The shock of a shell's passing, for the mixer to sound.
@@ -80,13 +83,15 @@ impl Flight {
             rush: Biquad::band_pass(TONE, 0.6),
             whistle: Biquad::band_pass(TONE * WHISTLE.0, 5.),
             lows: 0.,
-            wobble: 0.,
+            phase: 0.,
+            hz: WOBBLE.0,
         };
         Self {
             serial,
             position,
             velocity,
             weight,
+            bomb_remaining: None,
             flown: 0.,
             since: 0.,
             coming: false,
@@ -94,6 +99,10 @@ impl Flight {
             rng: Rng::new(serial as u32 ^ 0x5E11),
             wakes: [wake; 2],
         }
+    }
+
+    pub fn whistle_until_impact(&mut self, remaining: f32) {
+        self.bomb_remaining = Some(remaining);
     }
 
     /// Word from the game that the shell is still in the air.
@@ -115,7 +124,7 @@ impl Flight {
         self.since += frames as f32 / RATE;
         // Past the last word the shell is carried on along its line. If it has in fact
         // landed, only what left it before then can still be on the way.
-        let silent = (self.since - STALE).max(0.);
+        let silent = (self.since - self.bomb_remaining.unwrap_or(STALE)).max(0.);
         let made = silent..=self.flown + self.since;
         let here = self.position + self.velocity * self.since;
         let apart = here - ears.position;
@@ -161,13 +170,21 @@ impl Flight {
                 wake.shift = (1. / squeeze.abs().max(1e-3)).clamp(SHIFT.0, SHIFT.1);
                 // A raised pitch is a wider band of noise, and is turned down to match.
                 // The sharp instant of the shock is the mixer's to sound.
-                let near = CLOSE / (CLOSE + air.speed * ago);
-                wake.gain = RUSH * self.weight * near * near / wake.shift.sqrt();
                 (wake.pan, wake.pole, wake.send) = (reaches.pan, reaches.pole, reaches.send);
-                let hz = (tone * wake.shift).clamp(40., 9000.);
-                wake.rush.retune(Biquad::band_pass(hz, 0.6));
-                wake.whistle
-                    .retune(Biquad::band_pass((hz * WHISTLE.0).min(12_000.), 5.));
+                if let Some(remaining) = self.bomb_remaining {
+                    // Hear the note the bomb was making when this sound left it.
+                    let fall_left = (remaining - self.since + ago).clamp(0., 0.45);
+                    wake.hz = (680. + 2600. * fall_left) * wake.shift;
+                    wake.gain = 0.6 * reaches.gains[1];
+                } else {
+                    let near = CLOSE / (CLOSE + air.speed * ago);
+                    wake.gain = RUSH * self.weight * near * near / wake.shift.sqrt();
+                    wake.hz = WOBBLE.0 * wake.shift;
+                    let hz = (tone * wake.shift).clamp(40., 9000.);
+                    wake.rush.retune(Biquad::band_pass(hz, 0.6));
+                    wake.whistle
+                        .retune(Biquad::band_pass((hz * WHISTLE.0).min(12_000.), 5.));
+                }
             }
             if from.gain < FAINT && wake.gain < FAINT {
                 continue;
@@ -184,10 +201,15 @@ impl Flight {
                 let k = n as f32 / frames as f32;
                 let glide = |a: f32, b: f32| a + (b - a) * k;
                 let noise = self.rng.noise();
-                wake.wobble = (wake.wobble + WOBBLE.0 * wake.shift / RATE).fract();
-                let beat = 1. + depth * (TAU * wake.wobble).sin();
-                let torn = wake.rush.run(noise) + WHISTLE.1 * wake.whistle.run(noise);
-                let x = glide(from.gain, wake.gain) * beat * torn;
+                wake.phase = (wake.phase + glide(from.hz, wake.hz) / RATE).fract();
+                let phase = TAU * wake.phase;
+                let sample = if self.bomb_remaining.is_some() {
+                    phase.sin() + 0.15 * (2. * phase).sin() + 0.08 * noise
+                } else {
+                    let beat = 1. + depth * phase.sin();
+                    beat * (wake.rush.run(noise) + WHISTLE.1 * wake.whistle.run(noise))
+                };
+                let x = glide(from.gain, wake.gain) * sample;
                 wake.lows += glide(from.pole, wake.pole) * (x - wake.lows);
                 let share = glide(from.send, wake.send);
                 for ear in 0..2 {

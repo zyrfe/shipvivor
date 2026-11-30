@@ -5,13 +5,21 @@
 //! home empty, lands and taxis back to its shelter to fuel again.
 use super::{FIELD_LEVEL, LIFT_OFF, PlaneKind, TOUCH_DOWN, Taxi};
 use crate::air_station::Transit;
-use crate::aviation::Bomb;
+use crate::aviation::{Bomb, BombLoad};
+use crate::projectile::luck;
 use crate::{Battle, Body, Effect, EffectKind, Events, LandmarkKind, TORPEDO_SPEED, intercept};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use shipvivor_compass::heading;
 
-/// Speed in the air: a light bomber, then a torpedo plane.
-const SPEED: [f32; 2] = [44., 40.];
+/// Horizontal cruising speeds in PlaneKind order.
+const SPEED: [f32; 3] = [44., 40., 38.];
+/// A high approach, then a near 45-degree descent to a single low release.
+const DIVE_HEIGHT: f32 = 92.;
+const DIVE_SLOPE: f32 = 0.95;
+const DIVE_RELEASE: f32 = 18.;
+const DIVE_LEAD: f32 = 16.;
+/// How quickly the plane brings its nose back up once the bomb is clear.
+const PULL_UP: f32 = 58.;
 /// Radians a second it turns, and how far it banks into a turn.
 const TURN: f32 = 0.75;
 const BANK: f32 = 0.9;
@@ -45,7 +53,7 @@ const SPREAD: f32 = 16.;
 const FINALS: f32 = 14.;
 const GLIDE: f32 = 0.11;
 /// What each kind takes from the AA before it goes down.
-pub(super) const STRENGTH: [u16; 2] = [6, 5];
+pub(super) const STRENGTH: [u16; 3] = [6, 5, 5];
 /// The most aircraft all the airfields keep in the air and on their way to it.
 pub(super) const MOST_ALOFT: usize = 8;
 
@@ -83,6 +91,7 @@ pub struct Warplane {
     pub altitude: f32,
     pub bank: f32,
     pub way: Vec2,
+    pub vertical_speed: f32,
     pub kind: PlaneKind,
     /// The field or ship this aircraft came from.
     pub base: Airbase,
@@ -102,6 +111,7 @@ impl Warplane {
             body: taxi.body,
             altitude: FIELD_LEVEL + 1.,
             bank: 0.,
+            vertical_speed: 0.,
             way: taxi.body.forward() * LIFT_OFF,
             kind,
             base: Airbase::Field(base),
@@ -117,6 +127,7 @@ impl Warplane {
             body,
             altitude: crate::carrier::DECK_HEIGHT + 0.8,
             bank: 0.,
+            vertical_speed: 0.,
             way: body.forward() * LIFT_OFF,
             kind: PlaneKind::Torpedo,
             base: Airbase::Carrier(carrier),
@@ -191,6 +202,7 @@ impl Battle {
         for n in 0..self.warplanes.len() {
             let clearance = self.air_clearance(self.warplanes[n].body.pos);
             let plane = &self.warplanes[n];
+            let previous_height = plane.altitude;
             let (approach, inbound, touchdown, level) = match plane.base {
                 Airbase::Field(i) => {
                     let Some(field) = self.ports[i].airfield.as_deref() else {
@@ -218,6 +230,7 @@ impl Battle {
                         plane.armed = false;
                         plane.leg = Leg::Divert;
                         plane.climb_toward(dt, 65_f32.max(clearance));
+                        plane.vertical_speed = (plane.altitude - previous_height) / dt.max(1e-6);
                         plane.fly(dt, plane.speed());
                         if plane.body.pos.distance_squared(player) > 1400_f32.powi(2) {
                             landed.push(n);
@@ -250,6 +263,7 @@ impl Battle {
                 Leg::Divert => unreachable!("a diverting plane leaves before turning for the deck"),
                 Leg::Climb => {
                     let cruise = match plane.kind {
+                        PlaneKind::DiveBomber => DIVE_HEIGHT,
                         PlaneKind::Bomber => BOMBER_HEIGHT,
                         PlaneKind::Torpedo => TORPEDO_HEIGHT,
                     };
@@ -262,6 +276,29 @@ impl Battle {
                     (plane.altitude >= cruise * 0.7).then_some(Leg::Inbound)
                 }
                 Leg::Inbound => match plane.kind {
+                    PlaneKind::DiveBomber => {
+                        // The error belongs to this sortie. Once committed, the mark
+                        // stays on the water and a change of helm can spoil the run.
+                        let id = plane.body.id;
+                        let scatter = ahead * ((luck(id, 1) - 0.5) * 32.)
+                            + across * ((luck(id, 2) - 0.5) * 16.);
+                        let mark = player + way * (range / speed) + scatter;
+                        plane.turn_toward(dt, mark);
+                        plane.climb_toward(dt, DIVE_HEIGHT.max(clearance));
+                        plane.fly(dt, speed);
+                        let to = mark - plane.body.pos;
+                        let distance = to.length();
+                        if (100.0..160.0).contains(&distance)
+                            && plane.altitude >= DIVE_HEIGHT
+                            && plane.body.forward().angle_to(to).abs() < LINED_UP
+                        {
+                            Some(Leg::Run { mark, dropped: 0 })
+                        } else if distance < 100. {
+                            Some(Leg::Away(plane.body.pos + plane.body.forward() * BREAK))
+                        } else {
+                            None
+                        }
+                    }
                     PlaneKind::Bomber => {
                         let lead = player + way * (range / speed) + spread;
                         plane.turn_toward(dt, lead);
@@ -295,6 +332,24 @@ impl Battle {
                     }
                 },
                 Leg::Run { mark, dropped } => match plane.kind {
+                    PlaneKind::DiveBomber => {
+                        plane.turn_toward(dt, *mark);
+                        plane.fly(dt, speed);
+                        let left = plane.body.forward().dot(*mark - plane.body.pos);
+                        let profile = DIVE_RELEASE + DIVE_SLOPE * (left - DIVE_LEAD);
+                        plane.altitude = profile.clamp(DIVE_RELEASE, DIVE_HEIGHT).max(clearance);
+                        if left <= DIVE_LEAD {
+                            if clearance <= DIVE_RELEASE {
+                                let velocity = plane.way.extend(-speed * DIVE_SLOPE).xzy();
+                                let at = plane.position_3d();
+                                drop_bomb = Some(Bomb::from_dive(at, velocity, plane.body.id));
+                                plane.armed = false;
+                            }
+                            Some(Leg::Away(plane.body.pos + plane.body.forward() * BREAK))
+                        } else {
+                            None
+                        }
+                    }
                     PlaneKind::Bomber => {
                         plane.climb_toward(dt, BOMB_RUN.max(clearance));
                         plane.fly(dt, speed);
@@ -302,7 +357,7 @@ impl Battle {
                         let left = plane.body.forward().dot(*mark - plane.body.pos);
                         if (*dropped as usize) < STICK.len() && left <= STICK[*dropped as usize] {
                             *dropped += 1;
-                            drop_bomb = Some(plane.position_3d());
+                            drop_bomb = Some(Bomb::new(plane.position_3d(), BombLoad::Light));
                             if *dropped as usize == STICK.len() {
                                 plane.armed = false;
                             }
@@ -372,7 +427,14 @@ impl Battle {
                 Leg::Away(to) => {
                     let to = *to;
                     plane.turn_toward(dt, to);
-                    plane.climb_toward(dt, BOMBER_HEIGHT.max(clearance));
+                    if plane.kind == PlaneKind::DiveBomber {
+                        let climb = (plane.vertical_speed + PULL_UP * dt).min(CLIMB_RATE);
+                        plane.altitude = (plane.altitude + climb * dt)
+                            .min(DIVE_HEIGHT)
+                            .max(clearance);
+                    } else {
+                        plane.climb_toward(dt, BOMBER_HEIGHT.max(clearance));
+                    }
                     plane.fly(dt, speed);
                     (plane.body.pos.distance(to) < 45.).then(|| {
                         if plane.armed {
@@ -437,8 +499,9 @@ impl Battle {
                 }
             };
             plane.leg = next.unwrap_or(leg);
-            if let Some(at) = drop_bomb {
-                self.bombs.push(Bomb::new(at, true));
+            plane.vertical_speed = (plane.altitude - previous_height) / dt.max(1e-6);
+            if let Some(bomb) = drop_bomb {
+                self.bombs.push(bomb);
             }
             if let Some((from, toward)) = drop_torpedo {
                 let id = self.warplanes[n].body.id;
@@ -498,7 +561,7 @@ impl Battle {
         }
         events.planes_downed += 1;
         let frame = match plane.kind {
-            PlaneKind::Bomber => crate::Airframe::Bomber,
+            PlaneKind::Bomber | PlaneKind::DiveBomber => crate::Airframe::Bomber,
             PlaneKind::Torpedo => crate::Airframe::TorpedoPlane,
         };
         self.effects.push(Effect {

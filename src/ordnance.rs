@@ -9,6 +9,10 @@ const DIMPLE_RADIUS: f32 = 0.045;
 
 /// Revolve the painted silhouette around its direction of travel (local -Z).
 pub fn shell() -> Mesh {
+    crate::models::authored("ordnance/shell", || shell_code())
+}
+
+fn shell_code() -> Mesh {
     let olive = Color::srgb_u8(82, 89, 65);
     let band = Color::srgb_u8(168, 125, 78);
     let base = Color::srgb_u8(64, 69, 56);
@@ -164,6 +168,10 @@ pub fn spray() -> Mesh {
 
 /// A compact cruiser gunhouse with a raked face, chamfered cheeks and a flat roof.
 pub fn cruiser_gunhouse() -> Mesh {
+    crate::models::authored("breakwater/gunhouse", || cruiser_gunhouse_code())
+}
+
+fn cruiser_gunhouse_code() -> Mesh {
     let outline = [
         (-0.91, -1.36),
         (0.91, -1.36),

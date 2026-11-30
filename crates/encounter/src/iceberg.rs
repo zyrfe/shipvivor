@@ -25,6 +25,12 @@ const TOUGHNESS: f32 = 0.2;
 /// Share of a hull's closing speed that ice takes as damage to its integrity. A cruiser
 /// at full speed breaks a berg up to about 8 m in radius in one ram.
 const CRUSHING: f32 = 0.12;
+/// The radius, in metres, of the biggest berg a stock stem breaks in one ram at a
+/// closing speed of `closing` metres a second. A stem that crushes harder breaks bigger
+/// ice in step: see `shipvivor_shipyard::Stem::ice`.
+pub fn berg_broken_at(closing: f32) -> f32 {
+    CRUSHING * closing / TOUGHNESS
+}
 /// Speed of the pieces a blow breaks off, in metres per second for a piece 1 m in radius.
 /// Smaller pieces fly faster, as the square root of their size.
 const SCATTER: f32 = 12.;
@@ -149,6 +155,7 @@ impl Iceberg {
             pos: self.body.pos,
             forward: self.body.forward(),
             velocity: self.way,
+            stem: ram::STEM,
         }
     }
 }
@@ -396,7 +403,9 @@ impl Battle {
     }
 
     /// Hulls that meet ice: the ice gives way by its share of the mass, which for a berg
-    /// is almost none, and a hard blow stoves in the ship and chips the ice.
+    /// is almost none, and a hard blow stoves in the ship and chips the ice. Her stem
+    /// crushes the ice it meets by its own measure, and a forefoot built for ice takes
+    /// no harm of it and loses less way to it.
     pub(super) fn ice_contacts(&mut self, orders: &Orders, events: &mut Events) {
         if self.floe.icebergs.is_empty() {
             return;
@@ -405,33 +414,42 @@ impl Battle {
         let mut pos = orders.player + events.shove;
         let mut speed = orders.speed + events.jolt;
         let drift = self.floe.currents.at(pos);
+        let stem = self.stem;
         for berg in &mut self.floe.icebergs {
             let player = ram::Ship {
                 hull: orders.hull,
                 pos,
                 forward,
                 velocity: forward * speed + drift,
+                stem: stem.take,
             };
             let Some(hit) = ram::contact(&player, &berg.hull()) else {
                 continue;
             };
+            let on_stem = forward.dot(hit.normal) > ram::STEM_ARC;
             pos += hit.give[0];
             // The helm only carries way along the keel.
-            speed += hit.kick[0].dot(forward);
+            speed += hit.kick[0].dot(forward) * stem.ice_way;
             berg.body.pos += hit.give[1];
             berg.way += hit.kick[1];
             if hit.closing >= ram::BUMP && berg.rest == 0. {
                 berg.rest = ram::RAM_REST;
                 // The pieces fly on ahead of her stem, along the line from her to the ice.
-                berg.strike(CRUSHING * hit.closing, hit.normal);
-                events.damage = events.damage.saturating_add(hit.damage[0]);
-                if hit.damage[0] > 0 {
+                let crush = if on_stem { stem.ice } else { 1. };
+                berg.strike(CRUSHING * crush * hit.closing, hit.normal);
+                let damage = if on_stem && stem.ice_proof {
+                    0
+                } else {
+                    hit.damage[0]
+                };
+                events.damage = events.damage.saturating_add(damage);
+                if damage > 0 {
                     let reach = orders.hull.bow + orders.hull.stern;
                     let ahead = (hit.point - pos).dot(forward);
                     events.blows.push(Blow {
                         aft: (orders.hull.bow - ahead).clamp(0., reach),
                         abeam: (hit.point - pos).dot(forward.perp()),
-                        damage: hit.damage[0],
+                        damage,
                         calibre: None,
                         reach: shipvivor_shipyard::Reach::Bays,
                         breach: false,

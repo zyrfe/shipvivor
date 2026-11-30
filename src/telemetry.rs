@@ -945,9 +945,10 @@ impl RunLog {
             let (bombers, torpedo) = (fresh(PlaneKind::Bomber), fresh(PlaneKind::Torpedo));
             match base {
                 shipvivor_encounter::Airbase::Field(i) => {
+                    let dive = fresh(PlaneKind::DiveBomber);
                     let place = whereabouts(helm, battle.ports()[i].body.pos);
                     self.write("airfield", format!(
-                        "took off from base {}: {bombers} light bomber(s), {torpedo} torpedo plane(s) {place}", i + 1));
+                        "took off from base {}: {bombers} light bomber(s), {dive} dive bomber(s), {torpedo} torpedo plane(s) {place}", i + 1));
                 }
                 shipvivor_encounter::Airbase::Carrier(id) => {
                     if let Some(ship) = battle.ship(id) {

@@ -956,6 +956,16 @@ pub fn report(
             blow,
         });
     }
+    for bomb in battle.bombs() {
+        if let Some((serial, remaining)) = bomb.whistle() {
+            board.cues.send(Cue::DiveBomb {
+                serial,
+                position: bomb.position,
+                velocity: bomb.velocity,
+                remaining,
+            });
+        }
+    }
     // A shell's velocity is how far it came since the last tick. One fired this tick
     // is first heard on the next.
     // A close-in weapon system's rounds go twenty a second from each mount: its burst

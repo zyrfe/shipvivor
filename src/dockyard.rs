@@ -802,7 +802,7 @@ fn proposal_box(run: &Campaign, job: DockJob) -> Option<(Vec3, Vec3)> {
         DockJob::WidenBeam if fits => (
             coords(0., 0.9, 0.5 * design.length() - Hull::CRUISER.bow),
             coords(
-                run.next_beam().unwrap_or(run.beam_class()).metres() + 0.2,
+                run.class_beam(run.next_beam().unwrap_or(run.beam_class())) + 0.2,
                 3.8,
                 design.length(),
             ),
@@ -1296,7 +1296,7 @@ fn job_name(job: DockJob, run: &Campaign) -> String {
     match job {
         DockJob::Insert { module, .. } => format!("Add {}", module.name().to_lowercase()),
         DockJob::WidenBeam => match run.beam_class().next() {
-            Some(next) => format!("{} hull", next.name()),
+            Some(next) => format!("{} hull", run.class_name(next)),
             None => "Heaviest hull".into(),
         },
         DockJob::Fitting(card) => cards::face(card, run.fittings, run.ship.design(), run.hull.protection())
@@ -2028,7 +2028,7 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
     }
     let head = title(cmd, hull, art.hull.clone(), "HULL");
     // The class she is built to now.
-    text(cmd, head, run.beam_class().name(), 12., cyan());
+    text(cmd, head, run.class_name(run.beam_class()), 12., cyan());
     spacer(cmd, head);
     let design = run.ship.design();
     let figures = node(
@@ -2126,7 +2126,7 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
                 art.beam.clone(),
                 match (refused, run.beam_class().next()) {
                     (Some(Refusal::Widest), _) | (_, None) => "Heaviest".to_string(),
-                    (_, Some(next)) => next.name().to_string(),
+                    (_, Some(next)) => run.class_name(next).to_string(),
                 },
             ),
         };
@@ -2142,7 +2142,7 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
         // A step the hull is not ready for shows what it waits on, as the stock tiles do:
         // thicker armor on a heavier class of hull, and a heavier class on a longer hull.
         let waits = match refused {
-            Some(Refusal::Beam(beam)) => Some((None, beam.short_name().to_string())),
+            Some(Refusal::Beam(beam)) => Some((None, run.class_short_name(beam).to_string())),
             Some(Refusal::Length(metres)) => {
                 Some((Some(art.length.clone()), format!("{metres} m")))
             }
@@ -2264,7 +2264,7 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
                 icon(cmd, caption, art.lock.clone(), muted(), 9.);
                 let (image, words) = match why {
                     // The class of hull it waits on.
-                    Refusal::Beam(beam) => (None, beam.short_name().to_string()),
+                    Refusal::Beam(beam) => (None, run.class_short_name(beam).to_string()),
                     Refusal::Longest => (Some(art.length.clone()), "Max".to_string()),
                     Refusal::Full(_)
                     | Refusal::Length(_)

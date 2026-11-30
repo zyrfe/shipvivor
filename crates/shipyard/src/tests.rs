@@ -312,6 +312,17 @@ fn a_round_reaches_the_engine_only_through_the_middle_of_the_machinery_space() {
 }
 
 #[test]
+fn a_dive_bomb_can_disable_the_fore_turret_while_the_after_turret_keeps_working() {
+    let mut ship = Ship::new(Design::breakwater());
+    let fore = berth(1, 0);
+    let aft = berth(4, 0);
+    let losses = ship.strike_into(7., 0., 12., None, Reach::DeckBlast);
+    assert_eq!(losses, [Loss::Knocked(fore)]);
+    assert_eq!(ship.state(fore), State::Out);
+    assert_eq!(ship.state(aft), State::Working);
+}
+
+#[test]
 fn breakwaters_stock_engine_takes_twelve_damage_to_knock_out() {
     let mut ship = Ship::new(Design::breakwater());
     let engine = berth(3, 0);

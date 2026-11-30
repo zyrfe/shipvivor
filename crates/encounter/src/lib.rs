@@ -10,7 +10,7 @@ mod current;
 mod dev;
 pub use current::{Currents, Gyre, MAX_CURRENT, Set};
 mod iceberg;
-pub use iceberg::{AVOIDED_RADIUS, IceShape, Iceberg};
+pub use iceberg::{AVOIDED_RADIUS, IceShape, Iceberg, berg_broken_at};
 mod survey;
 pub use survey::{Defect, GATE_HALF_WIDTH, Metrics, Survey};
 mod supply;
@@ -96,7 +96,7 @@ pub use port::{
 };
 pub use projectile::{SIGHT_LIMIT, Shot, Sighting, Trajectory};
 use projectile::{fire, footprint};
-pub use ram::Hull;
+pub use ram::{Hull, RAM_BOSS_SHARE, RAM_HEAVY_SHARE};
 pub use ranging::{HEAVY_CALIBRE, HEAVY_DAMAGE, HEAVY_RANGE, HEAVY_RELOAD, Ranging};
 /// The main battery's scatter and the cruiser's gunnery rules, for the cards to show.
 pub use shipvivor_artillery::gunnery;
@@ -580,6 +580,10 @@ pub struct Battle {
     /// Her heavy bombards, and how they are fitted out.
     bombards: Vec<bombard::BombardMount>,
     bombard_fit: shipvivor_shipyard::Bombardment,
+    /// How her stem meets what she rams (see `ram`).
+    stem: shipvivor_shipyard::Stem,
+    /// Ships her stem has cut clean in two this battle.
+    ram_cuts: u32,
     salvage: Vec<Package>,
     rewards: Rewards,
     landmarks: Vec<Landmark>,
@@ -757,6 +761,8 @@ impl Battle {
             missiles: vec![],
             bombards: vec![],
             bombard_fit: shipvivor_shipyard::Bombardment::STOCK,
+            stem: shipvivor_shipyard::Stem::STOCK,
+            ram_cuts: 0,
             salvage: vec![],
             rewards: Rewards::Packages,
             effects: vec![],

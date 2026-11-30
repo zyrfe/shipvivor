@@ -7,7 +7,7 @@
 //! stick of bombs and each launcher a bigger salvo. The renderer reads the planes, their
 //! bombs and the missiles from here.
 use super::{Battle, Body, Effect, EffectKind, Events, bearing, body, coast, entry};
-use glam::{Vec2, Vec3};
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use shipvivor_compass::direction;
 use shipvivor_shipyard::{
     BOMB_DAMAGE, Berth, Component, Design, FLOATPLANE_REACH, MISSILE_DAMAGE, MISSILE_RANGE,
@@ -31,6 +31,7 @@ pub const CATAPULT_DECK: f32 = 2.75;
 const RECOVERY: f32 = 12.;
 /// A bomb falls under this acceleration, a little faster than a shell's arc reads.
 const BOMB_GRAVITY: f32 = 14.;
+const BOMB_IMPACT_HEIGHT: f32 = 1.5;
 /// Seconds aboard before the first launch of a voyage, and between the first launches
 /// of the planes of one section, so they go up one after another.
 const FIRST_LAUNCH: f32 = 2.5;
@@ -190,21 +191,47 @@ impl Floatplane {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum BombLoad {
+    Friendly,
+    Light,
+    Dive(u64),
+}
+
 /// A bomb on its way down.
 #[derive(Clone, Copy, Debug)]
 pub struct Bomb {
     pub position: Vec3,
-    hostile: bool,
-    /// Metres per second downward.
-    fall: f32,
+    load: BombLoad,
+    pub velocity: Vec3,
 }
 impl Bomb {
-    pub(super) fn new(position: Vec3, hostile: bool) -> Self {
+    pub(super) fn new(position: Vec3, load: BombLoad) -> Self {
         Self {
             position,
-            hostile,
-            fall: 0.,
+            load,
+            velocity: Vec3::ZERO,
         }
+    }
+
+    pub(super) fn from_dive(position: Vec3, velocity: Vec3, sortie: u64) -> Self {
+        Self {
+            position,
+            load: BombLoad::Dive(sortie),
+            velocity,
+        }
+    }
+
+    /// Each dive sortie drops one whistling bomb. Its serial follows that bomb through
+    /// flight, and its remaining fall sets the end of the sound between updates.
+    pub fn whistle(&self) -> Option<(u64, f32)> {
+        let BombLoad::Dive(serial) = self.load else {
+            return None;
+        };
+        let height = (self.position.y - BOMB_IMPACT_HEIGHT).max(0.);
+        let down = -self.velocity.y;
+        let remaining = 2. * height / (down + (down * down + 2. * BOMB_GRAVITY * height).sqrt());
+        Some((serial, remaining))
     }
 }
 
@@ -454,7 +481,8 @@ impl Battle {
                     plane.stick = Some(wait);
                     return;
                 }
-                self.bombs.push(Bomb::new(plane.position_3d(), false));
+                self.bombs
+                    .push(Bomb::new(plane.position_3d(), BombLoad::Friendly));
                 plane.bombs = plane.bombs.saturating_sub(1);
                 plane.stick = Some(wait + STICK_INTERVAL);
                 if plane.bombs == 0 {
@@ -485,7 +513,8 @@ impl Battle {
                 let low = plane.altitude <= ATTACK_ALTITUDE + 4.;
                 let lead = PLANE_SPEED * STICK_INTERVAL * plane.bombs.saturating_sub(1) as f32 / 2.;
                 if low && along < 1. + lead && along > -2. + lead && across < 2. {
-                    self.bombs.push(Bomb::new(plane.position_3d(), false));
+                    self.bombs
+                        .push(Bomb::new(plane.position_3d(), BombLoad::Friendly));
                     plane.bombs = plane.bombs.saturating_sub(1);
                     if plane.bombs == 0 {
                         plane.flight = Flight::Return;
@@ -519,32 +548,45 @@ impl Battle {
         }
     }
 
-    fn drop_bombs(&mut self, dt: f32, player: Vec2, events: &mut Events) {
+    pub(super) fn drop_bombs(&mut self, dt: f32, player: Vec2, events: &mut Events) {
         let mut bursts = Vec::new();
         self.bombs.retain_mut(|bomb| {
-            bomb.fall += BOMB_GRAVITY * dt;
-            bomb.position.y -= bomb.fall * dt;
-            if bomb.position.y > 1.5 {
+            // Stop at deck height even if this step would carry the bomb beyond it.
+            bomb.velocity.y -= BOMB_GRAVITY * dt;
+            let next = bomb.position + bomb.velocity * dt;
+            if next.y > BOMB_IMPACT_HEIGHT {
+                bomb.position = next;
                 return true;
             }
-            bursts.push((Vec2::new(bomb.position.x, bomb.position.z), bomb.hostile));
+            let fall = bomb.position.y - next.y;
+            let fraction = if fall > 0. {
+                ((bomb.position.y - BOMB_IMPACT_HEIGHT) / fall).clamp(0., 1.)
+            } else {
+                0.
+            };
+            bursts.push((bomb.position.xz().lerp(next.xz(), fraction), bomb.load));
             false
         });
-        for (at, hostile) in bursts {
-            let kind = if hostile {
+        for (at, load) in bursts {
+            let kind = if !matches!(load, BombLoad::Friendly) {
                 let (forward, hull) = self.keel;
                 let offset = at - player;
                 let local = Vec2::new(offset.dot(forward.perp()), -offset.dot(forward));
                 if super::plating::clip_hull(&hull.outline().map(Vec2::from), local, Vec2::ZERO)
                     .is_some()
                 {
+                    let reach = if matches!(load, BombLoad::Dive(_)) {
+                        shipvivor_shipyard::Reach::DeckBlast
+                    } else {
+                        shipvivor_shipyard::Reach::Bays
+                    };
                     let damage = 12;
                     events.blows.push(super::Blow {
                         aft: hull.bow + local.y,
                         abeam: local.x,
                         damage,
                         calibre: None,
-                        reach: shipvivor_shipyard::Reach::Bays,
+                        reach,
                         breach: false,
                     });
                     events.damage = events.damage.saturating_add(damage);

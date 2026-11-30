@@ -177,7 +177,7 @@ pub(super) fn caption(job: DockJob, run: &Campaign) -> &'static str {
         DockJob::Move { .. } => "Aft",
         DockJob::Insert { module, .. } => stock_caption(module),
         DockJob::WidenBeam => match run.beam_class().next() {
-            Some(next) => next.short_name(),
+            Some(next) => run.class_short_name(next),
             None => "Heaviest",
         },
         DockJob::Barrels { from, to, .. } if to < from => "Fewer",
@@ -246,6 +246,8 @@ pub(super) fn caption(job: DockJob, run: &Campaign) -> &'static str {
             TorpedoBulges => "Bulges",
             BombardLoaders => "Reload",
             BombardShells => "Shells",
+            IceBreakingForefoot => "Forefoot",
+            CuttingRam => "Ram",
         },
     }
 }

@@ -7,7 +7,10 @@ mod battery;
 pub mod crew;
 pub mod lines;
 mod start;
-pub use start::{CRUISER_AIR, CRUISER_GUNNERY, DESTROYER_REFITS, StartingHull};
+pub use start::{
+    CRUISER_AIR, CRUISER_CLASS_SPEED, CRUISER_GUNNERY, CUTTING_PACE, DESTROYER_RAM,
+    DESTROYER_REFITS, StartingHull, ram_stem,
+};
 pub mod career;
 pub use career::{CaptainAboard, CaptainPerks, Career, CareerStart, Paid, Roster};
 mod plan;
@@ -799,6 +802,12 @@ pub enum Card {
     BombardLoaders,
     /// The heavy destroyer's: a heavier shell for her heavy bombard.
     BombardShells,
+    /// The heavy destroyer's: an ice-breaking forefoot on her ram stem. Ice cannot hurt
+    /// her bow, she breaks far bigger bergs and loses less way shouldering through.
+    IceBreakingForefoot,
+    /// The heavy destroyer's, once she has the forefoot: a cutting ram. Driven home fast
+    /// enough, it cuts a ship no heavier than herself clean in two.
+    CuttingRam,
     /// The light cruiser's: a main-battery hit holds the struck ship's gun crews off
     /// their guns for a few seconds, longer the farther out it lands.
     SuppressingFire,
@@ -824,7 +833,7 @@ pub enum Card {
 }
 impl Card {
     /// Every fitting with a card face, including work available only in the yard.
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 41] = [
         Self::Loader,
         Self::Shells,
         Self::Turbines,
@@ -855,6 +864,8 @@ impl Card {
         Self::TorpedoBulges,
         Self::BombardLoaders,
         Self::BombardShells,
+        Self::IceBreakingForefoot,
+        Self::CuttingRam,
         Self::Overdrive,
         Self::BattleshipPlate,
         Self::SuperchargedShells,
@@ -970,6 +981,8 @@ pub const DECK: &[(Card, Rarity)] = &[
     (Card::PlungingFire, Rarity::Uncommon),
     (Card::SearchRadar, Rarity::Rare),
     (Card::Ciws, Rarity::Epic),
+    (Card::IceBreakingForefoot, Rarity::Rare),
+    (Card::CuttingRam, Rarity::Epic),
     (Card::Overdrive, Rarity::Legendary),
     (Card::BattleshipPlate, Rarity::Legendary),
     (Card::SuperchargedShells, Rarity::Legendary),
@@ -1173,7 +1186,17 @@ pub struct Fittings {
     pub bulges: u16,
     pub bombard_loaders: u16,
     pub bombard_shells: u16,
+    /// Her hull is the heavy destroyer's, plated [`DEEP_PLATE`] ranks deeper than a
+    /// cruiser's on the classes lighter than a battleship.
+    pub deep_plate: bool,
+    /// The heavy destroyer's ram bow: 0 is her stock reinforced stem, 1 the
+    /// ice-breaking forefoot and 2 the cutting ram.
+    pub ram: u16,
 }
+/// Ranks of armor plate the heavy destroyer's hull carries past a cruiser's of the same
+/// class, on an escort's hull or a heavy cruiser's. From a battleship's up every hull
+/// carries the same: nothing may turn the Regent's guns.
+pub const DEEP_PLATE: u16 = 4;
 impl Fittings {
     /// These fittings with one more rank of `card`.
     #[must_use]
@@ -1218,6 +1241,8 @@ impl Fittings {
             Card::TorpedoBulges => &mut self.bulges,
             Card::BombardLoaders => &mut self.bombard_loaders,
             Card::BombardShells => &mut self.bombard_shells,
+            // The forefoot is the first step of her ram, and the cutting ram the second.
+            Card::IceBreakingForefoot | Card::CuttingRam => &mut self.ram,
             // Bore and barrels are fitted turret by turret in the yard, and a legendary
             // card was fitted rank by rank above.
             Card::TripleTurrets | Card::QuadTurrets => return self,
@@ -1250,12 +1275,25 @@ impl Fittings {
         round.load_seconds() * drilled(self.loader) * self.barrel_load()
     }
     /// The main battery round as fitted.
+    /// The cruiser's long guns carry farther with each class of hull: see
+    /// [`shipvivor_artillery::CLASS_REACH`].
     pub fn round(&self) -> MainShell {
         MainShell {
             bore: self.calibre() - CALIBRES[0],
             caps: self.caps.min(limits::CAPS),
             velocity: self.velocity,
+            class_steps: if self.long_guns { self.beam.steps() } else { 0 },
         }
+    }
+    /// The most ranks of armor plate she can carry on a hull of class `beam`: the class's
+    /// own, and [`DEEP_PLATE`] more on the heavy destroyer's lighter hulls.
+    pub fn armor_cap(&self, beam: ShipBeam) -> u16 {
+        let deeper = self.deep_plate && beam < ShipBeam::Battleship;
+        beam.most_armor() + if deeper { DEEP_PLATE } else { 0 }
+    }
+    /// The most ranks of armor plate her hull carries as it stands.
+    pub fn most_armor(&self) -> u16 {
+        self.armor_cap(self.beam)
     }
     /// Degrees per second the main battery trains, and elevates in proportion. A larger
     /// bore trains more slowly, and training gear wins it back.
@@ -1466,6 +1504,8 @@ impl Fittings {
             TorpedoBulges => (self.bulges, limits::BULGES),
             BombardLoaders => (self.bombard_loaders, limits::BOMBARD_LOADERS),
             BombardShells => (self.bombard_shells, limits::BOMBARD_SHELLS),
+            IceBreakingForefoot => (self.ram.min(1), 1),
+            CuttingRam => (self.ram.saturating_sub(1).min(1), 1),
             _ => return None,
         })
     }
@@ -1485,7 +1525,7 @@ impl Fittings {
             SecondaryRange => self.wing_range < limits::WING_RANGE,
             TwinSecondaries => self.wing_twin < limits::WING_BARRELS,
             TrainingGear => self.training_gear < limits::TRAINING_GEAR,
-            Armor => self.armor < self.beam.most_armor(),
+            Armor => self.armor < self.most_armor(),
             Hardening => self.hardening < limits::HARDENING,
             MoreAntiAir => self.aa_mounts < limits::AA_MOUNTS,
             HeavyAntiAir => self.aa_shells < limits::AA_SHELLS,
@@ -1508,6 +1548,9 @@ impl Fittings {
             TorpedoBulges => self.beam >= ShipBeam::Battleship && self.bulges < limits::BULGES,
             BombardLoaders => self.bombard_loaders < limits::BOMBARD_LOADERS,
             BombardShells => self.bombard_shells < limits::BOMBARD_SHELLS,
+            // The cutting ram is built onto the forefoot.
+            IceBreakingForefoot => self.ram < 1,
+            CuttingRam => self.ram == 1,
             // Gunhouses want the room of a battleship's deck at least.
             SecondaryTurrets => {
                 self.gunhouse_bore().is_some() && self.wing_turrets < limits::WING_TURRETS
@@ -2095,6 +2138,7 @@ impl Run {
         self.ship
             .protect(self.fittings.protection(self.hull.protection()));
         self.ship.fit_pumps(self.fittings.pumping());
+        self.refit_form();
     }
     pub fn hull_percent(&self) -> u16 {
         (self.ship.integrity() * 100.).round() as u16
@@ -2601,7 +2645,7 @@ mod tests {
         let stock = Fittings::default();
         for (card, most) in [
             (Card::TrainingGear, limits::TRAINING_GEAR),
-            (Card::Armor, stock.beam.most_armor()),
+            (Card::Armor, stock.most_armor()),
             (Card::Hardening, limits::HARDENING),
         ] {
             let mut fit = stock;

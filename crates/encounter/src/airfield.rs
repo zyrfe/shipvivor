@@ -2,7 +2,7 @@
 //! runs along the island, with a taxiway inside it and a row of concrete shelters
 //! behind that, each housing one aircraft. Two hangars build the aircraft, the base's
 //! factories feed them, a control tower sends them up in wings, and a fuel depot runs
-//! trucks out to the shelters. Light bombers and torpedo planes roll out, taxi to the
+//! trucks out to the shelters. The aircraft roll out, taxi to the
 //! end of the runway and take off, and that is the only time her guns can reach them
 //! short of the air: the shelters turn every round.
 //!
@@ -115,6 +115,12 @@ pub enum PlaneKind {
     Bomber,
     /// A torpedo plane, which comes in low on her beam and drops a torpedo.
     Torpedo,
+    /// A dive bomber carrying one bomb for a steep attack on the deck.
+    DiveBomber,
+}
+
+impl PlaneKind {
+    const WING: [Self; 3] = [Self::Bomber, Self::Torpedo, Self::DiveBomber];
 }
 
 /// The parts of an airfield her rounds strike.
@@ -255,7 +261,7 @@ pub struct Airfield {
     taxiing: Vec<Taxi>,
     /// How far the hangars are through the next aircraft, from nothing to done.
     build: f32,
-    next_kind: PlaneKind,
+    next_kind: usize,
     /// Seconds until the next wing may go up, and how long it has waited for aircraft.
     wing_due: f32,
     short: f32,
@@ -275,11 +281,7 @@ impl Airfield {
         };
         let shelters = std::array::from_fn(|i| Shelter {
             plane: Some(Parked {
-                kind: if i % 2 == 0 {
-                    PlaneKind::Bomber
-                } else {
-                    PlaneKind::Torpedo
-                },
+                kind: PlaneKind::WING[i % PlaneKind::WING.len()],
                 fuel: 1.,
             }),
             away: None,
@@ -302,7 +304,7 @@ impl Airfield {
             trucks,
             taxiing: vec![],
             build: 0.,
-            next_kind: PlaneKind::Bomber,
+            next_kind: 0,
             wing_due: FIRST_WING,
             short: 0.,
             truck_due: TRUCK_REPLACEMENT,
@@ -429,13 +431,10 @@ impl Airfield {
         {
             self.build = 0.;
             self.shelters[i].plane = Some(Parked {
-                kind: self.next_kind,
+                kind: PlaneKind::WING[self.next_kind],
                 fuel: 0.,
             });
-            self.next_kind = match self.next_kind {
-                PlaneKind::Bomber => PlaneKind::Torpedo,
-                PlaneKind::Torpedo => PlaneKind::Bomber,
-            };
+            self.next_kind = (self.next_kind + 1) % PlaneKind::WING.len();
         }
         // A fallen tower goes up again while a factory stands.
         if !self.tower_live() && factories > 0 {

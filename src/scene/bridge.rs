@@ -26,6 +26,14 @@ fn tier(mesh: &mut Facets, bottom: [Vec3; 8], top: [Vec3; 8], wall: Color, cap: 
 }
 
 pub(super) fn wheelhouse() -> (Mesh, Mesh) {
+    let (house, glass) = wheelhouse_code();
+    (
+        crate::models::authored("breakwater/wheelhouse", || house),
+        crate::models::authored("breakwater/wheelhouse-glass", || glass),
+    )
+}
+
+fn wheelhouse_code() -> (Mesh, Mesh) {
     let mut paint = Facets::default();
     let mut glass = Facets::default();
     let rgb = Color::srgb_u8;

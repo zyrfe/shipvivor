@@ -487,3 +487,62 @@ fn ice_lost_downstream_is_replaced_from_upstream_out_of_sight() {
         );
     }
 }
+
+#[test]
+fn a_ram_stem_breaks_bigger_bergs_and_a_forefoot_breaks_them_unharmed() {
+    use shipvivor_shipyard::Stem;
+    let ram_stem = Stem {
+        take: 0.25,
+        deal: 1.5,
+        ice: 1.5,
+        ..Stem::STOCK
+    };
+    let forefoot = Stem {
+        ice: 2.5,
+        ice_proof: true,
+        ice_way: 0.4,
+        ..ram_stem
+    };
+    // Bow-on into a berg of `radius` at 12 m/s with `stem`: whether it broke, the hull
+    // she lost and the way she kept.
+    let ram = |stem: Stem, radius: f32| {
+        let mut b = sea(
+            Set::SLACK,
+            vec![],
+            vec![piece(0., -(Hull::CRUISER.bow + radius + 1.), radius, IceShape::Dome)],
+        );
+        b.fit_stem(stem);
+        let (mut pos, mut speed) = (Vec2::ZERO, 12.);
+        let mut lost = 0;
+        let dt = 1. / 60.;
+        for _ in 0..30 {
+            pos += Vec2::NEG_Y * speed * dt;
+            let ev = b.step(dt, &orders(pos, speed));
+            pos += ev.shove;
+            speed += ev.jolt;
+            lost += ev.damage;
+        }
+        let whole = b.icebergs().iter().any(|i| i.radius == radius);
+        (!whole, lost, speed)
+    };
+    // The biggest berg each stem breaks at that speed, by the battle's own reckoning.
+    let broken = |stem: Stem| crate::berg_broken_at(12.) * stem.ice;
+    assert!((broken(Stem::STOCK) - 7.2).abs() < 0.1);
+    for (stem, name) in [(Stem::STOCK, "stock"), (ram_stem, "ram"), (forefoot, "forefoot")] {
+        let reach = broken(stem);
+        assert!(ram(stem, reach - 1.).0, "{name} breaks a berg smaller than {reach}");
+        assert!(!ram(stem, reach + 1.).0, "{name} cannot break one bigger than {reach}");
+    }
+    // A ram stem breaks half again the berg a cruiser's does, and a forefoot two and a
+    // half times, and takes no harm of it.
+    let (broke, lost, _) = ram(ram_stem, 9.);
+    assert!(broke && lost > 0);
+    let (broke, lost, kept) = ram(forefoot, 16.);
+    assert!(broke && lost == 0, "{broke} {lost}");
+    // She shoulders through ice she does not break with more way on her.
+    let (_, _, stopped) = ram(ram_stem, 25.);
+    let (_, unhurt, shouldered) = ram(forefoot, 25.);
+    assert_eq!(unhurt, 0);
+    assert!(shouldered > stopped + 2., "{shouldered} against {stopped}");
+    assert!(kept > 0.);
+}

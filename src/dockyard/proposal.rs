@@ -222,14 +222,14 @@ pub(super) fn details(
                 return;
             };
             if let Some(why) = run.widen_refusal() {
-                refusal(cmd, spec, art, why);
+                refusal(cmd, spec, art, run, why);
             }
             delta(
                 cmd,
                 spec,
                 art,
                 art.beam.clone(),
-                (design.beam(), next.metres()),
+                (design.beam(), run.class_beam(next)),
                 "m",
                 1,
                 Some(true),
@@ -287,7 +287,7 @@ pub(super) fn details(
                 };
                 let beam = ShipBeam::ALL.into_iter().find(|&b| at_beam(b, barrels));
                 let why = match (beam, station.paired()) {
-                    (Some(b), _) => format!("Needs {} hull", b.name().to_lowercase()),
+                    (Some(b), _) => format!("Needs {} hull", run.class_name(b).to_lowercase()),
                     _ if ShipBeam::ALL
                         .into_iter()
                         .any(|b| at_beam(b, TurretLayout::Single)) =>
@@ -413,7 +413,7 @@ pub(super) fn details(
         }
         DockJob::Insert { module, .. } => {
             if let Some(why) = run.refusal(job) {
-                refusal(cmd, spec, art, why);
+                refusal(cmd, spec, art, run, why);
                 return;
             }
             let Some(after) = run.projected_design(job) else {
@@ -467,12 +467,12 @@ pub(super) fn details(
         }
         // Thicker plate waits for a broader beam.
         DockJob::Fitting(_) if !fits => match run.refusal(job) {
-            Some(why) => refusal(cmd, spec, art, why),
+            Some(why) => refusal(cmd, spec, art, run, why),
             None => note(cmd, spec, art, "Fully fitted"),
         },
         DockJob::Railgun { at } => {
             if let Some(why) = run.refusal(job) {
-                refusal(cmd, spec, art, why);
+                refusal(cmd, spec, art, run, why);
             }
             note(cmd, spec, art, "One slug, clean through every ship in line");
             note(cmd, spec, art, "Wrecks every fitting in each section it crosses");
@@ -635,7 +635,13 @@ fn stock_details(cmd: &mut Commands, spec: Entity, art: &Insignia, module: DockM
 }
 
 /// Why the yard turns a job down, as a padlock and the figure that would open it.
-pub(super) fn refusal(cmd: &mut Commands, spec: Entity, art: &Insignia, why: Refusal) {
+pub(super) fn refusal(
+    cmd: &mut Commands,
+    spec: Entity,
+    art: &Insignia,
+    run: &Campaign,
+    why: Refusal,
+) {
     let row = node(
         cmd,
         spec,
@@ -652,7 +658,7 @@ pub(super) fn refusal(cmd: &mut Commands, spec: Entity, art: &Insignia, why: Ref
         Refusal::Full(most) => (None, format!("{most} at most")),
         Refusal::Beam(beam) => (
             Some(art.beam.clone()),
-            format!("Needs {} hull", beam.name().to_lowercase()),
+            format!("Needs {} hull", run.class_name(beam).to_lowercase()),
         ),
         Refusal::Length(metres) => (Some(art.length.clone()), format!("Needs {metres} m")),
         Refusal::Longest => (

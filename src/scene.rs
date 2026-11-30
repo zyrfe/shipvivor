@@ -1,15 +1,18 @@
 mod bridge;
+#[path = "models/shelf_scene.rs"]
+pub(crate) mod model_shelf;
 pub(crate) mod fittings;
 mod hull;
 mod paint;
 pub(crate) mod radar;
+mod ram;
 pub(crate) mod spray;
 mod upperworks;
 use crate::seascape::Sea;
 use crate::state::{Campaign, Encounter, PlayerHelm, TrialCourse};
 use bevy::{asset::RenderAssetUsages, prelude::*, render::render_resource::PrimitiveTopology};
-pub(crate) use hull::deck_height;
 use hull::extended_hull_mesh;
+pub(crate) use hull::{Form, deck_height};
 use shipvivor_campaign::DockModule;
 use shipvivor_encounter::{AntiAir, DeckOffsets, Hull, Rack, Station, TurretLayout};
 use shipvivor_navigation::Helm;
@@ -68,6 +71,18 @@ pub struct Unscaled;
 #[derive(Component)]
 pub struct Upperworks;
 
+/// The heavy destroyer's ram bow of one rank, fitted over her stem. Only the rank she
+/// carries is shown, and none on the light cruiser.
+#[derive(Component)]
+pub struct RamBow(u16);
+
+impl Form {
+    /// The hull form her line and class draw her to.
+    pub(crate) fn of_run(run: &Campaign) -> Self {
+        upperworks::Style::of(&run.display_design(), run.hull).form()
+    }
+}
+
 impl Look {
     /// How her upperworks are laid out as the yard or the sea shows her.
     pub(crate) fn of_run(run: &Campaign) -> Self {
@@ -99,17 +114,33 @@ pub fn refit_hull(
             Without<radar::Radar>,
         ),
     >,
+    mut rams: Query<
+        (&RamBow, &mut Transform, &mut Visibility),
+        (Without<DeckFitting>, Without<SectionModel>),
+    >,
+    mut prow: Query<
+        &mut Transform,
+        (
+            With<crate::captain::ProwCaptain>,
+            Without<DeckFitting>,
+            Without<SectionModel>,
+            Without<RamBow>,
+        ),
+    >,
     mut previous: Local<(
         Option<std::sync::Arc<shipvivor_shipyard::Design>>,
         Option<u32>,
-        Option<Hull>,
+        Option<(Hull, Form)>,
         Option<Look>,
+        Option<(shipvivor_campaign::StartingHull, u16)>,
     )>,
 ) {
     let installed = run.ship.design();
     // Orders in the yard refit her in place, so each counts as a new design.
     let preview = Some(run.dock_revision);
+    let ram = run.display_fittings().ram;
     if previous.1 == preview
+        && previous.4 == Some((run.hull, ram))
         && previous
             .0
             .as_ref()
@@ -119,12 +150,35 @@ pub fn refit_hull(
     }
     let design = run.display_design();
     let hull = Hull::breakwater(&design);
-    if previous.2 != Some(hull) {
-        **ship = Mesh3d(meshes.add(extended_hull_mesh(hull)));
-    }
     let look = Look::of_run(&run);
+    let form = look.form();
+    if previous.2 != Some((hull, form)) {
+        **ship = Mesh3d(meshes.add(extended_hull_mesh(hull, form)));
+    }
     if previous.3.as_ref() != Some(&look) {
         **upperworks = Mesh3d(meshes.add(look.mesh()));
+    }
+    // The destroyer's ram over her stem, stretched across to her beam and drawn out
+    // a little longer as she grows.
+    let armoured = matches!(form, Form::Armoured(_));
+    let beam = hull.radius / Hull::CRUISER.radius;
+    let length = beam.powf(0.4);
+    for (fitted, mut pose, mut shown) in &mut rams {
+        let on = armoured && fitted.0 == ram.min(2);
+        shown.set_if_neq(if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        *pose = Transform::from_translation(form.stem()).with_scale(Vec3::new(
+            beam * length,
+            1.,
+            length,
+        ));
+    }
+    // The captain stands on her foredeck however her line sheers it.
+    for mut pose in &mut prow {
+        pose.translation.y = look.deck(pose.translation.z);
     }
     // An armoured hull has a low pilot house of her own in place of the open bridge.
     let open = if look.open_bridge() {
@@ -140,8 +194,9 @@ pub fn refit_hull(
     *previous = (
         Some(installed.clone()),
         preview,
-        Some(hull),
+        Some((hull, form)),
         Some(look.clone()),
+        Some((run.hull, ram)),
     );
     let offsets = DeckOffsets::for_design(&design);
     for (fitting, mut pose) in &mut fittings {
@@ -469,6 +524,9 @@ pub fn place_turrets(
     let yard = matches!(run.screen(), crate::state::Screen::Drydock(_));
     let preview = yard.then(|| run.display_design().gun_stations());
     let fittings = run.display_fittings();
+    // How far her line's deck stands above or below the stock hull's under a turret.
+    let form = Form::of_run(&run);
+    let sheer = |fore: f32| form.deck(-fore) - deck_height(-fore);
     for (turret, mut pose, mut shown) in &mut mounts {
         let i = turret.0.index();
         let station = if let Some(positions) = &preview {
@@ -485,7 +543,7 @@ pub fn place_turrets(
         };
         *shown = Visibility::Inherited;
         pose.translation.x = position.abeam;
-        pose.translation.y = TURRET_DECK + position.lift();
+        pose.translation.y = TURRET_DECK + position.lift() + sheer(position.fore);
         pose.translation.z = -position.fore;
         pose.scale = Vec3::splat(fittings.for_station(&position).round().mount_scale());
         pose.rotation = Quat::from_rotation_y(-bearing);
@@ -503,7 +561,7 @@ pub fn place_turrets(
         };
         shown.set_if_neq(Visibility::Inherited);
         let width = 2.5 * fittings.for_station(&position).round().mount_scale();
-        let foot = TURRET_DECK - 0.3;
+        let foot = TURRET_DECK - 0.3 + sheer(position.fore);
         let height = position.lift() + 0.3;
         *pose = Transform::from_xyz(position.abeam, foot + 0.5 * height, -position.fore)
             .with_scale(Vec3::new(width, height, width));
@@ -670,9 +728,11 @@ pub fn place_wing_guns(
         let edge = design.deck_edge(fore) * beam;
         let out = match emplacement {
             Emplacement::Casemate => {
+                // An armoured hull's casemates stand out through her belt.
+                let belt = if look.style.armoured { 0.2 } else { 0. };
                 return Vec3::new(
-                    x.signum() * CASEMATE_SIDE * edge,
-                    deck_height(z) - CASEMATE_DROP,
+                    x.signum() * (CASEMATE_SIDE * edge + belt),
+                    look.deck(z) - CASEMATE_DROP,
                     z,
                 );
             }
@@ -1115,10 +1175,20 @@ pub fn setup(
     commands.spawn((
         Upperworks,
         Mesh3d(meshes.add(Facets::default().finish())),
-        MeshMaterial3d(upperworks_paint),
+        MeshMaterial3d(upperworks_paint.clone()),
         Transform::default(),
         ChildOf(ship),
     ));
+    for rank in 0..=2 {
+        commands.spawn((
+            RamBow(rank),
+            Mesh3d(meshes.add(ram::ram_bow(rank))),
+            MeshMaterial3d(upperworks_paint.clone()),
+            Transform::default(),
+            Visibility::Hidden,
+            ChildOf(ship),
+        ));
+    }
     let mut fitting =
         |anchor, mesh: &Handle<Mesh>, material: &Handle<StandardMaterial>, x, y, z, w, h, l| {
             commands.spawn((
@@ -1160,9 +1230,7 @@ pub fn setup(
         ..default()
     });
     // The funnels are built with the upperworks, to her class.
-    let mut boat = Facets::default();
-    fittings::ship_boat(&mut boat, Vec3::ZERO, Vec3::new(0.94, 0.76, 3.35));
-    let launch = meshes.add(boat.finish());
+    let launch = meshes.add(fittings::launch());
     for x in [-1.84, 1.84] {
         fitting(Anchor::Hull, &launch, &gunmetal, x, 1.56, 4.9, 1., 1., 1.);
     }
@@ -1520,9 +1588,7 @@ pub fn setup(
         }
     }
     let house = meshes.add(crate::ordnance::cruiser_gunhouse());
-    let mut barrel = Facets::default();
-    fittings::gun_tube(&mut barrel, Vec3::new(0., 0., -0.90), 3.18, 0.23);
-    let main_tube = meshes.add(barrel.finish());
+    let main_tube = meshes.add(fittings::main_barrel());
     let ring = meshes.add(Cylinder::new(0.5, 1.).mesh().resolution(20));
     for station in Station::SLOTS {
         commands.spawn((
@@ -2034,7 +2100,11 @@ impl Facets {
 }
 
 pub(crate) fn hull_mesh() -> Mesh {
-    extended_hull_mesh(Hull::CRUISER)
+    crate::models::authored("hull/stock", || hull_mesh_code())
+}
+
+fn hull_mesh_code() -> Mesh {
+    extended_hull_mesh(Hull::CRUISER, Form::Stock)
 }
 
 // Two distant headlands give a stable bearing reference when the player pans.
@@ -2102,13 +2172,17 @@ pub fn place_ship(
     sea: Res<Sea>,
     mut ship: Single<&mut Transform, With<Ship>>,
 ) {
+    // The destroyer's line rides lower in the water, everything aboard with her.
+    let sink = Form::of_run(&run).sink();
     if matches!(run.screen(), crate::state::Screen::Drydock(_)) {
         **ship = berthing.ship_pose(run.ship.design().length());
-        return;
+    } else {
+        let heel = helm.rudder * (helm.speed / Helm::FULL_AHEAD) * 0.055;
+        **ship = sea.float(helm.position, helm.heading, &run.hull_shape());
+        ship.rotate_local_z(heel);
     }
-    let heel = helm.rudder * (helm.speed / Helm::FULL_AHEAD) * 0.055;
-    **ship = sea.float(helm.position, helm.heading, &run.hull_shape());
-    ship.rotate_local_z(heel);
+    let down = ship.rotation * Vec3::NEG_Y * sink;
+    ship.translation += down;
 }
 
 pub fn place_horizon(helm: Res<PlayerHelm>, mut horizon: Single<&mut Transform, With<Horizon>>) {

@@ -125,11 +125,13 @@ pub fn dress(
             })
         })
         .clone();
+    // Her frame rides as much lower as her line sits, and the blisters keep to the sea.
+    let sink = crate::scene::Form::of_run(&run).sink();
     cmd.spawn((
         Bulges,
         Mesh3d(meshes.add(mesh(&design, ranks))),
         MeshMaterial3d(paint),
-        Transform::default(),
+        Transform::from_xyz(0., sink, 0.),
         ChildOf(*ship),
     ));
 }

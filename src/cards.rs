@@ -11,7 +11,9 @@ use bevy::{
     ui::{ComputedStackIndex, RelativeCursorPosition, UiGlobalTransform},
     window::{CursorGrabMode, CursorOptions},
 };
-use shipvivor_campaign::{CALIBRES, Card, Fittings, LOADER_GAIN, Rarity, Run, limits};
+use shipvivor_campaign::{
+    CALIBRES, CUTTING_PACE, Card, Fittings, LOADER_GAIN, Rarity, Run, limits, ram_stem,
+};
 use shipvivor_encounter::{ArmorGrade, FireControl, Guidance, TORPEDO_RANGE, TUBE_RELOAD, gunnery};
 use shipvivor_navigation::Helm;
 use shipvivor_shipyard::{
@@ -42,6 +44,7 @@ enum Kind {
     AntiAir,
     StrikeCraft,
     Torpedoes,
+    Ram,
 }
 impl Kind {
     fn label(self) -> &'static str {
@@ -55,6 +58,7 @@ impl Kind {
             Self::AntiAir => "ANTI-AIRCRAFT",
             Self::StrikeCraft => "STRIKE CRAFT",
             Self::Torpedoes => "TORPEDOES",
+            Self::Ram => "RAM BOW",
         }
     }
 }
@@ -106,6 +110,9 @@ impl Face {
                 _ => (2, 9),
             },
             Ciws => (0, 9),
+            // No plates of their own yet: the armor's and the hardening's stand in.
+            IceBreakingForefoot => (1, 7),
+            CuttingRam => (3, 6),
             Pumps => return Plate::BilgePump,
             TwinSecondaries => {
                 let y = match self.kind {
@@ -245,11 +252,36 @@ impl Face {
             BombardShells => (2, 4),
             SearchRadar => (3, 4),
             Ciws => (4, 4),
+            IceBreakingForefoot => (7, 1),
+            CuttingRam => (2, 2),
         };
         let min = Vec2::new(col as f32, row as f32) * 96.;
         Rect {
             min,
             max: min + 96.,
+        }
+    }
+
+    /// Ranks fitted, and the most there can be when the card has a limit.
+    pub(crate) fn rank(&self) -> (u16, Option<u16>) {
+        self.rank
+    }
+
+    /// Where the fitting stands in a list of what she carries: the main battery's work
+    /// first, then her lighter guns, her torpedoes and aircraft, and her machinery and
+    /// plate last.
+    pub(crate) fn kind_order(&self) -> usize {
+        match self.kind {
+            Kind::Gunnery => 0,
+            Kind::Ammunition => 1,
+            Kind::DeckGuns(_) => 2,
+            Kind::Secondaries => 3,
+            Kind::AntiAir => 4,
+            Kind::Torpedoes => 5,
+            Kind::StrikeCraft => 6,
+            Kind::Ram => 7,
+            Kind::Machinery => 8,
+            Kind::Protection => 9,
         }
     }
 
@@ -274,6 +306,8 @@ impl Face {
                 Card::TwinSecondaries
                     | Card::SecondaryTurrets
                     | Card::GuidedTorpedoes
+                    | Card::IceBreakingForefoot
+                    | Card::CuttingRam
                     | Card::TripleTurrets
                     | Card::QuadTurrets
             )
@@ -385,7 +419,7 @@ fn guidance_stats(now: Fittings, next: Fittings) -> Vec<Stat> {
 /// Metres out at which a card reckons what the main battery's round pierces.
 const PIERCING_RANGE: f32 = 400.;
 /// Inches of plate the main battery's round goes through, [`PIERCING_RANGE`] out.
-fn piercing(f: Fittings) -> f32 {
+pub(crate) fn piercing(f: Fittings) -> f32 {
     let round = f.round();
     round.penetration_at(PIERCING_RANGE / round.speed())
 }
@@ -638,7 +672,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design, stock: Pr
             Face {
                 kind: Kind::Protection,
                 name: "Armor Plate",
-                rank: (now.armor, Some(now.beam.most_armor())),
+                rank: (now.armor, Some(now.most_armor())),
                 stats: vec![
                     stat("Plate", share(a.plating), share(b.plating), Gain),
                     stat("Stops", inches(a.thickness), inches(b.thickness), Gain),
@@ -938,6 +972,55 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design, stock: Pr
                 flavour,
             }
         }
+        Card::IceBreakingForefoot => {
+            let top = design.top_speed() * now.speed_factor();
+            let (a, b) = (ram_stem(now.ram, top), ram_stem(next.ram, top));
+            // The biggest berg she breaks in one ram at full ahead.
+            let berg = |stem: shipvivor_shipyard::Stem| {
+                format!("{:.0} m", shipvivor_encounter::berg_broken_at(top) * stem.ice)
+            };
+            Face {
+                kind: Kind::Ram,
+                name: "Ice-Breaking Forefoot",
+                rank: (now.ram.min(1), Some(1)),
+                stats: vec![
+                    stat("Breaks bergs to", berg(a), berg(b), Gain),
+                    stat("Hurt by ice", "Yes", "No", Gain),
+                    stat("Way lost to ice", share(a.ice_way), share(b.ice_way), Gain),
+                ],
+                flavour: "A thick, raked forefoot of hardened steel rides up onto the ice and breaks it under her weight.",
+            }
+        }
+        Card::CuttingRam => Face {
+            kind: Kind::Ram,
+            name: "Cutting Ram",
+            rank: (now.ram.saturating_sub(1).min(1), Some(1)),
+            stats: vec![
+                stat(
+                    "Cuts in two from",
+                    "",
+                    format!(
+                        "{:.0} kn",
+                        CUTTING_PACE * design.top_speed() * now.speed_factor() * KNOTS_PER_MPS
+                    ),
+                    New,
+                ),
+                stat("Ships it cuts", "", "No heavier", New),
+                stat(
+                    "Heavier ships lose",
+                    "",
+                    share(shipvivor_encounter::RAM_HEAVY_SHARE),
+                    New,
+                ),
+                stat(
+                    "Flagships lose",
+                    "",
+                    share(shipvivor_encounter::RAM_BOSS_SHARE),
+                    New,
+                ),
+            ],
+            flavour: "A knife-edged stem on a keel built to take it. At full ahead she goes clean through a ship and out the other side.",
+        },
         Card::Ciws => Face {
             kind: Kind::AntiAir,
             name: "Close-In Weapon Systems",

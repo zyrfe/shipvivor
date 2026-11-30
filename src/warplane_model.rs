@@ -1,7 +1,6 @@
-//! An airfield's light bomber and torpedo plane: low-winged single-engined monoplanes on
-//! fixed, spatted wheels, in drab with the enemy's red bands, one with a bomb slung under
-//! its belly and the other a torpedo. Built like the spotter, local -Z the propeller end,
-//! so its propeller turns at the same hub.
+//! Shore-based attack aircraft on fixed, spatted wheels. The armed models carry a
+//! belly bomb or torpedo, with red underwing brakes marking the dive bomber.
+//! Local -Z is the nose so all models can share the spotter's propeller.
 use super::spotter_model::{skin, wing};
 use crate::scene::Facets;
 use bevy::prelude::*;
@@ -23,14 +22,34 @@ pub const BOMBER: f32 = 0.34;
 pub const TORPEDO_PLANE: f32 = 0.33;
 
 pub fn bomber() -> Mesh {
+    crate::models::authored("aircraft/bomber", || bomber_code())
+}
+
+fn bomber_code() -> Mesh {
     airframe(Some(PlaneKind::Bomber))
 }
 
+pub fn dive_bomber() -> Mesh {
+    crate::models::authored("aircraft/dive-bomber", || dive_bomber_code())
+}
+
+fn dive_bomber_code() -> Mesh {
+    airframe(Some(PlaneKind::DiveBomber))
+}
+
 pub fn torpedo_plane() -> Mesh {
+    crate::models::authored("aircraft/torpedo-plane", || torpedo_plane_code())
+}
+
+fn torpedo_plane_code() -> Mesh {
     airframe(Some(PlaneKind::Torpedo))
 }
 
 pub fn unladen() -> Mesh {
+    crate::models::authored("aircraft/unladen", || unladen_code())
+}
+
+fn unladen_code() -> Mesh {
     airframe(None)
 }
 
@@ -136,7 +155,21 @@ fn airframe(payload: Option<PlaneKind>) -> Mesh {
             );
         }
         m.tube(v(0., -0.9, -2.6), v(0., -1.0, 1.9), 0.06, 0.06, STEEL);
-    } else if payload == Some(PlaneKind::Bomber) {
+    } else if matches!(payload, Some(PlaneKind::Bomber | PlaneKind::DiveBomber)) {
+        if payload == Some(PlaneKind::DiveBomber) {
+            // Bright underwing dive brakes stand out as the aircraft noses over.
+            for side in [-1., 1.] {
+                let mut brake = [
+                    v(2.8 * side, -0.74, 0.),
+                    v(6.5 * side, -0.74, 0.),
+                    v(6.5 * side, -1.18, 0.5),
+                    v(2.8 * side, -1.18, 0.5),
+                ];
+                m.quad(brake, RED);
+                brake.reverse();
+                m.quad(brake, RED);
+            }
+        }
         // A bomb on its crutch under the belly.
         let (nose, tail) = (v(0., -1.35, -0.9), v(0., -1.35, 1.4));
         m.tube(nose, tail, 0.36, 0.22, INK);

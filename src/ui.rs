@@ -6,6 +6,7 @@ pub(crate) mod feedback;
 pub(crate) mod options;
 pub(crate) mod passage_chart;
 pub(crate) mod settings;
+mod ship_sheet;
 mod title;
 pub(crate) mod wardroom;
 use crate::state::{Campaign, Encounter, PlayerHelm, Screen, TrialCourse};
@@ -403,7 +404,13 @@ pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiSc
         (window.width() * 0.96 / departure::PAGE_WIDTH)
             .min(window.height() * 0.96 / departure::PAGE_HEIGHT)
             .clamp(0.45, 2.4)
-    } else if shows_chart_table(screen) || screen == Screen::Paused {
+    } else if screen == Screen::Paused {
+        // The ship sheet and the sea chart stand whole in the window, and grow with a
+        // large one.
+        (window.width() * 0.94 / PAUSE_WIDTH)
+            .min(window.height() * 0.96 / PAUSE_HEIGHT)
+            .clamp(0.4, 2.)
+    } else if shows_chart_table(screen) {
         // Leave the table its usual side margins, and the yard's three passage cards
         // room to stand whole: no larger than the window's height allows, even where
         // that is smaller than the bridge's lettering.
@@ -681,7 +688,10 @@ pub fn rebuild_screen(
         Res<crate::options::GameOptions>,
         Option<Res<crate::telemetry::Logbook>>,
     ),
-    timeline: Res<crate::rewind::Timeline>,
+    (timeline, crew): (
+        Res<crate::rewind::Timeline>,
+        Option<Res<crate::crew_book::CrewBook>>,
+    ),
 ) {
     let (run, battle, streak) = patrol;
     // A test sortie is no round of a run: nothing is asked of it.
@@ -805,8 +815,10 @@ pub fn rebuild_screen(
     // A career run's report deals officers, and they lie side by side across it.
     let report = matches!(run.screen(), Screen::Won(_) | Screen::Lost);
     let dealing = report && run.captain.is_some() && !run.is_exercise();
-    let width = if nautical || paused {
+    let width = if nautical {
         CHART_TABLE_WIDTH
+    } else if paused {
+        PAUSE_WIDTH
     } else if dealing {
         REPORT_WIDTH
     } else {
@@ -815,8 +827,6 @@ pub fn rebuild_screen(
     let panel = menu_panel(&mut cmd, root, width);
     let panel = if nautical {
         passage_chart::table(&mut cmd, panel, &run, &art)
-    } else if paused {
-        sea_chart(&mut cmd, panel, chart.0.clone(), &art.display_face)
     } else {
         panel
     };
@@ -1081,48 +1091,71 @@ pub fn rebuild_screen(
             }
         }
         Screen::Paused => {
-            text(&mut cmd, panel, run.stage.mission().name, 26., ink());
-            text(&mut cmd, panel, pause_note(&run), 16., pale());
-            settings::show(&mut cmd, panel);
-            action(
-                &mut cmd,
-                panel,
-                Some(Action::Resume),
-                "Resume patrol     [Esc]",
-                "",
-                false,
-            );
-            if let Some(detail) = &rewind {
-                action(
-                    &mut cmd,
-                    panel,
-                    Some(Action::Rewind),
-                    "Rewind     [R]",
-                    detail,
-                    false,
-                );
-            }
-            if run.is_exercise() {
-                action(
-                    &mut cmd,
-                    panel,
-                    Some(Action::Yard),
-                    "Back to the yard     [Y]",
-                    "",
-                    false,
-                );
-            }
-            action(
-                &mut cmd,
-                panel,
-                Some(Action::Title),
-                "End run and return to title     [M]",
-                "",
-                false,
-            );
+            let ship = (&*run, &*battle, &*art, &*captain, crew.as_deref());
+            pause(&mut cmd, panel, ship, chart.0.clone(), rewind.as_deref());
         }
         _ => {}
     }
+}
+
+/// The pause screen: her ship sheet beside the sea she is in, and the ways on along
+/// the foot.
+fn pause(
+    cmd: &mut Commands,
+    panel: Entity,
+    (run, battle, art, captain, crew): (
+        &Campaign,
+        &Encounter,
+        &crate::insignia::Insignia,
+        &crate::captain::CaptainArt,
+        Option<&crate::crew_book::CrewBook>,
+    ),
+    chart: Handle<Image>,
+    rewind: Option<&str>,
+) {
+    let body = cmd
+        .spawn((
+            Node {
+                column_gap: px(PAUSE_GAP),
+                align_items: AlignItems::FlexStart,
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    ship_sheet::show(cmd, body, run, battle, art, captain, crew);
+    let sea = sea_chart(cmd, body, run, art, chart);
+    settings::show(cmd, sea);
+    let ways = cmd
+        .spawn((
+            Node {
+                column_gap: px(10),
+                margin: UiRect::top(px(6)),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    let way = |cmd: &mut Commands, act: Action, title: &str, detail: &str| {
+        let button = action(cmd, ways, Some(act), title, detail, false);
+        // One with a line under its name gets the room to keep it short.
+        let grow = if detail.is_empty() { 1. } else { 2. };
+        cmd.entity(button)
+            .entry::<Node>()
+            .and_modify(move |mut node| {
+                node.flex_grow = grow;
+                node.flex_basis = px(0);
+                node.min_width = px(0);
+            });
+    };
+    way(cmd, Action::Resume, "Resume patrol   [Esc]", "");
+    if let Some(detail) = rewind {
+        way(cmd, Action::Rewind, "Rewind   [R]", detail);
+    }
+    if run.is_exercise() {
+        way(cmd, Action::Yard, "Back to the yard   [Y]", "");
+    }
+    way(cmd, Action::Title, "End run, back to title   [M]", "");
 }
 /// Where this leg stands in the run, and what the yard after it will offer.
 fn pause_note(run: &Campaign) -> String {
@@ -1151,13 +1184,14 @@ fn pause_note(run: &Campaign) -> String {
     } else {
         ""
     };
+    // The passages on from the yard are the yard's chart table's to explain.
     let next = if run.stage.is_last_patrol() {
-        "This yard sails her on to the Iron Regent at Crown Deep."
+        " The yard after it sails her on to the Iron Regent at Crown Deep."
     } else {
-        "Each yard charts three passages into the next round's waters: a moderate one, always open, whose yard repairs her further, and two tough ones for three stars, under enemy air cover and with a free fitting, whose stars pay a third more."
+        ""
     };
     let clock = "Sink every base to finish the patrol. Each base wrecked puts 45 seconds on the clock, and finishing inside it pays a star's worth of yard points.";
-    format!("Round {round} of {ROUNDS}.{air} {clock} {next}")
+    format!("Round {round} of {ROUNDS}.{air} {clock}{next}")
 }
 
 /// What the sight reads over part of an airfield: what it is, and how it stands.
@@ -1207,6 +1241,7 @@ fn airfield_reading(
         AirfieldPart::Plane(i) => {
             let kind = field.taxiing().get(i).map_or("Aircraft", |taxi| match taxi.kind {
                 shipvivor_encounter::PlaneKind::Bomber => "Light bomber",
+                shipvivor_encounter::PlaneKind::DiveBomber => "Dive bomber",
                 shipvivor_encounter::PlaneKind::Torpedo => "Torpedo plane",
             });
             format!("{kind}  /  On the ground at {letter}")
@@ -1214,28 +1249,63 @@ fn airfield_reading(
     }
 }
 
-/// The sea she is in, for the pause screen: the bridge's chart, large, with the orders
-/// beside it. The run's passages wait for the yard's chart table.
+/// The sea she is in, for the pause screen: the bridge's chart, with the leg's orders
+/// under it. The run's passages wait for the yard's chart table.
 fn sea_chart(
     cmd: &mut Commands,
-    panel: Entity,
+    parent: Entity,
+    run: &Campaign,
+    art: &crate::insignia::Insignia,
     chart: Handle<Image>,
-    face: &Handle<Font>,
 ) -> Entity {
-    let heading = text(cmd, panel, "Sea chart", 32., ink());
-    cmd.entity(heading)
-        .insert(TextFont::from_font_size(32.).with_font(face.clone()));
-    let row = cmd
+    let sea = cmd
         .spawn((
             Node {
-                column_gap: px(20.),
-                align_items: AlignItems::Center,
-                ..default()
+                width: px(PAUSE_CHART),
+                flex_shrink: 0.,
+                ..column(8.)
             },
-            ChildOf(panel),
+            ChildOf(parent),
         ))
         .id();
-    let plate = cmd.spawn((column(7.), ChildOf(row))).id();
+    let heading = text(cmd, sea, run.stage.mission().name, 26., ink());
+    cmd.entity(heading)
+        .insert(TextFont::from_font_size(26.).with_font(art.display_face.clone()));
+    if run.stage != Stage::CrownDeep {
+        let tally = cmd
+            .spawn((
+                Node {
+                    column_gap: px(3),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                ChildOf(sea),
+            ))
+            .id();
+        for i in 0..MAX_STARS {
+            let earned = i < run.stars();
+            cmd.spawn((
+                ImageNode::new(art.star.clone()).with_color(if earned { brass() } else { trim() }),
+                Node {
+                    width: px(16),
+                    height: px(16),
+                    ..default()
+                },
+                ChildOf(tally),
+            ));
+        }
+        let leg = text(
+            cmd,
+            tally,
+            format!("{} / {MAX_STARS} stars this leg", run.stars()),
+            14.,
+            pale(),
+        );
+        cmd.entity(leg).insert(Node {
+            margin: UiRect::left(px(6)),
+            ..default()
+        });
+    }
     cmd.spawn((
         ImageNode::new(chart),
         crate::minimap::PauseChart,
@@ -1246,30 +1316,29 @@ fn sea_chart(
             ..default()
         },
         BorderColor::all(trim()),
-        ChildOf(plate),
+        ChildOf(sea),
     ));
     text(
         cmd,
-        plate,
+        sea,
         "North up     200 m grid     A B C   Enemy drydocks",
         13.,
         pale(),
     );
-    cmd.spawn((
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            ..column(9.)
-        },
-        ChildOf(row),
-    ))
-    .id()
+    text(cmd, sea, pause_note(run), 14., pale());
+    sea
 }
 
-/// The sea chart's side on the pause screen, which leaves the orders beside it the
-/// passage chart's room.
-const PAUSE_CHART: f32 = 470.;
+/// The sea chart's side on the pause screen, beside the ship sheet.
+const PAUSE_CHART: f32 = 400.;
+/// Between the ship sheet and the sea chart.
+const PAUSE_GAP: f32 = 32.;
+/// The pause screen's panel: the ship sheet and the sea chart abreast, with the panel's
+/// padding either side.
+const PAUSE_WIDTH: f32 = ship_sheet::WIDTH + PAUSE_GAP + PAUSE_CHART + 2. * 26.;
+/// Logical pixels the pause screen stands at its tallest, with a margin: it is scaled to
+/// stand whole in the window.
+const PAUSE_HEIGHT: f32 = 900.;
 
 /// The patrol's instruments. `icons` are the contact mark and the yard's spanner.
 fn hud(

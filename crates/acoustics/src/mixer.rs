@@ -21,6 +21,8 @@ use std::sync::{
 const BLOCK: usize = 256;
 const VOICES: usize = 64;
 const FLIGHTS: usize = 32;
+/// Leave room for a dive bomb from each airborne attacker even under heavy shellfire.
+const WITH_BOMBS: usize = FLIGHTS + 8;
 const SHORES: usize = 8;
 const SIRENS: usize = 4;
 /// Three bases' spotters, an air station's attacker and eight harriers.
@@ -81,7 +83,7 @@ pub fn console(bank: Arc<Bank>, air: Air) -> (Cues, Mixer) {
         bank,
         air,
         voices: Vec::with_capacity(VOICES),
-        flights: Vec::with_capacity(FLIGHTS),
+        flights: Vec::with_capacity(WITH_BOMBS),
         notices: Vec::with_capacity(NOTICES),
         speech: None,
         under: 1.,
@@ -170,13 +172,13 @@ impl Mixer {
         (voices.clone().count(), voices.filter(arrived).count())
     }
 
-    /// Shells whose flight is being followed, counting those that have landed with
+    /// Projectiles whose flight is being followed, counting those that have landed with
     /// sound still on its way.
     pub fn flying(&self) -> usize {
         self.flights.len()
     }
 
-    /// Whether the flight of the shell with this serial is being followed.
+    /// Whether the flight of the projectile with this serial is being followed.
     pub fn following(&self, serial: u64) -> bool {
         self.flights.iter().any(|flight| flight.serial == serial)
     }
@@ -327,6 +329,24 @@ impl Mixer {
                     self.flights
                         .push(Flight::new(serial, position, velocity, weight));
                 }
+            }
+            Cue::DiveBomb {
+                serial,
+                position,
+                velocity,
+                remaining,
+            } => {
+                let flight =
+                    if let Some(flight) = self.flights.iter_mut().find(|f| f.serial == serial) {
+                        flight.track(position, velocity);
+                        flight
+                    } else if self.flights.len() < WITH_BOMBS {
+                        self.flights
+                            .push_mut(Flight::new(serial, position, velocity, 1.))
+                    } else {
+                        return;
+                    };
+                flight.whistle_until_impact(remaining);
             }
             Cue::Shore {
                 slot,

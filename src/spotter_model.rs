@@ -71,6 +71,10 @@ pub(crate) fn wing(mesh: &mut Facets, half_span: f32, y: f32, z: f32, chord: f32
 }
 
 pub fn plane() -> Mesh {
+    crate::models::authored("aircraft/spotter", || plane_code())
+}
+
+fn plane_code() -> Mesh {
     airframe(false)
 }
 
@@ -129,6 +133,10 @@ pub fn raider_pieces() -> [(Mesh, Vec3); 3] {
 }
 
 pub fn raider() -> Mesh {
+    crate::models::authored("aircraft/raider", || raider_code())
+}
+
+fn raider_code() -> Mesh {
     airframe(true)
 }
 
@@ -238,6 +246,10 @@ pub const REACH: f32 = 9.1;
 /// Model metres from the origin down to the keel of the fuselage.
 pub const KEEL: f32 = 0.96;
 pub fn propeller() -> Mesh {
+    crate::models::authored("aircraft/propeller", || propeller_code())
+}
+
+fn propeller_code() -> Mesh {
     let mut m = Facets::default();
     for i in 0..3 {
         let r = Quat::from_rotation_z(i as f32 * std::f32::consts::TAU / 3.);

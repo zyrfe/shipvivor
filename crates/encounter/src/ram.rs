@@ -3,9 +3,14 @@
 //! Each ship absorbs the closing speed in proportion to the other's share of the
 //! combined mass. A heavy ship ploughs through a light one and barely feels it.
 //! The same blow stops a light ship dead and costs it far more hull.
+//!
+//! Her stem ([`Stem`]) decides how she meets what she rams within [`STEM_ARC`] of her
+//! bow: the heavy destroyer's ram stem feels less and deals more, and her cutting ram,
+//! driven home fast enough, cuts a ship no heavier than herself in two.
 use super::{Battle, Blow, Effect, EffectKind, Events, Orders, Raider, bearing, body};
 use glam::Vec2;
 use shipvivor_compass::direction;
+use shipvivor_shipyard::Stem;
 
 /// Closing speed in metres per second below which a contact is a harmless bump.
 pub(super) const BUMP: f32 = 2.;
@@ -15,9 +20,15 @@ pub(super) const RAM_REST: f32 = 1.;
 /// Fraction of the closing speed returned as rebound.
 const REBOUND: f32 = 0.2;
 /// A blow taken on the stem costs this fraction of one taken anywhere else.
-const STEM: f32 = 0.5;
+pub(super) const STEM: f32 = Stem::STOCK.take;
 /// Cosine of the widest angle off the bow that still counts as a stem strike.
-const STEM_ARC: f32 = 0.7;
+pub(super) const STEM_ARC: f32 = 0.7;
+/// The share of a ship's whole hull her cutting ram takes from one too heavy for it to
+/// cut, driven home as hard as would cut a lighter one.
+pub const RAM_HEAVY_SHARE: f32 = 0.3;
+/// The most of a boss's whole hull one stem blow takes, however hard it lands: a ram
+/// can no more gut a flagship than the railgun can.
+pub const RAM_BOSS_SHARE: f32 = super::RAIL_BOSS_SHARE;
 
 /// The waterline shape and heft of a class of ship.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +106,8 @@ pub(super) struct Ship {
     pub pos: Vec2,
     pub forward: Vec2,
     pub velocity: Vec2,
+    /// Share of a blow on her stem she feels, against one taken anywhere else.
+    pub stem: f32,
 }
 impl Ship {
     /// The hull is every point within `radius` of this line.
@@ -144,7 +157,7 @@ pub(super) fn contact(a: &Ship, b: &Ship) -> Option<Contact> {
             return 0;
         }
         let stem = if ship.forward.dot(toward) > STEM_ARC {
-            STEM
+            ship.stem
         } else {
             1.
         };
@@ -194,10 +207,59 @@ pub(super) fn afloat(raider: &Raider) -> Ship {
         pos: raider.body.pos,
         forward: raider.body.forward(),
         velocity: raider.way,
+        stem: STEM,
+    }
+}
+
+impl Raider {
+    /// Her stem driven clean through her at `at` on the chart: she breaks in two there.
+    pub(super) fn cut_in_two(&mut self, at: Vec2) {
+        let aft = self.class.profile().hull.bow - (at - self.body.pos).dot(self.body.forward());
+        self.ship.cut_in_two(aft.max(0.));
+        self.sync();
     }
 }
 
 impl Battle {
+    /// Fit her stem out so: how it meets the ships and the ice she rams.
+    pub fn fit_stem(&mut self, stem: Stem) {
+        self.stem = stem;
+    }
+    pub fn stem(&self) -> Stem {
+        self.stem
+    }
+    /// Ships her stem has cut clean in two this battle.
+    pub fn ram_cuts(&self) -> u32 {
+        self.ram_cuts
+    }
+
+    /// The hull points a blow of `damage` from `stem` takes from `raider`, closing at
+    /// `closing` with her `mass`, or `None` where her stem cuts the ship in two instead. A cutting ram
+    /// driven home that fast into a ship too heavy for it, or into any boss, takes
+    /// [`RAM_HEAVY_SHARE`] of her hull, and a boss gives up no more than
+    /// [`RAM_BOSS_SHARE`] to any one blow.
+    fn stem_blow_for(
+        stem: Stem,
+        raider: &Raider,
+        mass: f32,
+        closing: f32,
+        damage: f32,
+    ) -> Option<f32> {
+        let hull = raider.ship.design().structure();
+        let boss = raider.class.is_boss();
+        let mut blow = damage * stem.deal;
+        if stem.cuts_at.is_some_and(|speed| closing >= speed) {
+            if !boss && raider.class.profile().hull.mass <= mass {
+                return None;
+            }
+            blow = blow.max(RAM_HEAVY_SHARE * hull);
+        }
+        if boss {
+            blow = blow.min(RAM_BOSS_SHARE * hull);
+        }
+        Some(blow)
+    }
+
     /// Part every pair of overlapping hulls and settle the damage of each new blow.
     pub(super) fn resolve_contacts(&mut self, orders: &Orders, events: &mut Events) {
         let forward = direction(orders.heading);
@@ -209,6 +271,7 @@ impl Battle {
                 pos,
                 forward,
                 velocity: forward * speed,
+                stem: self.stem.take,
             };
             let Some(hit) = contact(&player, &afloat(raider)) else {
                 continue;
@@ -220,7 +283,20 @@ impl Battle {
             raider.knock += hit.kick[1];
             if hit.closing >= BUMP && raider.ram_rest == 0. {
                 raider.ram_rest = RAM_REST;
-                raider.hit_hull(hit.point, f32::from(hit.damage[1]));
+                let damage = f32::from(hit.damage[1]);
+                // Struck within her stem's arc, the ship takes her stem's blow.
+                if forward.dot(hit.normal) > STEM_ARC {
+                    let mass = orders.hull.mass;
+                    match Battle::stem_blow_for(self.stem, raider, mass, hit.closing, damage) {
+                        Some(blow) => raider.hit_hull(hit.point, blow),
+                        None => {
+                            raider.cut_in_two(hit.point);
+                            self.ram_cuts += 1;
+                        }
+                    }
+                } else {
+                    raider.hit_hull(hit.point, damage);
+                }
                 events.damage = events.damage.saturating_add(hit.damage[0]);
                 if hit.damage[0] > 0 {
                     let reach = orders.hull.bow + orders.hull.stern;
@@ -257,3 +333,6 @@ impl Battle {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

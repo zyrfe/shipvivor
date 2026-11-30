@@ -11,7 +11,7 @@
 use crate::{
     camera::ShipView,
     insignia::Insignia,
-    scene::{self, deck_height},
+    scene::{self, Form},
     seascape::Sea,
     state::{Campaign, Encounter, PlayerHelm, Screen},
 };
@@ -257,6 +257,7 @@ pub fn smoulder(
     let dt = (clock - air.clock).clamp(0., 0.1);
     air.clock = clock;
     let ship = &run.ship;
+    let form = Form::of_run(&run);
     let modules = ship.compartments().len();
     air.owed.resize(modules, 0.);
     if run.screen() == Screen::Sailing && ship.afloat() {
@@ -272,7 +273,7 @@ pub fn smoulder(
                     }
                     let z = air.within(fore, aft);
                     let x = air.within(-half, half);
-                    let at = hull.transform_point(Vec3::new(x, deck_height(z) + 0.2, z));
+                    let at = hull.transform_point(Vec3::new(x, form.deck(z) + 0.2, z));
                     let (fleeting, spark) = if shade == EMBER {
                         (FLEETING, SPARK)
                     } else {
@@ -354,7 +355,7 @@ pub fn mark_repairs(
         .and_then(|module| {
             let ((fore, aft), _) = section(ship, module);
             let z = 0.5 * (fore + aft);
-            let over = hull.transform_point(Vec3::new(0., deck_height(z) + OVER, z));
+            let over = hull.transform_point(Vec3::new(0., Form::of_run(&run).deck(z) + OVER, z));
             view.viewport_point(helm.position, over, size)
         })
         .filter(|p| p.x > -BADGE && p.x < size.x + BADGE && p.y > -BADGE && p.y < size.y);

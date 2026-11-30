@@ -78,6 +78,31 @@ fn a_report_arrives_when_the_sound_has_crossed_the_water() {
 }
 
 #[test]
+fn a_dive_bombs_whistle_follows_it_across_the_bow_and_ends_at_impact() {
+    let (cues, mut mixer) = desk(Air::SCALED);
+    let mut heard = Vec::new();
+    for tick in 0..24 {
+        let t = tick as f32 / 60.;
+        cues.send(Cue::DiveBomb {
+            serial: 17,
+            position: Vec3::new(-12. + 60. * t, 18. - 40. * t, -3.),
+            velocity: Vec3::new(60., -40., 0.),
+            remaining: 0.4 - t,
+        });
+        heard.extend(listen(&mut mixer, 1. / 60.));
+    }
+    assert!(onset(&heard) < 0.18);
+    let window = |at: f32| &heard[(at * RATE) as usize..((at + 0.04) * RATE) as usize];
+    let energy = |frames: &[[f32; 2]], ear: usize| frames.iter().map(|f| f[ear].powi(2)).sum::<f32>();
+    let (early, late) = (window(0.15), window(0.34));
+    assert!(energy(early, 0) > energy(early, 1));
+    assert!(energy(late, 1) > energy(late, 0));
+    assert!(brightness(early) > brightness(late));
+    listen(&mut mixer, 0.2);
+    assert!(!mixer.following(17));
+}
+
+#[test]
 fn distance_quiets_a_gun_and_takes_its_crack_first() {
     let hear = |range: f32| {
         let (cues, mut mixer) = desk(Air::default());

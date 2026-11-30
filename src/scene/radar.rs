@@ -104,7 +104,11 @@ pub fn show(
 }
 
 /// A rectangular bedspring aerial with a mesh reflector behind its rows of dipoles.
-fn bedspring() -> Mesh {
+pub(crate) fn bedspring() -> Mesh {
+    crate::models::authored("breakwater/radar/bedspring", || bedspring_code())
+}
+
+fn bedspring_code() -> Mesh {
     let mut m = Facets::default();
     let (width, h) = (3.85, 0.96);
     let w = width / 2.;
@@ -168,7 +172,11 @@ fn bedspring() -> Mesh {
 
 /// The air search array: a broad, shallow aerial on a turntable, its face a lattice
 /// and its back braced to the pedestal.
-fn air_search() -> Mesh {
+pub(crate) fn air_search() -> Mesh {
+    crate::models::authored("breakwater/radar/air-search", || air_search_code())
+}
+
+fn air_search_code() -> Mesh {
     let mut m = Facets::default();
     let (w, low, high) = (2.78, 0.22, 1.12);
     m.tube(Vec3::ZERO, Vec3::Y * low, 0.09, 0.08, IRON);
@@ -225,7 +233,11 @@ fn air_search() -> Mesh {
 
 /// The phased array: a squat deckhouse round the mast's foot, four broad faces leaning
 /// back on it, one to each quarter, each tiled in a grid of seams.
-fn phased_array() -> Mesh {
+pub(crate) fn phased_array() -> Mesh {
+    crate::models::authored("breakwater/radar/phased-array", || phased_array_code())
+}
+
+fn phased_array_code() -> Mesh {
     let mut m = Facets::default();
     let (half, top) = (1.40, 1.4);
     // The deckhouse: a box from the bridge roof's level, its corners cut back.

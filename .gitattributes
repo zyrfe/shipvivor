@@ -1,0 +1,5 @@
+# Blender sources and the models exported from them are binary and rewritten whole on
+# every save, so they live in Git LFS. A clone without LFS gets pointer files: the game
+# notices and builds every model in code instead.
+*.blend filter=lfs diff=lfs merge=lfs -text
+data/models/*.glb filter=lfs diff=lfs merge=lfs -text

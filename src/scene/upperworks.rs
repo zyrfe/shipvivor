@@ -10,7 +10,7 @@
 //! tall funnels and an after director. The heavy destroyer's line stays squat and armoured
 //! at every class: a sloped casemate, a low armoured pilot house behind a broad conning
 //! tower, one short trunked uptake with grilles and a heavy belt along her waterline.
-use super::{Facets, fittings, hull::deck_height};
+use super::{Facets, fittings, hull::Form};
 use bevy::prelude::*;
 use shipvivor_campaign::{Fittings, ShipBeam, StartingHull};
 use shipvivor_encounter::{DeckOffsets, Hull};
@@ -32,6 +32,8 @@ pub(super) const MAST_HEAD: f32 = 8.2;
 const MAST_YARD: (f32, f32) = (6.71, 1.68);
 /// Metres from the centreline to her waist rail at the stock beam.
 const RAIL: f32 = 2.55;
+/// How much beamier than her class's metres the heavy destroyer's line may be built.
+const DESTROYER_BEAM: f32 = 1.15;
 /// How far in an armoured casemate's sides lean for each metre they rise.
 const CASEMATE_SLOPE: f32 = 0.42;
 
@@ -54,119 +56,151 @@ struct Proportions {
     bridge: f32,
     /// Each funnel's lip, metres aft of the machinery's stock place, and its size.
     funnels: &'static [(f32, [f32; 3])],
+    /// Metres each funnel and the mainmast lean aft for each metre they rise.
     rake: f32,
 }
 
 impl Style {
     pub(crate) fn of(design: &Design, hull: StartingHull) -> Self {
         let beam = design.beam();
+        let armoured = hull == StartingHull::HeavyDestroyer;
+        // The destroyer's line may be built beamier than the class's metres, so her
+        // class is the one her beam stands nearest, whether or not it is widened.
+        let off = |class: ShipBeam| {
+            let metres = class.metres();
+            let wide = if armoured { DESTROYER_BEAM } else { 1. };
+            (beam - metres).abs().min((beam / wide - metres).abs())
+        };
         let class = ShipBeam::ALL
             .into_iter()
-            .rev()
-            .find(|class| beam >= class.metres() - 0.5)
+            .min_by(|a, b| off(*a).total_cmp(&off(*b)))
             .unwrap_or_default();
-        Self {
-            class,
-            armoured: hull == StartingHull::HeavyDestroyer,
+        Self { class, armoured }
+    }
+
+    /// How far up her line's ladder of hull classes she has grown, from 0 to 1.
+    fn grown(self) -> f32 {
+        let rung = ShipBeam::ALL
+            .iter()
+            .position(|&c| c == self.class)
+            .unwrap_or(0);
+        rung as f32 / (ShipBeam::ALL.len() - 1) as f32
+    }
+
+    /// The hull form her line and class draw her to.
+    pub(crate) fn form(self) -> Form {
+        if self.armoured {
+            Form::Armoured(self.grown())
+        } else {
+            Form::Clipper(self.grown())
         }
     }
 
     fn proportions(self) -> Proportions {
         let all = f32::INFINITY;
         match (self.armoured, self.class) {
-            // A long low casemate, one short trunked uptake.
+            // The heavy destroyer's line keeps low at every class: a long sloped casemate
+            // and squat trunked uptakes, broader as she grows rather than taller.
             (true, ShipBeam::Escort) => Proportions {
                 raised: 0.7,
                 half: all,
                 pedestal: 0.,
                 tier: 0.,
                 bridge: 0.95,
-                funnels: &[(1.4, [1.8, 1.9, 2.5])],
-                rake: 0.04,
+                funnels: &[(1.4, [1.9, 1.45, 2.6])],
+                rake: 0.03,
             },
+            // Armoured cruiser.
             (true, ShipBeam::HeavyCruiser) => Proportions {
-                raised: 0.9,
+                raised: 0.85,
                 half: all,
-                pedestal: 0.6,
+                pedestal: 0.55,
                 tier: 0.,
                 bridge: 1.05,
-                funnels: &[(1.6, [2.2, 2.2, 3.0])],
-                rake: 0.04,
+                funnels: &[(1.6, [2.3, 1.6, 3.1])],
+                rake: 0.03,
             },
+            // Monitor: one fat uptake on a broad, low casemate.
             (true, ShipBeam::Battleship) => Proportions {
+                raised: 0.95,
+                half: all,
+                pedestal: 0.65,
+                tier: 0.,
+                bridge: 1.15,
+                funnels: &[(1.8, [3.0, 1.7, 3.8])],
+                rake: 0.02,
+            },
+            // Battleship: two squat uptakes side by side along her casemate.
+            (true, ShipBeam::HeavyBattleship) => Proportions {
                 raised: 1.05,
                 half: all,
                 pedestal: 0.75,
                 tier: 0.,
-                bridge: 1.15,
-                funnels: &[(1.8, [2.6, 2.4, 3.5])],
-                rake: 0.03,
+                bridge: 1.25,
+                funnels: &[(0.8, [2.6, 1.8, 2.8]), (4.0, [2.6, 1.8, 2.8])],
+                rake: 0.02,
             },
-            (true, ShipBeam::HeavyBattleship) => Proportions {
-                raised: 1.2,
+            // Dreadnought: broader and heavier everywhere, and still low.
+            (true, ShipBeam::UltraHeavyBattleship) => Proportions {
+                raised: 1.15,
                 half: all,
                 pedestal: 0.85,
                 tier: 0.,
-                bridge: 1.25,
-                funnels: &[(2.0, [2.9, 2.6, 3.9])],
-                rake: 0.03,
-            },
-            // Chunkier still: a taller casemate and a fat uptake.
-            (true, ShipBeam::UltraHeavyBattleship) => Proportions {
-                raised: 1.35,
-                half: all,
-                pedestal: 0.95,
-                tier: 0.,
                 bridge: 1.35,
-                funnels: &[(2.2, [3.4, 2.8, 4.5])],
-                rake: 0.03,
+                funnels: &[(0.8, [3.2, 2.0, 3.2]), (4.5, [3.2, 2.0, 3.2])],
+                rake: 0.02,
             },
+            // The light cruiser's line grows taller and more raked with each class: a
+            // stepped tower and tall funnels leaning aft.
             (false, ShipBeam::Escort) => Proportions {
                 raised: 0.8,
                 half: all,
-                pedestal: 0.45,
-                tier: 0.,
+                pedestal: 0.5,
+                tier: 0.2,
                 bridge: 1.,
-                funnels: &[(0.5, [1.73, 3.3, 1.98]), (2.75, [1.73, 3.3, 1.98])],
-                rake: 0.1,
+                funnels: &[(0.5, [1.6, 3.8, 1.9]), (2.85, [1.6, 3.8, 1.9])],
+                rake: 0.26,
             },
+            // Heavy cruiser.
             (false, ShipBeam::HeavyCruiser) => Proportions {
                 raised: 0.85,
                 half: all,
-                pedestal: 0.7,
-                tier: 0.6,
+                pedestal: 0.75,
+                tier: 0.65,
                 bridge: 1.1,
-                funnels: &[(0.6, [1.9, 3.6, 2.2]), (3.3, [1.9, 3.6, 2.2])],
-                rake: 0.12,
+                funnels: &[(0.6, [1.8, 4.2, 2.1]), (3.4, [1.8, 4.2, 2.1])],
+                rake: 0.28,
             },
+            // Battlecruiser.
             (false, ShipBeam::Battleship) => Proportions {
                 raised: 1.,
                 half: all,
-                pedestal: 0.85,
-                tier: 0.85,
+                pedestal: 0.9,
+                tier: 0.9,
                 bridge: 1.2,
-                funnels: &[(1.6, [2.6, 4.5, 3.4])],
-                rake: 0.08,
+                funnels: &[(0.8, [2.2, 4.7, 2.5]), (4.0, [2.2, 4.7, 2.5])],
+                rake: 0.3,
             },
+            // Large cruiser.
             (false, ShipBeam::HeavyBattleship) => Proportions {
                 raised: 1.1,
                 half: all,
-                pedestal: 0.95,
-                tier: 1.,
+                pedestal: 1.,
+                tier: 1.1,
                 bridge: 1.3,
-                funnels: &[(0.9, [2.3, 4.6, 2.6]), (4.1, [2.3, 4.6, 2.6])],
-                rake: 0.06,
+                funnels: &[(0.9, [2.4, 5.0, 2.7]), (4.3, [2.4, 5.0, 2.7])],
+                rake: 0.31,
             },
-            // The heavy battleship's lines built broader and higher everywhere: a tall
-            // bridge tower on a deep superstructure, and two fat funnels.
+            // Fast battleship: a tall bridge tower on a deep superstructure, and two
+            // fat raked funnels.
             (false, ShipBeam::UltraHeavyBattleship) => Proportions {
                 raised: 1.25,
                 half: all,
-                pedestal: 1.05,
-                tier: 1.15,
+                pedestal: 1.1,
+                tier: 1.3,
                 bridge: 1.45,
-                funnels: &[(0.9, [2.9, 5.1, 3.2]), (4.5, [2.9, 5.1, 3.2])],
-                rake: 0.05,
+                funnels: &[(0.9, [2.9, 5.6, 3.2]), (4.7, [2.9, 5.6, 3.2])],
+                rake: 0.32,
             },
         }
     }
@@ -327,7 +361,8 @@ impl Look {
             .map(|&(z, size)| Stack {
                 lip: Vec3::new(0., 0., z + offsets.machinery_z),
                 size: Vec3::from(size),
-                rake: p.rake,
+                // A funnel's rake is drawn as a share of its length.
+                rake: p.rake * size[1] / size[2],
             })
             .collect();
         if design.machinery().is_some()
@@ -480,21 +515,20 @@ impl Look {
         x * self.beam
     }
 
-    /// Metres from the centreline to her side plating `y` above the waterline at `z`,
-    /// as her hull's strakes are drawn in towards the keel.
+    /// Metres from the centreline to her side plating `y` up her own frame at `z`, as
+    /// her hull's strakes are drawn in towards the keel.
     fn side(&self, y: f32, z: f32) -> f32 {
-        let rows = [
-            (-1.9, 0.62),
-            (0.18, 0.885),
-            (0.48, 0.91),
-            (DECK - 0.105, 0.997),
-            (DECK, 1.),
-        ];
-        let k = rows.windows(2).find(|w| y <= w[1].0).map_or(1., |w| {
-            let t = ((y - w[0].0) / (w[1].0 - w[0].0)).clamp(0., 1.);
-            w[0].1 + (w[1].1 - w[0].1) * t
-        });
-        k * self.deck_edge(z / k)
+        self.form().breadth(y) * self.deck_edge(z)
+    }
+
+    /// The hull form she is drawn to.
+    pub(crate) fn form(&self) -> Form {
+        self.style.form()
+    }
+
+    /// The height of her main deck at `z` aft of her datum, in her own frame.
+    pub(crate) fn deck(&self, z: f32) -> f32 {
+        self.form().deck(z)
     }
 
     /// Half the width of `block` at its foot at `z`. The raised deck reaches out to just
@@ -517,7 +551,7 @@ impl Look {
     /// The height of whatever she has to stand on at `x` to starboard and `z` aft of her
     /// datum: the roof of the raised deck or a deckhouse, or her main deck.
     pub(crate) fn floor(&self, x: f32, z: f32) -> f32 {
-        let deck = deck_height(z);
+        let deck = self.deck(z);
         self.blocks
             .iter()
             .filter(|b| (b.fore..=b.aft).contains(&z) && x.abs() <= self.roof_at(b, z))
@@ -566,7 +600,7 @@ impl Look {
             let steps = ((block.aft - block.fore) / 0.5).ceil().max(1.) as usize;
             let at = |k: usize| {
                 let z = block.fore + (block.aft - block.fore) * k as f32 / steps as f32;
-                let deck = deck_height(z);
+                let deck = self.deck(z);
                 let foot = self.half_at(block, z);
                 // The foot of a sloped side stands below the deck, so it is drawn out
                 // that far again.
@@ -634,7 +668,7 @@ impl Look {
                 for j in 0..count {
                     let z = block.fore + (block.aft - block.fore) * (j as f32 + 0.5) / count as f32;
                     let h = self.half_at(block, z) + 0.01;
-                    let y = deck_height(z) + block.rise - 0.42;
+                    let y = self.deck(z) + block.rise - 0.42;
                     for side in [-1., 1.] {
                         let mut q = [
                             Vec3::new(side * h, y - 0.07, z - 0.07),
@@ -761,17 +795,20 @@ impl Look {
             );
             let mast = foot.with_z(foot.z - 0.3 * length);
             let head = self.bridge_offset.y + self.bridge_scale.y * BRIDGE_ROOF + 1.6 * s;
-            mesh.tube(mast, mast.with_y(head), 0.13 * s, 0.07 * s, wall);
+            // It leans aft with her funnels.
+            let lean = self.style.proportions().rake;
+            let up = |y: f32| mast.with_y(y) + Vec3::Z * lean * (y - mast.y);
+            mesh.tube(mast, up(head), 0.13 * s, 0.07 * s, wall);
             mesh.tube(
-                mast.with_y(head - 0.9 * s) - Vec3::X * 1.1 * s,
-                mast.with_y(head - 0.9 * s) + Vec3::X * 1.1 * s,
+                up(head - 0.9 * s) - Vec3::X * 1.1 * s,
+                up(head - 0.9 * s) + Vec3::X * 1.1 * s,
                 0.06 * s,
                 0.06 * s,
                 iron,
             );
             for side in [-1., 1.] {
                 mesh.tube(
-                    mast.with_y(head - 0.8 * s),
+                    up(head - 0.8 * s),
                     mast + Vec3::new(side * 1.05 * self.beam, 0., 0.9),
                     0.018,
                     0.018,
@@ -849,17 +886,21 @@ impl Look {
         );
     }
 
-    /// A heavy armour belt along her waterline amidships, standing proud of her side,
-    /// its top bevelled into the plating and its ends faired into it.
+    /// A heavy armour belt along her waterline from bow to stern, standing proud of her
+    /// side, its top bevelled into the plating and its ends faired into it. Her low
+    /// freeboard leaves it covering nearly all her side above the sea.
     fn belt(&self, mesh: &mut Facets, armour: Color) {
-        let (low, high, top) = (-0.25, 0.95, 1.15);
-        let fore = -9.;
-        let aft = 9. + self.extension;
+        // In her own frame, which sits `sink` lower in the water.
+        let sink = self.form().sink();
+        let top = (sink + 0.78).min(DECK - 0.3);
+        let (low, high) = (sink - 0.35, top - 0.2);
+        let fore = -12.;
+        let aft = 11.5 + self.extension;
         let steps = ((aft - fore) / 0.5).ceil() as usize;
         let at = |k: usize| {
             let z = fore + (aft - fore) * k as f32 / steps as f32;
             let fair = ((z - fore).min(aft - z) / 1.5).clamp(0., 1.);
-            let proud = 0.02 + 0.13 * fair;
+            let proud = 0.02 + 0.16 * fair;
             // The outer face leans with her side, so the belt stands out evenly.
             let outer = |y: f32| self.side(y, z) + proud;
             (

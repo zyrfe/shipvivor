@@ -177,7 +177,29 @@ pub(crate) fn guardwires(mesh: &mut Facets, edge: &[Vec3], size: f32, enamel: Co
 }
 
 /// Breakwater's after deckhouse light and taffrail, in a frame that follows a refit.
+/// The ship's launch, one each side abreast the funnels.
+pub(super) fn launch() -> Mesh {
+    crate::models::authored("breakwater/launch", || {
+        let mut boat = Facets::default();
+        ship_boat(&mut boat, Vec3::ZERO, Vec3::new(0.94, 0.76, 3.35));
+        boat.finish()
+    })
+}
+
+/// A main turret's barrel, from its breech on the trunnion forward.
+pub(super) fn main_barrel() -> Mesh {
+    crate::models::authored("breakwater/main-barrel", || {
+        let mut barrel = Facets::default();
+        gun_tube(&mut barrel, Vec3::new(0., 0., -0.90), 3.18, 0.23);
+        barrel.finish()
+    })
+}
+
 pub(super) fn quarterdeck() -> Mesh {
+    crate::models::authored("breakwater/quarterdeck", || quarterdeck_code())
+}
+
+fn quarterdeck_code() -> Mesh {
     let mut mesh = Facets::default();
     let at = Vec3::new;
     let enamel = Color::srgb_u8(179, 196, 190);
@@ -399,6 +421,10 @@ fn frustum(mesh: &mut Facets, (y0, r0): (f32, f32), (y1, r1): (f32, f32), paint:
 /// and its muzzles towards -z. The barrels clear the top of her rail; the shield stays
 /// within [`shield_reach`] of the pivot.
 pub(crate) fn shielded_mount(barrels: usize) -> Mesh {
+    crate::models::authored(&format!("breakwater/shielded-mount/{}", barrels.clamp(1, 4)), || shielded_mount_code(barrels))
+}
+
+fn shielded_mount_code(barrels: usize) -> Mesh {
     let mut mesh = Facets::default();
     let v = Vec3::new;
     let spread = barrel_spread(barrels);
@@ -573,6 +599,10 @@ pub(crate) fn shielded_mount(barrels: usize) -> Mesh {
 /// train over; beneath, it is faired back into her plating. Inboard of her side it runs
 /// on under her deck, out of sight wherever she is broad.
 pub(super) fn sponson() -> Mesh {
+    crate::models::authored("breakwater/sponson", || sponson_code())
+}
+
+fn sponson_code() -> Mesh {
     use super::paint::{PLAIN, shell_uv, teak_uv};
     use std::f32::consts::PI;
     let mut mesh = Facets::default();
@@ -687,6 +717,10 @@ pub(super) fn sponson() -> Mesh {
 
 /// Crossbar and two objective hoods. Both panes face local -Z, along the director sight.
 pub(super) fn rangefinder() -> Mesh {
+    crate::models::authored("breakwater/rangefinder", || rangefinder_code())
+}
+
+fn rangefinder_code() -> Mesh {
     let mut mesh = Facets::default();
     let steel = Color::srgb_u8(79, 92, 95);
     let rim = Color::srgb_u8(163, 140, 99);

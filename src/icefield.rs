@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::f32::consts::TAU;
 
 /// Different cuts of each shape. A piece keeps its cut for as long as it floats.
-const CUTS: u64 = 3;
-const SHAPES: [IceShape; 4] = [
+pub(crate) const CUTS: u64 = 3;
+pub(crate) const SHAPES: [IceShape; 4] = [
     IceShape::Growler,
     IceShape::Dome,
     IceShape::Pinnacle,
@@ -117,7 +117,11 @@ fn grain(cut: u64, i: u32, j: u32) -> f32 {
 
 /// A piece of ice one metre in radius at the waterline, built in rings from below the
 /// water up to its crown. Heights follow the encounter's freeboard for the shape.
-fn mesh(shape: IceShape, cut: u64) -> Mesh {
+pub(crate) fn mesh(shape: IceShape, cut: u64) -> Mesh {
+    crate::models::authored(&format!("ice/{shape:?}/{cut}"), || mesh_code(shape, cut))
+}
+
+fn mesh_code(shape: IceShape, cut: u64) -> Mesh {
     let top = shape.freeboard();
     // (radius, height) of each ring, as shares of the waterline radius and the freeboard.
     let rings: &[(f32, f32)] = match shape {

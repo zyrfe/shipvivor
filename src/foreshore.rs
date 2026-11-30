@@ -11,7 +11,7 @@ use bevy::{
 use shipvivor_encounter::{ISLAND_RADIUS, LandmarkKind, Site};
 use std::f32::consts::TAU;
 
-#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub(super) enum Coast {
     Yard(Harbour),
     Landmark(LandmarkKind),
@@ -126,6 +126,10 @@ pub(super) fn industrial_rock_scale(radius: f32, height: f32) -> Vec3 {
 }
 
 pub(super) fn industrial_rock() -> Mesh {
+    crate::models::weathered("shore/industrial-rock", 5.6, || industrial_rock_code())
+}
+
+fn industrial_rock_code() -> Mesh {
     let mut ledge = features();
     const FACES: u32 = 23;
     let vertex = |i: u32, ring: usize| {
@@ -461,6 +465,10 @@ pub(super) fn bright(rgb: [f32; 3], gain: f32) -> Color {
 }
 
 pub(super) fn mesh(coast: Coast) -> Mesh {
+    crate::models::weathered(&format!("shore/coast/{coast:?}"), 5.6, || mesh_code(coast))
+}
+
+fn mesh_code(coast: Coast) -> Mesh {
     let mut out = Outcrop {
         facets: Facets::default(),
         slots: slots(coast),
@@ -550,6 +558,10 @@ pub(super) fn features() -> Outcrop {
 
 /// Pine `index` of a pine islet's plan, standing with its roots at the origin.
 pub(super) fn pine(site: &Site, index: usize) -> Mesh {
+    crate::models::weathered(&format!("shore/pine/{index}"), 5.6, || pine_code(site, index))
+}
+
+fn pine_code(site: &Site, index: usize) -> Mesh {
     let mut out = features();
     let seed = Coast::Landmark(LandmarkKind::Pines).seed() + index as u32;
     out.pine(Vec3::ZERO, site.height, seed, 0.30);
@@ -559,6 +571,10 @@ pub(super) fn pine(site: &Site, index: usize) -> Mesh {
 /// Tier `tier` of sea stack `index` of a stack islet's plan, counted from zero at its
 /// foot. It is drawn about the stack's place, at its height above the sea.
 pub(super) fn stack_tier(site: &Site, index: usize, tier: u8) -> Mesh {
+    crate::models::weathered(&format!("shore/stack/{index}/{tier}"), 5.6, || stack_tier_code(site, index, tier))
+}
+
+fn stack_tier_code(site: &Site, index: usize, tier: u8) -> Mesh {
     let mut out = features();
     let (h, w) = (site.height, site.width);
     let u = f32::from(tier) / 4.;

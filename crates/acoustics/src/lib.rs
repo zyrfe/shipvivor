@@ -575,6 +575,13 @@ pub enum Cue {
         velocity: Vec3,
         weight: f32,
     },
+    /// A whistling bomb, updated in flight. Remaining time is in seconds to impact.
+    DiveBomb {
+        serial: u64,
+        position: Vec3,
+        velocity: Vec3,
+        remaining: f32,
+    },
     /// Land or ice standing out of the sea, which throws loud sounds back: the more of
     /// it there is, the more it throws. Each slot holds one, and a radius of nothing
     /// empties the slot.

@@ -1,7 +1,7 @@
 //! The ship a run starts in, picked before her first patrol.
-use crate::{Card, DockModule, Fittings, Run};
+use crate::{Card, DockModule, Fittings, Run, ShipBeam};
 use shipvivor_artillery::FireControl;
-use shipvivor_shipyard::{Design, Protection, Ship};
+use shipvivor_shipyard::{Design, Protection, Ship, Stem};
 
 /// The light cruiser's long-range gunnery: cards dealt and fitted only on her line.
 pub const CRUISER_GUNNERY: [Card; 3] = [
@@ -21,6 +21,36 @@ pub const DESTROYER_REFITS: [Card; 3] = [
     Card::BombardLoaders,
     Card::BombardShells,
 ];
+
+/// The heavy destroyer's ram bow, a step at a time: the ice-breaking forefoot, then the
+/// cutting ram built onto it. Dealt and fitted only on her line, and in the yard on her
+/// bow.
+pub const DESTROYER_RAM: [Card; 2] = [Card::IceBreakingForefoot, Card::CuttingRam];
+
+/// The heavy destroyer's stock ram stem feels this share of a blow taken on it, against
+/// one taken anywhere else (a cruiser's stem feels half)...
+pub const RAM_STEM_TAKE: f32 = 0.25;
+/// ...deals this many times the blow of a cruiser's stem...
+pub const RAM_STEM_DEAL: f32 = 1.5;
+/// ...and crushes ice this many times as hard, so the bergs she breaks in one ram are
+/// half again as big.
+pub const RAM_STEM_ICE: f32 = 1.5;
+/// The ice-breaking forefoot crushes ice this many times as hard as a cruiser's stem...
+pub const FOREFOOT_ICE: f32 = 2.5;
+/// ...and she loses this share of the way ice would take off her.
+pub const FOREFOOT_WAY: f32 = 0.4;
+/// The cutting ram cuts a ship in two from a closing speed of this share of her top
+/// speed.
+pub const CUTTING_PACE: f32 = 0.6;
+/// The cruiser's top speed grows by this share for each class of hull past an escort:
+/// her lines grow finer as she lengthens.
+pub const CRUISER_CLASS_SPEED: f32 = 0.04;
+/// Modules fewer than a cruiser's of the same class the destroyer's hull runs to, on
+/// every class past an escort: she stays short and squat.
+pub const DESTROYER_SHORTER: usize = 2;
+/// The destroyer's hull may be rebuilt as the next class up once she is this share of
+/// the length a cruiser's must be.
+pub const DESTROYER_LENGTH: f32 = 0.85;
 
 /// The hulls a run can start in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -68,12 +98,13 @@ impl StartingHull {
     pub fn pitch(self) -> &'static str {
         match self {
             Self::LightCruiser => {
-                "Fast and long-armed. She kills from beyond the enemy's reach, but her plate is \
-                 thin, so every hit she takes counts."
+                "Sleek and fast, with the longest guns afloat. She kills from beyond the \
+                 enemy's reach, but her plate is thin, so every hit she takes counts."
             }
             Self::HeavyDestroyer => {
-                "Built like a tank. She closes the range, shrugs off hits that would sink a \
-                 cruiser and finishes the job with torpedoes."
+                "Squat, low and armoured to the hilt. Slower than a cruiser but quick on the \
+                 helm, she closes the range, shrugs off hits and slugs it out with torpedoes, \
+                 her bombard and a ram bow."
             }
         }
     }
@@ -83,16 +114,97 @@ impl StartingHull {
         match self {
             Self::LightCruiser => &[
                 "Long guns: slow to load, hard-hitting, deadly accurate",
+                "More speed and more reach with every bigger hull",
                 "Missile racks and search radar",
                 "Close-in weapons that shred whole air wings",
                 "A bow railgun that punches clean through a battleship",
             ],
             Self::HeavyDestroyer => &[
+                "A ram bow that cuts through ice and ships alike",
                 "Guided torpedoes that fan out across a fleet",
                 "Guns mounted low in her hull sides",
-                "Torpedo bulges once she is a battleship",
+                "Torpedo bulges once she is a monitor",
                 "A heavy bombard that levels shore works and concrete pens",
             ],
+        }
+    }
+
+    /// Her hull of class `beam`, as the yard names it for her line.
+    pub fn class_name(self, beam: ShipBeam) -> &'static str {
+        match (self, beam) {
+            (Self::LightCruiser, ShipBeam::Escort) => "Light cruiser",
+            (Self::LightCruiser, ShipBeam::HeavyCruiser) => "Heavy cruiser",
+            (Self::LightCruiser, ShipBeam::Battleship) => "Battlecruiser",
+            (Self::LightCruiser, ShipBeam::HeavyBattleship) => "Large cruiser",
+            (Self::LightCruiser, ShipBeam::UltraHeavyBattleship) => "Fast battleship",
+            (Self::HeavyDestroyer, ShipBeam::Escort) => "Heavy destroyer",
+            (Self::HeavyDestroyer, ShipBeam::HeavyCruiser) => "Armoured cruiser",
+            (Self::HeavyDestroyer, ShipBeam::Battleship) => "Monitor",
+            (Self::HeavyDestroyer, ShipBeam::HeavyBattleship) => "Battleship",
+            (Self::HeavyDestroyer, ShipBeam::UltraHeavyBattleship) => "Dreadnought",
+        }
+    }
+
+    /// Her hull of class `beam` in a word or two, for a tile's caption.
+    pub fn class_short_name(self, beam: ShipBeam) -> &'static str {
+        match (self, beam) {
+            (Self::LightCruiser, ShipBeam::Escort) => "Lt cruiser",
+            (Self::LightCruiser, ShipBeam::HeavyCruiser) => "Hvy cruiser",
+            (Self::LightCruiser, ShipBeam::Battleship) => "B'cruiser",
+            (Self::LightCruiser, ShipBeam::HeavyBattleship) => "Lg cruiser",
+            (Self::LightCruiser, ShipBeam::UltraHeavyBattleship) => "Fast b'ship",
+            (Self::HeavyDestroyer, ShipBeam::Escort) => "Hvy destroyer",
+            (Self::HeavyDestroyer, ShipBeam::HeavyCruiser) => "Arm. cruiser",
+            (Self::HeavyDestroyer, ShipBeam::Battleship) => "Monitor",
+            (Self::HeavyDestroyer, ShipBeam::HeavyBattleship) => "Battleship",
+            (Self::HeavyDestroyer, ShipBeam::UltraHeavyBattleship) => "Dreadnought",
+        }
+    }
+
+    /// Her beam in metres on a hull of class `beam`: the destroyer's is
+    /// [`Design::DESTROYER_BEAM`] times a cruiser's.
+    pub fn beam_metres(self, beam: ShipBeam) -> f32 {
+        match self {
+            Self::LightCruiser => beam.metres(),
+            Self::HeavyDestroyer => beam.metres() * Design::DESTROYER_BEAM,
+        }
+    }
+
+    /// The most modules, bow and stern included, her hull of class `beam` runs to: the
+    /// destroyer's [`DESTROYER_SHORTER`] fewer past an escort's.
+    pub fn most_modules(self, beam: ShipBeam) -> usize {
+        match (self, beam) {
+            (Self::HeavyDestroyer, ShipBeam::Escort) | (Self::LightCruiser, _) => {
+                beam.most_modules()
+            }
+            (Self::HeavyDestroyer, _) => beam.most_modules() - DESTROYER_SHORTER,
+        }
+    }
+
+    /// The shortest hull of her line that may be rebuilt as class `beam`: the destroyer
+    /// steps up while still short ([`DESTROYER_LENGTH`]).
+    pub fn min_length(self, beam: ShipBeam) -> f32 {
+        match self {
+            Self::LightCruiser => beam.min_length(),
+            Self::HeavyDestroyer => beam.min_length() * DESTROYER_LENGTH,
+        }
+    }
+
+    /// Her hull form's share of the speed her power and mass give her, on a hull of
+    /// class `beam`: the cruiser's lines grow finer with each class
+    /// ([`CRUISER_CLASS_SPEED`]), and the destroyer's squat hull is always slow.
+    pub fn speed_factor(self, beam: ShipBeam) -> f32 {
+        match self {
+            Self::LightCruiser => 1. + CRUISER_CLASS_SPEED * f32::from(beam.steps()),
+            Self::HeavyDestroyer => Design::DESTROYER_SPEED,
+        }
+    }
+
+    /// Her hull form's share of the rate of turn her length gives her.
+    pub fn turn_factor(self) -> f32 {
+        match self {
+            Self::LightCruiser => 1.,
+            Self::HeavyDestroyer => Design::DESTROYER_TURN,
         }
     }
 
@@ -123,7 +235,10 @@ impl StartingHull {
                 long_guns: true,
                 ..Fittings::default()
             },
-            Self::HeavyDestroyer => Fittings::default(),
+            Self::HeavyDestroyer => Fittings {
+                deep_plate: true,
+                ..Fittings::default()
+            },
         }
     }
 
@@ -153,15 +268,31 @@ impl StartingHull {
     }
 
     /// A ship of her line can be fitted with `card`. The cruiser's long-range gunnery
-    /// is hers alone, and the destroyer's bulges and bombard work hers.
+    /// is hers alone, and the destroyer's bulges, bombard work and ram hers.
     pub fn takes(self, card: Card) -> bool {
         if CRUISER_GUNNERY.contains(&card) || CRUISER_AIR.contains(&card) {
             self == Self::LightCruiser
-        } else if DESTROYER_REFITS.contains(&card) {
+        } else if DESTROYER_REFITS.contains(&card) || DESTROYER_RAM.contains(&card) {
             self == Self::HeavyDestroyer
         } else {
             true
         }
+    }
+}
+
+/// The heavy destroyer's ram bow at rank `ram` (see [`Fittings::ram`]), on a ship whose
+/// top speed is `top_speed`. Her reinforced ram stem feels less of a ram, deals more and
+/// breaks bigger ice. The forefoot breaks bigger ice again without harm and shoulders
+/// through it, and the cutting ram cuts a ship no heavier than her in two from
+/// [`CUTTING_PACE`] of her top speed.
+pub fn ram_stem(ram: u16, top_speed: f32) -> Stem {
+    Stem {
+        take: RAM_STEM_TAKE,
+        deal: RAM_STEM_DEAL,
+        ice: if ram >= 1 { FOREFOOT_ICE } else { RAM_STEM_ICE },
+        ice_proof: ram >= 1,
+        ice_way: if ram >= 1 { FOREFOOT_WAY } else { 1. },
+        cuts_at: (ram >= 2).then_some(CUTTING_PACE * top_speed),
     }
 }
 
@@ -174,6 +305,38 @@ impl Run {
         self.fittings = hull.fittings();
         self.refit_protection();
         self
+    }
+
+    /// Her beam in metres on a hull of class `beam`, as her line builds it.
+    pub fn class_beam(&self, beam: ShipBeam) -> f32 {
+        self.hull.beam_metres(beam)
+    }
+
+    /// Her hull of class `beam`, as the yard names it for her line.
+    pub fn class_name(&self, beam: ShipBeam) -> &'static str {
+        self.hull.class_name(beam)
+    }
+
+    /// Her hull of class `beam` in a word or two, for a tile's caption.
+    pub fn class_short_name(&self, beam: ShipBeam) -> &'static str {
+        self.hull.class_short_name(beam)
+    }
+
+    /// How her stem meets what she rams: the cruiser's is a stock stem, and the
+    /// destroyer's her ram bow as fitted (see [`ram_stem`]).
+    pub fn stem(&self) -> Stem {
+        if self.hull != StartingHull::HeavyDestroyer {
+            return Stem::STOCK;
+        }
+        let top = self.ship.design().top_speed() * self.fittings.speed_factor();
+        ram_stem(self.fittings.ram, top)
+    }
+
+    /// Give her hull the form of her line and class: see [`StartingHull::speed_factor`].
+    pub(crate) fn refit_form(&mut self) {
+        let hull = self.hull;
+        self.ship
+            .reform(hull.speed_factor(self.fittings.beam), hull.turn_factor());
     }
 
     /// Her main battery's fire control: her hull's scatter, and the cruiser's gunnery
@@ -208,7 +371,10 @@ mod tests {
         assert_eq!(aims, [TubeAim::Ahead, TubeAim::Beam, TubeAim::Astern]);
         assert_eq!(design.count(Component::Engine), 2);
         assert_eq!(design.machinery(), Some(3));
-        assert!(design.top_speed() > cruiser.ship.design().top_speed());
+        // Squat and beamy: slower than the cruiser for her two engines, but handier.
+        assert!(design.top_speed() < cruiser.ship.design().top_speed());
+        assert!(design.turn_rate() > cruiser.ship.design().turn_rate());
+        assert!(design.beam() > cruiser.ship.design().beam());
         assert!(design.protection().thickness > cruiser.ship.design().protection().thickness);
         assert_eq!(destroyer.fittings.velocity, 0);
         // Fewer guns, more hull: one main turret to the cruiser's two, and a third again

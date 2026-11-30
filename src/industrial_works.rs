@@ -55,6 +55,10 @@ impl IndustrialPart {
 }
 
 pub(crate) fn industrial(kind: IndustrialYard, part: IndustrialPart) -> Mesh {
+    crate::models::weathered(&format!("industrial/{kind:?}/{part:?}"), 5.3, || industrial_code(kind, part))
+}
+
+fn industrial_code(kind: IndustrialYard, part: IndustrialPart) -> Mesh {
     let mut m = Works::default();
     match part {
         IndustrialPart::Hall(stage) => match kind {

@@ -12,7 +12,10 @@ use crate::{
     sound::Soundboard,
     state::{Campaign, Embarked, Encounter, Mode, Screen},
 };
-use bevy::{prelude::*, text::FontSize};
+use bevy::{
+    prelude::*,
+    text::{FontSize, FontSource},
+};
 use shipvivor_acoustics::SAMPLE_RATE;
 use shipvivor_campaign::lines::{Line, Moment, Script};
 use shipvivor_encounter::EnemyClass;
@@ -390,6 +393,8 @@ struct Subtitle;
 struct SubtitleSpeaker;
 #[derive(Component)]
 struct SubtitleWords;
+/// A subtitle line's words and the face they are set in.
+type Lettering = (&'static mut Text, &'static mut TextFont);
 
 fn build(mut cmd: Commands) {
     let plate = cmd
@@ -447,9 +452,10 @@ fn build(mut cmd: Commands) {
 /// The line being said, at the foot of the screen.
 fn show(
     speech: Res<Speech>,
+    insignia: Option<Res<crate::insignia::Insignia>>,
     mut plate: Query<&mut Visibility, With<Subtitle>>,
-    mut speaker: Query<&mut Text, (With<SubtitleSpeaker>, Without<SubtitleWords>)>,
-    mut words: Query<&mut Text, (With<SubtitleWords>, Without<SubtitleSpeaker>)>,
+    mut speaker: Query<Lettering, (With<SubtitleSpeaker>, Without<SubtitleWords>)>,
+    mut words: Query<Lettering, (With<SubtitleWords>, Without<SubtitleSpeaker>)>,
 ) {
     let Ok(mut visibility) = plate.single_mut() else {
         return;
@@ -464,14 +470,22 @@ fn show(
     let Some((said, _)) = shown else {
         return;
     };
-    for (text, value) in [
+    for (line, value) in [
         (speaker.single_mut().ok(), &said.speaker),
         (words.single_mut().ok(), &said.words),
     ] {
-        if let Some(mut text) = text
-            && text.0 != *value
-        {
+        let Some((mut text, mut font)) = line else {
+            continue;
+        };
+        if text.0 != *value {
             text.0.clone_from(value);
+        }
+        // The script's dashes, ellipses and the speaker's dot are not in Bevy's own
+        // font, so they are set in the display face, which has them.
+        if let Some(face) = &insignia
+            && font.font != FontSource::Handle(face.display_face.clone())
+        {
+            font.font = FontSource::Handle(face.display_face.clone());
         }
     }
 }

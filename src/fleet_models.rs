@@ -28,6 +28,10 @@ const TORPEDO_BOAT_STAFF: (f32, f32) = (5.1, 1.9);
 /// The scarlet casing, split at its dark flange, with blunt ivory-capped horns that
 /// break the silhouette above white water. Both the tender's racks and the sea use it.
 pub fn floating_mine() -> Mesh {
+    crate::models::authored("fleet/mine", || floating_mine_code())
+}
+
+fn floating_mine_code() -> Mesh {
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
     let mut m = Facets::default();
     let radius = shipvivor_encounter::MINE_RADIUS;
@@ -270,6 +274,10 @@ pub fn superstructure(class: EnemyClass) -> Mesh {
 /// What she carries above her deck that shells don't knock about: her funnels, and a
 /// freighter's deck cargo. A coaster's and a torpedo boat's take in their bridges too.
 pub fn deckwork(class: EnemyClass) -> Mesh {
+    crate::models::authored(&format!("fleet/deckwork/{class:?}"), || deckwork_code(class))
+}
+
+fn deckwork_code(class: EnemyClass) -> Mesh {
     match class {
         Coaster => coaster(),
         TorpedoBoat => torpedo_boat(),
@@ -286,6 +294,11 @@ pub fn deckwork(class: EnemyClass) -> Mesh {
 /// wrecked, shot down to a blackened stump. `None` for a class whose bridge is part
 /// of its deckwork.
 pub fn upperworks(class: EnemyClass, stage: u8) -> Option<Mesh> {
+    let key = format!("fleet/upperworks/{class:?}/{}", stage.min(2));
+    upperworks_code(class, stage).map(|mesh| crate::models::authored(&key, || mesh))
+}
+
+fn upperworks_code(class: EnemyClass, stage: u8) -> Option<Mesh> {
     if matches!(class, Coaster | TorpedoBoat) {
         return None;
     }
@@ -887,6 +900,10 @@ fn ammo_ship_deck(m: &mut Metal, class: EnemyClass) {
 /// a light cap, two ports, and on every other strake a red identification stripe. It
 /// is built about its middle, so that one shot loose tumbles about it.
 pub fn strake(class: EnemyClass, index: usize) -> Mesh {
+    crate::models::authored(&format!("fleet/strake/{class:?}/{index}"), || strake_code(class, index))
+}
+
+fn strake_code(class: EnemyClass, index: usize) -> Mesh {
     let mut m = Metal::default();
     let p = class.profile();
     let v = Vec3::new;
@@ -991,6 +1008,10 @@ fn torpedo_boat() -> Mesh {
 /// One of her turrets, with `barrels` guns side by side: from one on a light ship to
 /// four on an ultra heavy one.
 pub fn gun(class: EnemyClass, barrels: u8) -> Mesh {
+    crate::models::authored(&format!("fleet/gun/{class:?}/{barrels}"), || gun_code(class, barrels))
+}
+
+fn gun_code(class: EnemyClass, barrels: u8) -> Mesh {
     let mut m = Metal::default();
     let v = Vec3::new;
     // A boss's turrets carry gold bands, the rest red.

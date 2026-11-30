@@ -212,6 +212,42 @@ impl Default for Bombardment {
     }
 }
 
+/// How her stem meets what she rams: a ship or a piece of ice met within the stem's arc
+/// of her bow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stem {
+    /// Share of a blow taken on the stem that she feels, against one taken anywhere else.
+    pub take: f32,
+    /// Multiple of the blow her stem deals the ship it strikes.
+    pub deal: f32,
+    /// Multiple of the stock crushing she does to ice she meets: the radius of the
+    /// biggest berg she breaks in one ram grows in step.
+    pub ice: f32,
+    /// Her stem takes no harm from the ice it breaks.
+    pub ice_proof: bool,
+    /// Share of the way ice takes off her that she loses: she shoulders through.
+    pub ice_way: f32,
+    /// Closing speed, in metres per second, from which her stem cuts a ship no heavier
+    /// than herself in two. `None` on a stem that does not cut.
+    pub cuts_at: Option<f32>,
+}
+impl Stem {
+    /// A cruiser's stem: a blow on it costs half one anywhere else.
+    pub const STOCK: Self = Self {
+        take: 0.5,
+        deal: 1.,
+        ice: 1.,
+        ice_proof: false,
+        ice_way: 1.,
+        cuts_at: None,
+    };
+}
+impl Default for Stem {
+    fn default() -> Self {
+        Self::STOCK
+    }
+}
+
 impl Component {
     pub fn slot(self) -> Slot {
         match self {
@@ -425,6 +461,12 @@ pub struct Design {
     /// reaches [`crate::CASEMATE_BEAM`]: the heavy destroyer's does, the light
     /// cruiser's keeps her guns on deck.
     pub hull_casemates: bool,
+    /// Her hull form's share of the speed her power and mass give her: under one for the
+    /// heavy destroyer's squat, beamy hull, over one for a cruiser's fine lines.
+    pub speed_factor: f32,
+    /// Her hull form's share of the rate of turn her length gives her: the heavy
+    /// destroyer's short, deep forefoot and big rudder swing her tighter.
+    pub turn_factor: f32,
     modules: Vec<Module>,
 }
 
@@ -475,6 +517,8 @@ impl Design {
             pumps: 1.,
             leaks: false,
             hull_casemates: false,
+            speed_factor: 1.,
+            turn_factor: 1.,
             modules,
         })
     }
@@ -718,15 +762,17 @@ impl Design {
     }
 
     /// Metres per second with every engine running. Power buys speed by its cube root,
-    /// so a second engine adds a quarter and an extra module costs little.
+    /// so a second engine adds a quarter and an extra module costs little. Her hull form
+    /// takes its share: see [`Design::speed_factor`].
     pub fn top_speed(&self) -> f32 {
         let power = ENGINE_POWER * self.count(Component::Engine) as f32 * self.scale.powi(3);
-        DESIGN_SPEED * (power / self.mass()).cbrt()
+        DESIGN_SPEED * (power / self.mass()).cbrt() * self.speed_factor
     }
 
-    /// Radians per second with the rudder hard over. A longer hull turns more slowly.
+    /// Radians per second with the rudder hard over. A longer hull turns more slowly, and
+    /// her hull form takes its share: see [`Design::turn_factor`].
     pub fn turn_rate(&self) -> f32 {
-        TURN_RATE * TURN_LENGTH / self.length()
+        TURN_RATE * TURN_LENGTH / self.length() * self.turn_factor
     }
 
     pub fn sheet(&self) -> Sheet {

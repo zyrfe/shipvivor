@@ -133,6 +133,10 @@ impl Build {
 
 /// The paving, roads and markings of the field, in the island's frame from its middle.
 pub(super) fn ground() -> Mesh {
+    crate::models::weathered("airfield/ground", 5.3, || ground_code())
+}
+
+fn ground_code() -> Mesh {
     let mut m = Build::new();
     let y = LEVEL + 0.02;
     // The concrete behind the runway, where the shelters and hangars stand, and the yard
@@ -225,6 +229,10 @@ pub(super) fn ground() -> Mesh {
 
 /// A hardened shelter: a concrete barrel vault, its armoured doors toward the taxiway.
 pub(super) fn shelter() -> Mesh {
+    crate::models::weathered("airfield/shelter", 5.3, || shelter_code())
+}
+
+fn shelter_code() -> Mesh {
     let mut m = Build::new();
     let (half_x, half_z, height) = SHELTER_SIZE;
     let arc = |i: usize, grow: f32| {
@@ -305,6 +313,10 @@ pub(super) fn shelter() -> Mesh {
 /// A hangar: a long shed with a pitched roof and great doors toward the taxiway, or its
 /// wreck.
 pub(super) fn hangar(live: bool) -> Mesh {
+    crate::models::weathered(&format!("airfield/hangar/{}", crate::models::intact(live)), 5.3, || hangar_code(live))
+}
+
+fn hangar_code(live: bool) -> Mesh {
     let mut m = Build::new();
     let (hx, hz, top) = HANGAR_SIZE;
     if !live {
@@ -376,6 +388,10 @@ pub(super) fn hangar(live: bool) -> Mesh {
 /// The control tower: a concrete shaft with a glazed cab, a gallery and a mast, or its
 /// broken stump.
 pub(super) fn tower(live: bool) -> Mesh {
+    crate::models::weathered(&format!("airfield/tower/{}", crate::models::intact(live)), 5.3, || tower_code(live))
+}
+
+fn tower_code(live: bool) -> Mesh {
     let mut m = Build::new();
     let (hx, hz, top) = TOWER_SIZE;
     if !live {
@@ -441,6 +457,10 @@ pub(super) fn tower(live: bool) -> Mesh {
 /// The fuel depot: three tanks in a row on a bunded pad with their pipework, or the
 /// burnt-out shells.
 pub(super) fn depot(live: bool) -> Mesh {
+    crate::models::weathered(&format!("airfield/depot/{}", crate::models::intact(live)), 5.3, || depot_code(live))
+}
+
+fn depot_code(live: bool) -> Mesh {
     let mut m = Build::new();
     m.patch(
         (-8.2, -3.6),
@@ -492,6 +512,10 @@ pub(super) fn depot(live: bool) -> Mesh {
 
 /// A fuel truck: a tanker on a short chassis, its cab at the front.
 pub(super) fn truck() -> Mesh {
+    crate::models::weathered("airfield/truck", 5.3, || truck_code())
+}
+
+fn truck_code() -> Mesh {
     let mut m = Build::new();
     m.block(Vec3::new(0., 0.55, 0.2), Vec3::new(1.7, 0.35, 4.2), STEEL);
     m.block(Vec3::new(0., 1.25, -1.45), Vec3::new(1.75, 1.3, 1.1), DRAB);

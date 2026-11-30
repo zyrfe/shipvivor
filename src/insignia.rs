@@ -164,6 +164,9 @@ impl Insignia {
             Card::TorpedoBulges => return self.fitting(Card::Armor),
             Card::BombardLoaders => &self.loader,
             Card::BombardShells => &self.shells,
+            // The ram's work is hull work, as plate and hardening are.
+            Card::IceBreakingForefoot => return self.fitting(Card::Armor),
+            Card::CuttingRam => &self.hardening,
         }
         .clone()
     }

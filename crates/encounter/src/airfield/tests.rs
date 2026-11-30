@@ -291,3 +291,85 @@ fn close_in_weapon_systems_cut_an_airfields_wings_down_before_they_strike() {
     assert_eq!(ciws_released, 0);
     assert!(ciws_downed >= pom_downed, "{ciws_downed} against {pom_downed}");
 }
+
+#[test]
+fn dive_bombers_commit_from_height_and_only_direct_hits_can_knock_out_fittings() {
+    use shipvivor_shipyard::{Design, Loss, Reach, Ship};
+
+    let (mut field_battle, i) = airfield_sector();
+    let orders = off_the_field(&field_battle, i, 700.);
+    field_battle.ports[i].rouse(0.);
+    // Start with a dive bomber actually sent up by the opening wing.
+    let dt = 1. / 30.;
+    for _ in 0..(90 * 30) {
+        field_battle.step(dt, &orders);
+        if field_battle
+            .warplanes
+            .iter()
+            .any(|p| p.kind == PlaneKind::DiveBomber)
+        {
+            break;
+        }
+    }
+    field_battle
+        .warplanes
+        .retain(|p| p.kind == PlaneKind::DiveBomber);
+    assert_eq!(field_battle.warplanes.len(), 1);
+
+    let mut hits = 0;
+    let mut knockouts = 0;
+    for sortie in 1..=64 {
+        let mut b = field_battle.clone();
+        b.warplanes[0].body.id = sortie;
+        let mut high = false;
+        let mut dived = false;
+        let mut releases = 0;
+        let mut ev = Events::default();
+        for _ in 0..(120 * 30) {
+            let before = b.bombs.len();
+            b.fly_warplanes(dt, orders.player, Vec2::ZERO, &mut ev);
+            if let Some(p) = b.warplanes.first() {
+                high |= p.altitude > 85.;
+                dived |= high && p.vertical_speed < -30.;
+                if b.bombs.len() > before {
+                    assert!(dived && p.altitude < 20. && !p.armed());
+                    let bomb = b.bombs.last().unwrap();
+                    let (serial, remaining) = bomb.whistle().unwrap();
+                    assert_eq!(serial, p.body.id);
+                    assert!((0.35..0.5).contains(&remaining));
+                    assert!(ev.blows.is_empty());
+                    releases += b.bombs.len() - before;
+                }
+            } else {
+                break;
+            }
+            b.drop_bombs(dt, orders.player, &mut ev);
+        }
+        assert!(b.warplanes.is_empty(), "returned after the attack");
+        assert_eq!(releases, 1);
+        assert!(ev.blows.len() <= 1);
+        if let Some(hit) = ev.blows.first() {
+            hits += 1;
+            assert_eq!(hit.reach, Reach::DeckBlast);
+            let mut ship = Ship::new(Design::breakwater());
+            let losses = ship.strike_into(
+                hit.aft,
+                hit.abeam,
+                hit.damage.into(),
+                hit.calibre,
+                hit.reach,
+            );
+            if losses.iter().any(|loss| matches!(loss, Loss::Knocked(_))) {
+                knockouts += 1;
+            }
+        }
+    }
+    assert!(
+        (6..32).contains(&hits),
+        "{hits} direct hits from 64 sorties"
+    );
+    assert!(
+        knockouts * 2 >= hits,
+        "{knockouts} knockouts from {hits} deck hits"
+    );
+}

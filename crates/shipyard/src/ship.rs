@@ -148,6 +148,8 @@ pub struct Struck {
 pub enum Reach {
     /// Every bay in the module, as a ram, an iceberg or a bomb through the deck does.
     Bays,
+    /// A dive bomb also strikes one exposed fitting on the section it hits.
+    DeckBlast,
     /// The bays a round's path crosses below the deck, from where it went in to where
     /// it burst, each end in metres aft of the bow tip and to starboard. `None` is a
     /// round that burst above the deck, in a funnel or the bridge, and reached no bay.
@@ -425,6 +427,16 @@ impl Ship {
 
     pub fn widen(&mut self, beam_metres: f32) {
         Arc::make_mut(&mut self.design).widen(beam_metres);
+    }
+
+    /// Give her hull the form of her line and class: her share of the speed and of the
+    /// rate of turn her power, mass and length give her.
+    pub fn reform(&mut self, speed_factor: f32, turn_factor: f32) {
+        if self.design.speed_factor != speed_factor || self.design.turn_factor != turn_factor {
+            let design = Arc::make_mut(&mut self.design);
+            design.speed_factor = speed_factor;
+            design.turn_factor = turn_factor;
+        }
     }
 
     pub fn move_module(&mut self, from: usize, to: usize) -> Result<(), Fault> {
@@ -801,7 +813,12 @@ impl Ship {
                 .collect();
             for &next in beside.iter().filter(|_| damage > 0.) {
                 let spilt = damage * SPILL / beside.len() as f32;
-                self.hurt(next, spilt, reach, &mut losses);
+                let spill_reach = if reach == Reach::DeckBlast {
+                    Reach::Bays
+                } else {
+                    reach
+                };
+                self.hurt(next, spilt, spill_reach, &mut losses);
             }
         } else {
             self.hurt(module, damage, reach, &mut losses);
@@ -860,9 +877,16 @@ impl Ship {
         hold.ceiling -= dealt * SCAR;
         let mut blown = false;
         let fit = &self.design.modules()[module].fit;
+        let mut deck_blast = reach == Reach::DeckBlast;
         for (index, (gear, component)) in hold.gear.iter_mut().zip(fit).enumerate() {
-            if component.slot() != Slot::Bay || gear.out || !reached {
+            if gear.out || !reached {
                 continue;
+            }
+            if component.slot() != Slot::Bay {
+                if !deck_blast {
+                    continue;
+                }
+                deck_blast = false;
             }
             gear.health = (gear.health - damage).max(0.);
             if gear.health == 0. {
@@ -969,6 +993,31 @@ impl Ship {
         let (low, high) = BREAK_SPAN;
         let aft = (0.5 * (fore + end)).clamp(low * length, high * length);
         Some(Founder::Broken { aft })
+    }
+
+    /// A stem driven clean through her `aft` metres behind the bow tip: the module there
+    /// is wrecked and shaken [`SNAP`] times over, and she founders broken in two there.
+    pub fn cut_in_two(&mut self, aft: f32) -> Vec<Loss> {
+        let mut losses = Vec::new();
+        if self.foundered {
+            return losses;
+        }
+        let module = self.design.module_at(aft);
+        let hold = &mut self.holds[module];
+        hold.shock = hold.shock.max(SNAP * hold.max);
+        if !hold.wrecked {
+            hold.ceiling -= hold.structure * SCAR;
+            hold.structure = 0.;
+            hold.wrecked = true;
+            hold.water = 1.;
+            hold.inrush = 0.;
+            losses.push(Loss::Wrecked(module));
+        }
+        self.foundered = true;
+        self.founder = self.snapped().or(Some(Founder::Broken { aft }));
+        self.party = None;
+        losses.push(Loss::Foundered);
+        losses
     }
 
     /// Send her down at once, going down `how` whatever her damage: for the dev tools,

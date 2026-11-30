@@ -58,7 +58,7 @@ pub(super) fn show(cmd: &mut Commands, parent: Entity) {
         cmd,
         row,
         Control::Step(-(GameOptions::MOUSE_STEP as i16)),
-        "−5%",
+        "-5%",
     );
     let track = cmd
         .spawn((
@@ -124,7 +124,7 @@ pub(super) fn show(cmd: &mut Commands, parent: Entity) {
             ChildOf(panel),
         ))
         .id();
-    text(cmd, footer, "100% = default · ← / → adjust", 12., pale());
+    text(cmd, footer, "100% = default     Left / Right adjust", 12., pale());
     button(cmd, footer, Control::Reset, "Reset");
 }
 

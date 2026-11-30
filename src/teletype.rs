@@ -242,6 +242,8 @@ struct Watch {
     /// Supply ships already reported under way, and the fuel and shell each yard held.
     supply_ships: Vec<u64>,
     stores: Vec<(u8, u8)>,
+    /// Ships her stem had cut in two.
+    ram_cuts: u32,
 }
 
 #[derive(Resource)]
@@ -472,6 +474,7 @@ fn baseline(watch: &mut Watch, battle: &Encounter) {
         .map(|r| r.body.id)
         .collect();
     watch.stores = yard_stores(battle);
+    watch.ram_cuts = battle.ram_cuts();
 }
 
 /// The fuel and shell each yard holds for the ships it launches next.
@@ -655,6 +658,21 @@ pub fn listen(
             ),
         ));
     }
+
+    // A ship her ram has cut clean in two.
+    if battle.ram_cuts() > watch.ram_cuts {
+        let cuts = battle.ram_cuts();
+        news.push(Message::new(
+            Precedence::Routine,
+            format!("ENY SHIP RAMMED CUT IN TWO SUNK BZ {cuts} THIS ACTION"),
+            if cuts == 1 {
+                "Enemy ship rammed and cut in two. Well done.".to_string()
+            } else {
+                format!("Enemy ship rammed and cut in two, {cuts} this action. Well done.")
+            },
+        ));
+    }
+    watch.ram_cuts = battle.ram_cuts();
 
     // Supply ships putting out for a yard, worth running down before they make it, and
     // any that got through.

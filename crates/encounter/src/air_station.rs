@@ -1,5 +1,9 @@
 //! A shore-based floatplane flies one pass, alights at its slip and rearms.
-use super::{Battery, Battle, Body, aviation::Bomb, bearing, body, fire};
+use super::{
+    Battery, Battle, Body,
+    aviation::{Bomb, BombLoad},
+    bearing, body, fire,
+};
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,8 +223,10 @@ impl Battle {
                         }
                     }
                     AirRaid::Bomb if *released == 0 && left <= 0. => {
-                        self.bombs
-                            .push(Bomb::new(plane.body.pos.extend(plane.altitude).xzy(), true));
+                        self.bombs.push(Bomb::new(
+                            plane.body.pos.extend(plane.altitude).xzy(),
+                            BombLoad::Light,
+                        ));
                         *released = 1;
                     }
                     AirRaid::Bomb => {}

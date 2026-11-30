@@ -32,6 +32,7 @@ pub fn fit_player(battle: &mut Battle, run: &Run) {
     battle.fit_fire_control(run.fire_control());
     battle.fit_torpedoes(run.fittings.torpedoes());
     battle.fit_bombard(run.fittings.bombard());
+    battle.fit_stem(run.stem());
 }
 
 /// The battle for a leg sailed on `chart`, with her mounts fitted. A patrol through

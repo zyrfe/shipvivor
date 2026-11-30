@@ -62,6 +62,7 @@ impl MooredHarrier {
             pos: self.body.pos,
             forward: self.body.forward(),
             velocity: self.way,
+            stem: ram::STEM,
         }
     }
 
@@ -184,6 +185,7 @@ impl Battle {
             pos,
             forward,
             velocity: forward * (orders.speed + events.jolt) + self.floe.currents.at(pos),
+            stem: self.stem.take,
         };
         // Her own, then each enemy hull; only her own counts as brought down.
         let hulls = std::iter::once((true, player))

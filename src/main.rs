@@ -29,6 +29,7 @@ mod insignia;
 #[cfg(feature = "mcp")]
 mod mcp;
 mod minimap;
+mod models;
 mod mission_hud;
 mod options;
 mod ordnance;
@@ -69,6 +70,11 @@ use state::{
 };
 
 fn main() {
+    // `--export-models` dumps every code-built model for the Blender files and
+    // `--list-models` lists the Blender-edited ones the game will draw; both then quit.
+    if cfg!(feature = "dev-tools") && models::export_from_args() {
+        return;
+    }
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(berth::window()),

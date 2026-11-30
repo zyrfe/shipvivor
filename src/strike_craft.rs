@@ -351,7 +351,11 @@ pub struct Kit {
     smoke: Handle<StandardMaterial>,
 }
 
-fn missile_mesh() -> Mesh {
+pub(crate) fn missile_mesh() -> Mesh {
+    crate::models::authored("ordnance/missile", || missile_mesh_code())
+}
+
+fn missile_mesh_code() -> Mesh {
     let mut m = Facets::default();
     let body = Color::srgb_u8(226, 228, 214);
     let band = Color::srgb_u8(196, 62, 48);
@@ -378,7 +382,11 @@ fn missile_mesh() -> Mesh {
     m.finish()
 }
 
-fn bomb_mesh() -> Mesh {
+pub(crate) fn bomb_mesh() -> Mesh {
+    crate::models::authored("ordnance/bomb", || bomb_mesh_code())
+}
+
+fn bomb_mesh_code() -> Mesh {
     let mut m = Facets::default();
     let iron = Color::srgb_u8(40, 46, 48);
     m.tube(Vec3::ZERO, Vec3::NEG_Z * 0.35, 0.14, 0.02, iron);

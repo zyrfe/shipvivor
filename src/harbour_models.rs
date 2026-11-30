@@ -36,7 +36,7 @@ const MARINE_BLUE: Color = Color::srgb(0.23, 0.44, 0.52);
 const OXIDE: Color = Color::srgb(0.58, 0.26, 0.18);
 const FURNACE: Color = Color::srgb(1., 0.70, 0.29);
 
-#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub(super) enum Harbour {
     Cannery,
     TwinMills,
@@ -391,6 +391,10 @@ fn wet_berth(m: &mut Works, slip: f32) {
 /// Launch rails cross the shelf and slope into the sea, one set below each dock house.
 /// The posts stay after the yard is lost.
 pub(super) fn slipway(harbour: Harbour) -> Mesh {
+    crate::models::weathered(&format!("harbour/slipway/{harbour:?}"), 5.3, || slipway_code(harbour))
+}
+
+fn slipway_code(harbour: Harbour) -> Mesh {
     let mut m = Works::default();
     for slip in harbour.slips() {
         ways(&mut m, harbour, slip);
@@ -561,6 +565,10 @@ fn plate_tracks() -> [Vec<Vec2>; 2] {
 
 /// Each dock shares the target envelope and keeps an open lane for the hull on the ways.
 pub(super) fn dock(harbour: Harbour, state: YardState) -> Mesh {
+    crate::models::weathered(&format!("harbour/dock/{harbour:?}/{state:?}"), 5.3, || dock_code(harbour, state))
+}
+
+fn dock_code(harbour: Harbour, state: YardState) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     if state == YardState::Ruined {
@@ -931,6 +939,10 @@ pub(super) fn dock(harbour: Harbour, state: YardState) -> Mesh {
 /// Both falls pay out from the same winch. Build the cables at their rest length, then
 /// normalize Y so hoisting changes the wire length without stretching the load beneath it.
 pub(super) fn plate_rigging() -> Mesh {
+    crate::models::authored("harbour/plate-rigging", || plate_rigging_code())
+}
+
+fn plate_rigging_code() -> Mesh {
     let mut m = Works::default();
     for side in [-1., 1.] {
         for wire in [-0.19, 0.19] {
@@ -946,6 +958,10 @@ pub(super) fn plate_rigging() -> Mesh {
 
 /// A hanging repair strake, cambered around the hull, held by two short triangular slings.
 pub(super) fn suspended_plate() -> Mesh {
+    crate::models::weathered("harbour/suspended-plate", 5.3, || suspended_plate_code())
+}
+
+fn suspended_plate_code() -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     for side in [-1., 1.] {
@@ -992,6 +1008,10 @@ pub(super) fn suspended_plate() -> Mesh {
 /// A floating service hull on the heavy ways. The deck acquires frames and plate as the
 /// build order advances. It lies below the crane rails with only the pilothouse above them.
 pub(super) fn lighter(progress: u8) -> Mesh {
+    crate::models::weathered(&format!("harbour/lighter/{progress}"), 5.3, || lighter_code(progress))
+}
+
+fn lighter_code(progress: u8) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     let hull = Color::srgb(0.23, 0.41, 0.44);
@@ -1109,6 +1129,10 @@ pub(super) fn lighter(progress: u8) -> Mesh {
 
 /// The fixed masonry apron and landing ladder belong to the island, below the turning gun.
 pub(super) fn gun_platform() -> Mesh {
+    crate::models::weathered("harbour/gun-platform", 5.3, || gun_platform_code())
+}
+
+fn gun_platform_code() -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     let joint = Color::srgb(0.35, 0.38, 0.36);
@@ -1216,6 +1240,10 @@ pub(super) fn gunhouse_face(barrels: u8, toward: Vec3) -> (Vec3, Vec3) {
 /// The shield, service walk and sight turn with the shore mount. A silenced station keeps a
 /// twisted shield and a dark central socket on the same base.
 pub(super) fn battery(barrels: u8) -> Mesh {
+    crate::models::weathered(&format!("harbour/battery/{barrels}"), 5.3, || battery_code(barrels))
+}
+
+fn battery_code(barrels: u8) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     m.stack(v(0., 0., 0.), 0.48, 3.65, 3.5, IRON);
@@ -1275,6 +1303,10 @@ pub(super) fn battery(barrels: u8) -> Mesh {
 
 /// Three progress silhouettes, exposed keel, ribs, then plated sides.
 pub(super) fn cradle(progress: u8) -> Mesh {
+    crate::models::weathered(&format!("harbour/cradle/{progress}"), 5.3, || cradle_code(progress))
+}
+
+fn cradle_code(progress: u8) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     m.slab(v(0., 0.20, 0.), v(0.40, 0.40, 9.3), IRON);
@@ -1315,6 +1347,10 @@ pub(super) fn cradle(progress: u8) -> Mesh {
 /// The gallery is modelled at its built length so its weathering and steelwork retain their
 /// proportions. The actor scales its Z axis from one unit to the distance between mill centres.
 pub(super) fn conveyor() -> Mesh {
+    crate::models::authored("harbour/conveyor", || conveyor_code())
+}
+
+fn conveyor_code() -> Mesh {
     const SPAN: f32 = 18.;
     let mut m = Works::default();
     let v = Vec3::new;
@@ -1361,6 +1397,10 @@ pub(super) fn conveyor() -> Mesh {
 
 /// Seaplane shed with its doors toward the water and a timber launching slip.
 pub(super) fn hangar(live: bool) -> Mesh {
+    crate::models::weathered(&format!("harbour/seaplane-shed/{}", crate::models::intact(live)), 5.3, || hangar_code(live))
+}
+
+fn hangar_code(live: bool) -> Mesh {
     let mut w = Works::default();
     let v = Vec3::new;
     w.slab(v(0., 0.18, 0.), v(8.4, 0.36, 8.6), CONCRETE);
@@ -1416,6 +1456,10 @@ pub(super) fn hangar(live: bool) -> Mesh {
 /// A row of masonry stores with a reinforced concrete frame. Each roof bay can
 /// expose the stock and trusses behind the loading doors as its neighbours fall.
 pub(super) fn storehouse(state: YardState) -> Mesh {
+    crate::models::weathered(&format!("harbour/storehouse/{state:?}"), 5.3, || storehouse_code(state))
+}
+
+fn storehouse_code(state: YardState) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     if state == YardState::Ruined {
@@ -1470,6 +1514,10 @@ pub(super) fn storehouse(state: YardState) -> Mesh {
 
 /// The source of the plume is the open lip of the stack on each working building.
 pub(super) fn factory(harbour: Harbour, state: YardState) -> Mesh {
+    crate::models::weathered(&format!("harbour/factory/{harbour:?}/{state:?}"), 5.3, || factory_code(harbour, state))
+}
+
+fn factory_code(harbour: Harbour, state: YardState) -> Mesh {
     let mut m = Works::default();
     let v = Vec3::new;
     let lip = harbour.chimney();

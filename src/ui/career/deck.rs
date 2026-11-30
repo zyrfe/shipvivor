@@ -550,13 +550,7 @@ pub(super) fn captain(
         },
     );
     let rank = wardroom.ladder.last().map_or("Capt.", |r| r.short.as_str());
-    for (i, c) in wardroom
-        .captains
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != book.captain)
-        .chain(std::iter::once((book.captain, picked)))
-    {
+    for (i, c) in wardroom.captains.iter().enumerate() {
         let active = i == book.captain;
         let diameter = if active { 92. } else { 62. };
         let slot = group(

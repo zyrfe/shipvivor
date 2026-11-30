@@ -54,6 +54,10 @@ pub const MAX_LENGTH: f32 = 5. * ShipBeam::BROADEST.most_modules() as f32;
 pub const HULL_STEP: u16 = 12;
 /// Yard points for a rank of torpedo bulges, along her whole waterline.
 pub const BULGES_PRICE: u16 = 6;
+/// Yard points for the heavy destroyer's ice-breaking forefoot...
+pub const FOREFOOT_PRICE: u16 = 4;
+/// ...and for the cutting ram built onto it.
+pub const CUTTING_RAM_PRICE: u16 = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DeckModule {
@@ -275,8 +279,18 @@ impl Run {
             .then_some(TORPEDO_FITTINGS.map(DockJob::Fitting))
             .into_iter()
             .flatten();
+        // The destroyer's ram is built onto her bow, a step at a time.
+        let ram = (at == 0)
+            .then(|| {
+                crate::DESTROYER_RAM
+                    .into_iter()
+                    .find(|&card| self.fittings.can_fit(card))
+                    .unwrap_or(Card::CuttingRam)
+            })
+            .filter(|&card| self.hull.takes(card))
+            .map(DockJob::Fitting);
         if at == 0 || at == last {
-            return torpedoes.chain(tubes).collect();
+            return ram.into_iter().chain(torpedoes).chain(tubes).collect();
         }
         let mut jobs = Vec::new();
         if !self.module_locked(at) {
@@ -429,12 +443,12 @@ impl Run {
             Some(broader.map_or(Refusal::Full(most), Refusal::Beam))
         } else if self.beam_class() < module.beam() {
             Some(Refusal::Beam(module.beam()))
-        } else if design.modules().len() >= self.beam_class().most_modules()
+        } else if design.modules().len() >= self.hull.most_modules(self.beam_class())
             || design.length() + Frame::Straight.spec().length * design.scale > MAX_LENGTH
         {
             // A longer hull waits for a heavier class, up to the longest the basin takes.
             let roomier = ShipBeam::ALL.into_iter().find(|&beam| {
-                beam > self.beam_class() && beam.most_modules() > design.modules().len()
+                beam > self.beam_class() && self.hull.most_modules(beam) > design.modules().len()
             });
             Some(roomier.map_or(Refusal::Longest, Refusal::Beam))
         } else {
@@ -445,8 +459,10 @@ impl Run {
     /// Why the hull cannot be rebuilt as the next class up, if it cannot.
     pub fn widen_refusal(&self) -> Option<Refusal> {
         let next = self.beam_class().next()?;
-        (self.ship.design().length() < next.min_length())
-            .then_some(Refusal::Length(next.min_length() as u16))
+        let wanted = self.hull.min_length(next);
+        // Module lengths are scaled, so allow for rounding in the comparison.
+        (self.ship.design().length() < wanted - 1e-3)
+            .then_some(Refusal::Length(wanted.ceil() as u16))
     }
 
     /// Why the hull cannot take another rank of armor plate until she is a heavier
@@ -454,12 +470,13 @@ impl Run {
     /// simply her last.
     pub fn armor_refusal(&self) -> Option<Refusal> {
         let class = self.beam_class();
-        if self.fittings.armor < class.most_armor() {
+        let cap = |beam| self.fittings.armor_cap(beam);
+        if self.fittings.armor < cap(class) {
             return None;
         }
         ShipBeam::ALL
             .into_iter()
-            .find(|&beam| beam > class && beam.most_armor() > class.most_armor())
+            .find(|&beam| beam > class && cap(beam) > cap(class))
             .map(Refusal::Beam)
     }
 
@@ -532,6 +549,7 @@ impl Run {
         if TORPEDO_FITTINGS.contains(&card)
             || crate::CRUISER_GUNNERY.contains(&card)
             || crate::DESTROYER_REFITS.contains(&card)
+            || crate::DESTROYER_RAM.contains(&card)
             || crate::CRUISER_AIR.contains(&card)
         {
             return None;
@@ -685,6 +703,9 @@ impl DockJob {
             Self::Railgun { .. } => RAILGUN_PRICE,
             // Bulges are built along the whole of a battleship's waterline.
             Self::Fitting(Card::TorpedoBulges) => BULGES_PRICE,
+            // The ram is a new forefoot, and then a new stem.
+            Self::Fitting(Card::IceBreakingForefoot) => FOREFOOT_PRICE,
+            Self::Fitting(Card::CuttingRam) => CUTTING_RAM_PRICE,
             Self::Fitting(_) => 2,
         }
     }
@@ -885,7 +906,13 @@ impl Run {
                     return None;
                 }
             }
-            DockJob::WidenBeam => design.widen(self.next_beam()?.metres()),
+            DockJob::WidenBeam => {
+                // Her line's beam for the class, and her line's form for it.
+                let next = self.next_beam()?;
+                design.widen(self.class_beam(next));
+                design.speed_factor = self.hull.speed_factor(next);
+                design.turn_factor = self.hull.turn_factor();
+            }
             DockJob::Calibre { at, from, to } => {
                 let module = design.modules().get(at)?;
                 let house = module.gunhouse;
@@ -1069,7 +1096,8 @@ impl Run {
                 self.ship.rearm(at, planned.modules()[at].gunhouse)
             }
             DockJob::WidenBeam => {
-                self.ship.widen(fit.beam.metres());
+                // `refit_protection` below gives her the form of her new class.
+                self.ship.widen(self.class_beam(fit.beam));
                 Ok(())
             }
             _ => Ok(()),
@@ -2514,5 +2542,227 @@ mod destroyer_tests {
             run.dock_modules().find(|(_, m)| *m == DockModule::Bombard).map(|(i, _)| i),
             Some(at)
         );
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+    use crate::{CRUISER_CLASS_SPEED, DESTROYER_RAM, StartingHull};
+    use StartingHull::{HeavyDestroyer, LightCruiser};
+
+    fn docked(points: u16, hull: StartingHull) -> Run {
+        let mut run = Run::default().with_hull(hull);
+        run.clear();
+        run.points = points;
+        run
+    }
+    fn lengthen(run: &mut Run) {
+        let bay = DockJob::Insert {
+            at: run.default_gap(),
+            module: DockModule::Reserve,
+        };
+        assert!(run.refit_in_dock(bay));
+    }
+
+    #[test]
+    fn each_line_names_its_own_ladder_of_hull_classes() {
+        let names = |hull: StartingHull| ShipBeam::ALL.map(|beam| hull.class_name(beam));
+        let short = |hull: StartingHull| ShipBeam::ALL.map(|beam| hull.class_short_name(beam));
+        assert_eq!(
+            names(HeavyDestroyer),
+            ["Heavy destroyer", "Armoured cruiser", "Monitor", "Battleship", "Dreadnought"]
+        );
+        assert_eq!(
+            short(HeavyDestroyer),
+            ["Hvy destroyer", "Arm. cruiser", "Monitor", "Battleship", "Dreadnought"]
+        );
+        assert_eq!(
+            names(LightCruiser),
+            ["Light cruiser", "Heavy cruiser", "Battlecruiser", "Large cruiser", "Fast battleship"]
+        );
+        assert_eq!(
+            short(LightCruiser),
+            ["Lt cruiser", "Hvy cruiser", "B'cruiser", "Lg cruiser", "Fast b'ship"]
+        );
+        // Each starts as the hull she is picked as.
+        for hull in StartingHull::ALL {
+            let run = Run::default().with_hull(hull);
+            assert_eq!(run.class_name(run.beam_class()), hull.name());
+        }
+    }
+
+    #[test]
+    fn the_destroyer_is_squat_slower_and_handier_and_steps_up_while_short() {
+        let (cruiser, destroyer) = (docked(80, LightCruiser), docked(80, HeavyDestroyer));
+        let (c, d) = (cruiser.ship.design(), destroyer.ship.design());
+        // About an eighth slower than the cruiser for her two engines, and a third again
+        // as quick on the helm.
+        let pace = d.top_speed() / c.top_speed();
+        assert!((0.85..0.9).contains(&pace), "{pace}");
+        assert!((d.turn_rate() / c.turn_rate() - 1.35).abs() < 1e-3);
+        assert!(d.sheet().turn_radius < 0.7 * c.sheet().turn_radius);
+        assert_eq!(d.count(Component::Engine), 2);
+        // Beamy at every class.
+        for beam in ShipBeam::ALL {
+            let ratio = HeavyDestroyer.beam_metres(beam) / LightCruiser.beam_metres(beam);
+            assert!((ratio - 1.15).abs() < 1e-4);
+        }
+        assert!((d.beam() - HeavyDestroyer.beam_metres(ShipBeam::Escort)).abs() < 1e-3);
+        // Two modules shorter than the cruiser's past an escort's, and rebuilt as the
+        // next class up while still short.
+        assert_eq!(HeavyDestroyer.most_modules(ShipBeam::Escort), 8);
+        for beam in &ShipBeam::ALL[1..] {
+            assert_eq!(
+                HeavyDestroyer.most_modules(*beam) + 2,
+                LightCruiser.most_modules(*beam)
+            );
+            assert!(HeavyDestroyer.min_length(*beam) < LightCruiser.min_length(*beam));
+        }
+        assert_eq!(cruiser.widen_refusal(), Some(Refusal::Length(35)));
+        let mut run = destroyer;
+        assert_eq!(run.widen_refusal(), None);
+        let projected = run.projected_design(DockJob::WidenBeam).unwrap();
+        assert!((projected.beam() - 7.5 * 1.15).abs() < 1e-3);
+        assert!(run.refit_in_dock(DockJob::WidenBeam));
+        assert_eq!(run.beam_class(), ShipBeam::HeavyCruiser);
+        assert!((run.ship.design().beam() - 7.5 * 1.15).abs() < 1e-3);
+        assert_eq!(run.ship.design().sheet(), projected.sheet());
+        // A monitor's hull wants 34 m under her: one more bay.
+        assert_eq!(run.widen_refusal(), Some(Refusal::Length(34)));
+        lengthen(&mut run);
+        assert!(run.refit_in_dock(DockJob::WidenBeam));
+        assert_eq!(run.class_name(run.beam_class()), "Monitor");
+        assert!((run.ship.design().beam() - 9.5 * 1.15).abs() < 1e-3);
+        // Still slow and handy for her class.
+        let design = run.ship.design();
+        assert_eq!(design.speed_factor, shipvivor_shipyard::Design::DESTROYER_SPEED);
+        assert_eq!(design.turn_factor, shipvivor_shipyard::Design::DESTROYER_TURN);
+    }
+
+    #[test]
+    fn the_cruiser_grows_faster_and_longer_armed_with_every_class() {
+        let mut cruiser = docked(80, LightCruiser);
+        let mut destroyer = docked(80, HeavyDestroyer);
+        let stock_reach = cruiser.fittings.round().reach();
+        let stock_speed = cruiser.ship.design().top_speed();
+        let destroyer_reach = destroyer.fittings.round().reach();
+        // Both rebuilt as the next class up: the cruiser once she is long enough.
+        lengthen(&mut cruiser);
+        lengthen(&mut cruiser);
+        for run in [&mut cruiser, &mut destroyer] {
+            assert!(run.refit_in_dock(DockJob::WidenBeam));
+        }
+        assert_eq!(cruiser.beam_class(), ShipBeam::HeavyCruiser);
+        // Her long guns reach a tenth farther a class, and her lines are a little finer.
+        let reach = cruiser.fittings.round().reach();
+        assert!((reach / stock_reach - 1.1).abs() < 1e-3, "{reach} from {stock_reach}");
+        assert!(
+            (cruiser.ship.design().speed_factor - (1. + CRUISER_CLASS_SPEED)).abs() < 1e-5
+        );
+        // Her form wins back some of what the bays and the beam cost her.
+        let mut plain = cruiser.ship.design().as_ref().clone();
+        plain.speed_factor = 1.;
+        let gain = cruiser.ship.design().top_speed() / plain.top_speed();
+        assert!((gain - 1.04).abs() < 1e-4 && plain.top_speed() < stock_speed);
+        // Every turret's round agrees with the ship-wide one, as the battle fits it.
+        for station in cruiser.ship.design().gun_stations() {
+            let local = cruiser.fittings.for_station(&station).round();
+            assert_eq!(local.class_steps, 1);
+        }
+        // The destroyer's guns reach no farther for her class, and she stays slower.
+        assert_eq!(destroyer.fittings.round().reach(), destroyer_reach);
+        assert!(destroyer.ship.design().top_speed() < cruiser.ship.design().top_speed());
+        // Two classes up, a fifth farther again on the stock reach.
+        cruiser.fittings.beam = ShipBeam::Battleship;
+        let reach = cruiser.fittings.round().reach();
+        assert!((reach / stock_reach - 1.2).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_destroyer_is_plated_deeper_on_her_lighter_hulls_only() {
+        let caps = |hull: StartingHull| {
+            let fit = hull.fittings();
+            ShipBeam::ALL.map(|beam| fit.armor_cap(beam))
+        };
+        assert_eq!(caps(LightCruiser), [8, 16, 24, 24, 24]);
+        assert_eq!(caps(HeavyDestroyer), [12, 20, 24, 24, 24]);
+        // The yard plates her to twelve ranks on her escort's hull, then waits for an
+        // armoured cruiser's.
+        let mut run = docked(40, HeavyDestroyer);
+        let armor = DockJob::Fitting(Card::Armor);
+        for _ in 0..12 {
+            assert_eq!(run.refusal(armor), None);
+            assert!(run.refit_in_dock(armor));
+        }
+        assert_eq!(run.fittings.armor, 12);
+        assert!(!run.fittings.can_fit(Card::Armor));
+        assert_eq!(
+            run.refusal(armor),
+            Some(Refusal::Beam(ShipBeam::HeavyCruiser))
+        );
+        assert_eq!(run.ranks(Card::Armor), Some((12, crate::limits::ARMOR)));
+        // An armoured cruiser carries twenty, and from a monitor up she plates no
+        // deeper than any hull.
+        run.fittings.beam = ShipBeam::HeavyCruiser;
+        run.fittings.armor = 20;
+        assert_eq!(run.refusal(armor), Some(Refusal::Beam(ShipBeam::Battleship)));
+        run.fittings.beam = ShipBeam::Battleship;
+        run.fittings.armor = 24;
+        // Her last rank is simply her last: no heavier class plates deeper.
+        assert_eq!(run.armor_refusal(), None);
+        assert!(!run.fittings.can_fit(Card::Armor));
+    }
+
+    #[test]
+    fn the_ram_is_the_destroyers_built_onto_her_bow_a_step_at_a_time() {
+        let cruiser = docked(80, LightCruiser);
+        for card in DESTROYER_RAM {
+            assert!(!cruiser.hull.takes(card) && !cruiser.has_room(card));
+            assert!(!cruiser.section_jobs(0).contains(&DockJob::Fitting(card)));
+        }
+        for hand in 0..300 {
+            let mut run = cruiser.clone();
+            run.hands = hand;
+            assert!(!run.offers().iter().any(|card| DESTROYER_RAM.contains(card)));
+        }
+        assert_eq!(cruiser.stem(), shipvivor_shipyard::Stem::STOCK);
+
+        let mut run = docked(80, HeavyDestroyer);
+        // Her stock ram stem feels a quarter of a blow, deals half again and breaks
+        // bergs half again as big.
+        let stem = run.stem();
+        assert_eq!((stem.take, stem.deal, stem.ice), (0.25, 1.5, 1.5));
+        assert!(!stem.ice_proof && stem.cuts_at.is_none());
+        // The bow offers the forefoot first, and the cutting ram once it is fitted.
+        let forefoot = DockJob::Fitting(Card::IceBreakingForefoot);
+        let cutting = DockJob::Fitting(Card::CuttingRam);
+        assert!(run.section_jobs(0).contains(&forefoot));
+        assert!(!run.section_jobs(0).contains(&cutting));
+        assert!(!cutting.fits(&run) && !run.fittings.can_fit(Card::CuttingRam));
+        assert_eq!(forefoot.cost(), FOREFOOT_PRICE);
+        assert!(run.refit_in_dock(forefoot));
+        assert_eq!(run.fittings.ram, 1);
+        let stem = run.stem();
+        assert!(stem.ice_proof && stem.ice == 2.5 && stem.ice_way < 1.);
+        assert!(stem.cuts_at.is_none());
+        assert!(run.section_jobs(0).contains(&cutting));
+        assert!(!run.fittings.can_fit(Card::IceBreakingForefoot));
+        assert!(run.refit_in_dock(cutting));
+        assert_eq!(run.fittings.ram, 2);
+        assert_eq!(run.ranks(Card::CuttingRam), Some((1, 1)));
+        // She cuts a ship in two from six tenths of her top speed.
+        let top = run.ship.design().top_speed();
+        let cuts = run.stem().cuts_at.expect("a cutting ram");
+        assert!((cuts - 0.6 * top).abs() < 1e-3);
+        assert!(!run.refit_in_dock(cutting));
+        // Hands deal them to her line, and the cutting ram is an epic card.
+        assert_eq!(Card::CuttingRam.rarity(), Some(crate::Rarity::Epic));
+        let fresh = docked(0, HeavyDestroyer);
+        assert!((0..300).any(|hand| {
+            let mut run = fresh.clone();
+            run.hands = hand;
+            run.offers().contains(&Card::IceBreakingForefoot)
+        }));
     }
 }

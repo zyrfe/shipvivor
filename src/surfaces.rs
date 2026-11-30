@@ -62,6 +62,13 @@ pub(super) fn grain(p: Vec2, cells: IVec2, seed: u32) -> f32 {
 
 pub(super) fn weathered_mesh(facets: Facets, repeat: f32) -> Mesh {
     let mut mesh = facets.finish();
+    weather(&mut mesh, repeat);
+    mesh
+}
+
+/// Projects the weathering texture's UVs onto `mesh` along each face's dominant axis,
+/// `repeat` metres to a tile.
+pub(crate) fn weather(mesh: &mut Mesh, repeat: f32) {
     let positions = mesh
         .attribute(Mesh::ATTRIBUTE_POSITION)
         .unwrap()
@@ -89,7 +96,6 @@ pub(super) fn weathered_mesh(facets: Facets, repeat: f32) -> Mesh {
         })
         .collect::<Vec<_>>();
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
-    mesh
 }
 
 pub(super) fn tile(side: u32, pixels: Vec<u8>) -> Image {

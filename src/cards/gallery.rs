@@ -38,7 +38,7 @@ fn sample(card: Card, owned: u16) -> (Face, Option<Rarity>) {
     let mut design = hull.design();
     if card.rarity().is_none() {
         now.beam = ShipBeam::Battleship;
-        design.widen(now.beam.metres());
+        design.widen(hull.beam_metres(now.beam));
         let parts: &[Component] = match (hull, card) {
             (StartingHull::LightCruiser, _) => &[Component::Catapult, Component::MissileRack],
             (_, Card::BombardLoaders | Card::BombardShells) => &[Component::Bombard],

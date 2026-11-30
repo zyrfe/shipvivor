@@ -8,12 +8,19 @@ const STOCK_REACH: f32 = 780.;
 const LOADING: ((f32, f32), (f32, f32)) = ((4., 2.5), (30., 30.));
 /// Share of a round's penetration each rank of piercing caps adds.
 const CAP_GAIN: f32 = 0.25;
+/// Share of its reach each hull class past an escort adds to a round from the light
+/// cruiser's long guns: laid from a bigger, steadier, higher platform with a taller
+/// director, they carry farther the bigger she grows.
+pub const CLASS_REACH: f32 = 0.1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MainShell {
     pub bore: u16,
     pub caps: u16,
     pub velocity: u16,
+    /// Hull classes past an escort her long guns are laid from: each carries the round
+    /// [`CLASS_REACH`] farther. Zero on any other gun.
+    pub class_steps: u16,
 }
 
 impl MainShell {
@@ -21,6 +28,7 @@ impl MainShell {
         bore: 0,
         caps: 0,
         velocity: 0,
+        class_steps: 0,
     };
     pub fn calibre_inches(self) -> f32 {
         4. + f32::from(self.bore)
@@ -31,9 +39,12 @@ impl MainShell {
         let rank = f32::from(self.velocity);
         360. + 360. * rank / (3. + rank)
     }
-    /// Game range gains twice the fractional speed bonus from velocity fittings.
+    /// Game range gains twice the fractional speed bonus from velocity fittings, and
+    /// [`CLASS_REACH`] for each hull class her long guns are laid from.
     pub fn reach(self) -> f32 {
-        STOCK_REACH * (1. + 2. * (self.speed() / Self::STOCK.speed() - 1.))
+        STOCK_REACH
+            * (1. + 2. * (self.speed() / Self::STOCK.speed() - 1.))
+            * (1. + CLASS_REACH * f32::from(self.class_steps))
     }
     /// Bore relative to the six-inch barrel model.
     pub fn scale(self) -> f32 {

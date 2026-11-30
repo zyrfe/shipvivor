@@ -854,7 +854,7 @@ mod tests {
             | SecondaryTurrets | GuidedTorpedoes | QuickTubes | LongRunningTorpedoes
             | Overdrive | BattleshipPlate | SuperchargedShells | AutoLoaders | SuppressingFire
             | LongBaseRangefinders | PlungingFire | SearchRadar | Ciws | TorpedoBulges
-            | BombardLoaders | BombardShells => {}
+            | BombardLoaders | BombardShells | IceBreakingForefoot | CuttingRam => {}
         }
     }
 }

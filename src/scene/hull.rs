@@ -1,31 +1,171 @@
-//! Breakwater's plated sides, raised forecastle and ground tackle.
+//! Breakwater's plated sides, raised forecastle and ground tackle, drawn to the line she
+//! started in: the stock hull every enemy class shares, the heavy destroyer's low, bluff,
+//! plumb-stemmed hull, or the light cruiser's sheered and flared clipper.
 use super::{Facets, Hull, paint};
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
+/// The stock hull's main deck: the sheer starts ahead of the forward gun and lifts the
+/// stem clear of the bow wave.
 pub(crate) fn deck_height(z: f32) -> f32 {
-    // The sheer starts ahead of the forward gun and lifts the stem clear of the bow wave.
-    1.55 + ((-z - 7.) / 9.).clamp(0., 1.).powi(2) * 1.15
+    Form::Stock.deck(z)
 }
 
-pub(super) fn extended_hull_mesh(hull: Hull) -> Mesh {
-    let outline = hull.outline();
+/// The shape her hull is drawn to. Each of Breakwater's lines carries how far up its
+/// ladder of hull classes she has grown, from 0 at the start to 1 at the broadest. None
+/// of it changes her outline in the battle, only how she is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Form {
+    /// The hull every enemy class shares.
+    Stock,
+    /// The heavy destroyer's line: low in the water, bluff and beamy, with little sheer
+    /// and a near-plumb stem over her ram.
+    Armoured(f32),
+    /// The light cruiser's line: a raked clipper bow, a fine entry flaring out to a
+    /// sheered forecastle, and a fine run aft.
+    Clipper(f32),
+}
+
+impl Form {
+    /// The paint on her topsides, above the boot-topping: the destroyer's a dark armour
+    /// grey, the cruiser's a lighter haze over the stock hull's blue.
+    fn topsides(self) -> Color {
+        match self {
+            Self::Stock => Color::srgb_u8(85, 112, 133),
+            Self::Armoured(_) => Color::srgb_u8(70, 86, 98),
+            Self::Clipper(_) => Color::srgb_u8(108, 134, 152),
+        }
+    }
+
+    /// Height of her main deck at `z` aft of her datum, in her own frame.
+    pub(crate) fn deck(self, z: f32) -> f32 {
+        match self {
+            Self::Stock => 1.55 + ((-z - 7.) / 9.).clamp(0., 1.).powi(2) * 1.15,
+            // Barely any sheer: a low, wet forecastle.
+            Self::Armoured(_) => 1.55 + ((-z - 9.) / 7.).clamp(0., 1.).powi(2) * 0.3,
+            // A long sweep up to a high flared stem.
+            Self::Clipper(grown) => {
+                1.55 + ((-z - 6.) / (11.2 + 0.9 * grown)).clamp(0., 1.).powf(2.1)
+                    * (2.0 + 0.5 * grown)
+            }
+        }
+    }
+
+    /// Metres her frame sits lower in the water than the stock hull's, which takes her
+    /// deck and everything on it down with it: the heavy destroyer's freeboard, lower
+    /// with each class she grows into. Her hull below is drawn back up by as much.
+    pub(crate) fn sink(self) -> f32 {
+        match self {
+            Self::Armoured(grown) => 0.5 + 0.2 * grown,
+            _ => 0.,
+        }
+    }
+
+    /// Her deck edge as drawn, from the outline she has in the battle: the destroyer's
+    /// bow fuller and her transom broader, the cruiser's stem drawn out ahead in an
+    /// overhang and her entry finer.
+    fn plan(self, mut outline: [(f32, f32); 11]) -> [(f32, f32); 11] {
+        let last = outline.len() - 1;
+        match self {
+            Self::Stock => {}
+            Self::Armoured(grown) => {
+                for i in [1, last] {
+                    outline[i].0 *= 1.12 + 0.06 * grown;
+                }
+                for i in [5, 6] {
+                    outline[i].0 *= 1.15;
+                }
+            }
+            Self::Clipper(grown) => {
+                outline[0].1 -= 1.2 + 0.9 * grown;
+                for i in [1, last] {
+                    outline[i].0 *= 0.92;
+                    outline[i].1 -= 0.3;
+                }
+            }
+        }
+        outline
+    }
+
+    /// Her side at a point `(x, z)` of her deck edge, from the keel up: the foot of each
+    /// strake and the deck edge, in her own frame. `stern` is how far aft her stern is.
+    fn rows(self, x: f32, z: f32, stern: f32) -> [Vec3; 5] {
+        let deck = self.deck(z);
+        let sink = self.sink();
+        // Each strake's foot: its height, and how far in it is drawn across and along,
+        // forward and aft. An overhang aft keeps to the stock hull's metres however long
+        // she is lengthened.
+        let k: [(f32, f32, f32, f32); 4] = match self {
+            Self::Stock => [
+                (-1.9, 0.62, 0.62, 0.62),
+                (0.18, 0.885, 0.885, 0.885),
+                (0.48, 0.91, 0.91, 0.91),
+                (deck - 0.105, 0.997, 0.997, 0.997),
+            ],
+            // Slab sided and full bodied, a plumb stem and a squat transom.
+            Self::Armoured(grown) => [
+                (-1.9 + sink, 0.76 + 0.06 * grown, 0.9, 0.8),
+                (0.18 + sink, 0.955, 0.99, 0.95),
+                (0.48 + sink, 0.975, 0.995, 0.965),
+                (deck - 0.105, 0.998, 0.999, 0.998),
+            ],
+            // Pinched in below a flared bow, and fining away to a long counter aft.
+            Self::Clipper(_) => {
+                let fore = ((-z - 3.) / 13.).clamp(0., 1.);
+                let aft = ((z - 4.) / (stern - 4.).max(1.)).clamp(0., 1.);
+                [
+                    (-1.9, 0.56 - 0.06 * aft, 0.6, 0.6),
+                    (0.18, 0.89 - 0.1 * fore - 0.07 * aft, 0.83, 0.88),
+                    (0.48, 0.915 - 0.08 * fore - 0.05 * aft, 0.86, 0.9),
+                    (deck - 0.105, 0.997, 0.997, 0.997),
+                ]
+            }
+        };
+        let row = |(y, across, fore, aft): (f32, f32, f32, f32)| {
+            let along = match self {
+                Self::Stock => across * z,
+                _ if z < 0. => fore * z,
+                _ => z - (1. - aft) * Hull::CRUISER.stern * (z / stern.max(1.)),
+            };
+            Vec3::new(across * x, y, along)
+        };
+        [
+            row(k[0]),
+            row(k[1]),
+            row(k[2]),
+            row(k[3]),
+            Vec3::new(x, deck, z),
+        ]
+    }
+
+    /// Where her stem meets the sea, in her own frame: where a ram bow is fitted.
+    pub(crate) fn stem(self) -> Vec3 {
+        let tip = self.plan(Hull::CRUISER.outline())[0];
+        let waterline = self.rows(tip.0, tip.1, Hull::CRUISER.stern)[1];
+        Vec3::new(0., self.sink(), waterline.z)
+    }
+
+    /// The share of her deck edge's breadth her side stands out to amidships at `y`.
+    pub(crate) fn breadth(self, y: f32) -> f32 {
+        let rows = self.rows(1., 0., Hull::CRUISER.stern);
+        rows.windows(2).find(|w| y <= w[1].y).map_or(1., |w| {
+            let t = ((y - w[0].y) / (w[1].y - w[0].y)).clamp(0., 1.);
+            w[0].x + (w[1].x - w[0].x) * t
+        })
+    }
+}
+
+pub(super) fn extended_hull_mesh(hull: Hull, form: Form) -> Mesh {
+    let outline = form.plan(hull.outline());
+    let stern = outline[5].1;
+    let deck_height = |z: f32| form.deck(z);
     let mut mesh = Facets::default();
     let mut uv = Vec::new();
     let mut plate_normals = Vec::new();
     let paint = Color::srgb_u8;
     for (i, &(ax, az)) in outline.iter().enumerate() {
         let (bx, bz) = outline[(i + 1) % outline.len()];
-        let rows = |x: f32, z: f32| {
-            let deck = deck_height(z);
-            [
-                Vec3::new(0.62 * x, -1.9, 0.62 * z),
-                Vec3::new(0.885 * x, 0.18, 0.885 * z),
-                Vec3::new(0.91 * x, 0.48, 0.91 * z),
-                Vec3::new(0.997 * x, deck - 0.105, 0.997 * z),
-                Vec3::new(x, deck, z),
-            ]
-        };
+        let rows = |x: f32, z: f32| form.rows(x, z, stern);
         let a = rows(ax, az);
         let b = rows(bx, bz);
         let (px, pz) = outline[(i + outline.len() - 1) % outline.len()];
@@ -35,7 +175,7 @@ pub(super) fn extended_hull_mesh(hull: Hull) -> Mesh {
         for (j, color) in [
             paint(148, 66, 47),
             paint(48, 61, 67),
-            paint(85, 112, 133),
+            form.topsides(),
             paint(183, 189, 168),
         ]
         .into_iter()
@@ -144,15 +284,22 @@ pub(super) fn extended_hull_mesh(hull: Hull) -> Mesh {
         let b = Vec3::new(bx, deck_height(bz), bz);
         let mirror = Vec3::new(-1., 1., 1.);
         let decking = mesh.positions.len();
-        mesh.triangle([a * mirror, b * mirror, b], paint(159, 149, 126));
+        // The destroyer's deck is bare armour plate, the others' laid with teak.
+        let (planking, laid) = match form {
+            Form::Armoured(_) => (paint(112, 118, 116), false),
+            _ => (paint(159, 149, 126), true),
+        };
+        mesh.triangle([a * mirror, b * mirror, b], planking);
         if ax > 0. {
-            mesh.triangle([a * mirror, b, a], paint(159, 149, 126));
+            mesh.triangle([a * mirror, b, a], planking);
         }
-        uv.extend(
-            mesh.positions[decking..]
-                .iter()
-                .map(|p| paint::teak_uv((*p).into())),
-        );
+        uv.extend(mesh.positions[decking..].iter().map(|p| {
+            if laid {
+                paint::teak_uv((*p).into())
+            } else {
+                paint::PLAIN
+            }
+        }));
         if az >= -7. {
             continue;
         }
@@ -178,7 +325,7 @@ pub(super) fn extended_hull_mesh(hull: Hull) -> Mesh {
         }
         uv.resize(mesh.positions.len(), paint::PLAIN);
     }
-    ground_tackle(&mut mesh, hull);
+    ground_tackle(&mut mesh, hull, &outline, form);
     uv.resize(mesh.positions.len(), paint::PLAIN);
     let mut mesh = mesh
         .finish()
@@ -194,11 +341,11 @@ pub(super) fn extended_hull_mesh(hull: Hull) -> Mesh {
 }
 
 /// A riding chain leads from each hawse to its capstan on the raised forecastle.
-fn ground_tackle(mesh: &mut Facets, hull: Hull) {
+fn ground_tackle(mesh: &mut Facets, hull: Hull, outline: &[(f32, f32)], form: Form) {
     let iron = Color::srgb_u8(53, 66, 70);
     let rim = Color::srgb_u8(123, 130, 122);
     let rust = Color::srgb_u8(99, 83, 69);
-    let outline = hull.outline();
+    let deck_height = |z: f32| form.deck(z);
     // The deck is flat across each frame and rises in straight runs between frames.
     let deck = |x: f32, z: f32| {
         let pair = outline[..3]
@@ -283,5 +430,43 @@ fn eyelet(mesh: &mut Facets, center: Vec3, along: Vec3, up: Vec3, normal: Vec3) 
             [inset, inset + b * 0.72, inset + a * 0.72],
             Color::srgb_u8(33, 49, 57),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_line_is_drawn_to_a_hull_of_its_own() {
+        let (stock, destroyer, cruiser) = (Form::Stock, Form::Armoured(0.), Form::Clipper(0.));
+        // Enemies keep the deck they have always stood on.
+        assert_eq!(stock.deck(-16.), 1.55 + 1.15);
+        assert_eq!(stock.sink(), 0.);
+        // Amidships every line's deck stands at the same height in her own frame, so
+        // what is placed there needs no line of its own.
+        for form in [
+            stock,
+            destroyer,
+            cruiser,
+            Form::Armoured(1.),
+            Form::Clipper(1.),
+        ] {
+            assert_eq!(form.deck(0.), 1.55);
+        }
+        // The destroyer: lower in the water with each class, barely sheered, and her
+        // stem near plumb over the ram.
+        assert!(destroyer.sink() >= 0.4 && Form::Armoured(1.).sink() > destroyer.sink());
+        assert!(destroyer.deck(-16.) - destroyer.deck(0.) < 0.4);
+        let tip = destroyer.plan(Hull::CRUISER.outline())[0];
+        let rows = destroyer.rows(tip.0, tip.1, Hull::CRUISER.stern);
+        assert!((rows[4].z - rows[1].z).abs() < 0.3, "{rows:?}");
+        assert!((destroyer.stem().y - destroyer.sink()).abs() < 1e-6);
+        // The cruiser: a high sheer forward, and a raked stem overhanging ahead.
+        assert!(cruiser.deck(-16.) > stock.deck(-16.) + 0.3);
+        let tip = cruiser.plan(Hull::CRUISER.outline())[0];
+        assert!(tip.1 < -Hull::CRUISER.bow);
+        let rows = cruiser.rows(tip.0, tip.1, Hull::CRUISER.stern);
+        assert!(rows[1].z - rows[4].z > 2., "{rows:?}");
     }
 }

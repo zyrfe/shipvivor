@@ -22,7 +22,7 @@ pub use battery::{
 pub use design::{
     BOMB_DAMAGE, Berth, Component, Design, FLOATPLANE_REACH, Fault, Fitting, Frame, FrameSpec,
     Gunhouse, MISSILE_DAMAGE, MISSILE_RANGE, MISSILE_RELOAD, MISSILE_SALVO, MOST_TIER, Module,
-    Bombardment, Protection, SORTIE_SECONDS, Sheet, Slot, StrikeCraft, Torpedoes, TubeAim,
+    Bombardment, Protection, SORTIE_SECONDS, Sheet, Slot, Stem, StrikeCraft, Torpedoes, TubeAim,
     TubeMount,
 };
 pub use repair::{DRAINED, Mend, PARTY_PUMP, PUMP, Task};

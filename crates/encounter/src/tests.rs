@@ -983,12 +983,14 @@ fn ramming_is_cheap_for_a_heavy_ship_and_ruinous_for_a_light_one() {
             pos: Vec2::ZERO,
             forward: Vec2::NEG_Y,
             velocity: Vec2::NEG_Y * speed,
+            stem: ram::STEM,
         };
         let b = ram::Ship {
             hull: target,
             pos: Vec2::NEG_Y * (hull.bow + target.radius - 0.1),
             forward: Vec2::X,
             velocity: Vec2::ZERO,
+            stem: ram::STEM,
         };
         ram::contact(&a, &b).expect("hulls overlap")
     };
@@ -2011,6 +2013,7 @@ fn velocity_fitting_changes_flight_and_plate_outcome_at_the_same_distance() {
             bore: 8,
             caps: 1,
             velocity,
+            ..MainShell::STOCK
         };
         let path = projectile::FlightPath::main(mount, target, shell).unwrap();
         heights.push(path.pitch);

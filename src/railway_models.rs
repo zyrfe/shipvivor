@@ -2,7 +2,7 @@
 use super::*;
 use shipvivor_encounter::RailBed;
 
-#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq)]
 pub(crate) enum RailModel {
     Road(RailBed),
     Engine(bool),
@@ -26,6 +26,10 @@ impl RailModel {
 }
 
 pub(crate) fn rail_mesh(model: RailModel) -> Mesh {
+    crate::models::weathered(&format!("railway/{model:?}"), 5.3, || rail_mesh_code(model))
+}
+
+fn rail_mesh_code(model: RailModel) -> Mesh {
     let mut m = Works::default();
     match model {
         RailModel::Road(bed) => road(&mut m, bed),

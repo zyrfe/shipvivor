@@ -1,6 +1,8 @@
 //! Presentation of the current encounter. Actor ids keep meshes stable across fixed ticks.
 #[path = "armor_fx.rs"]
 mod armor_fx;
+#[path = "models/shelf_battle.rs"]
+pub(crate) mod model_shelf;
 #[path = "foreshore.rs"]
 mod foreshore;
 #[path = "foundering.rs"]
@@ -242,6 +244,7 @@ pub struct Kit {
     depots: [Handle<Mesh>; 2],
     truck: Handle<Mesh>,
     bomber: Handle<Mesh>,
+    dive_bomber: Handle<Mesh>,
     torpedo_plane: Handle<Mesh>,
     unladen_plane: Handle<Mesh>,
     mine: Handle<Mesh>,
@@ -476,6 +479,7 @@ pub fn setup(
         depots: [false, true].map(|live| meshes.add(airfield_models::depot(live))),
         truck: meshes.add(airfield_models::truck()),
         bomber: meshes.add(warplane_model::bomber()),
+        dive_bomber: meshes.add(warplane_model::dive_bomber()),
         torpedo_plane: meshes.add(warplane_model::torpedo_plane()),
         unladen_plane: meshes.add(warplane_model::unladen()),
         mine: meshes.add(crate::fleet_models::floating_mine()),
@@ -526,7 +530,9 @@ fn field_rotation(field: &shipvivor_encounter::Field) -> Quat {
 /// How large an airfield's aircraft is drawn.
 fn warplane_scale(kind: shipvivor_encounter::PlaneKind) -> f32 {
     match kind {
-        shipvivor_encounter::PlaneKind::Bomber => warplane_model::BOMBER,
+        shipvivor_encounter::PlaneKind::Bomber | shipvivor_encounter::PlaneKind::DiveBomber => {
+            warplane_model::BOMBER
+        }
         shipvivor_encounter::PlaneKind::Torpedo => warplane_model::TORPEDO_PLANE,
     }
 }
@@ -595,6 +601,9 @@ fn draw_airfields(
     for plane in battle.warplanes() {
         let k = warplane_scale(plane.kind);
         let mut airframe = pose(&plane.body, plane.altitude).with_scale(Vec3::splat(k));
+        if plane.kind == shipvivor_encounter::PlaneKind::DiveBomber {
+            airframe.rotate_local_x(plane.vertical_speed.atan2(plane.way.length()));
+        }
         airframe.rotate_local_z(plane.bank);
         wanted.insert(Actor(plane.body.id, Shape::Warplane(plane.kind, plane.armed())), airframe);
         wanted.insert(Actor(plane.body.id, Shape::Propeller), airframe.mul_transform(spin(44.)));
@@ -1553,6 +1562,7 @@ fn create(
         Shape::Warplane(kind, armed) => {
             let airframe = match (kind, armed) {
                 (_, false) => &kit.unladen_plane,
+                (shipvivor_encounter::PlaneKind::DiveBomber, true) => &kit.dive_bomber,
                 (shipvivor_encounter::PlaneKind::Bomber, true) => &kit.bomber,
                 (shipvivor_encounter::PlaneKind::Torpedo, true) => &kit.torpedo_plane,
             };
