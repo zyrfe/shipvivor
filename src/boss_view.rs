@@ -1,13 +1,18 @@
 //! What the bosses show the player: their telegraphs painted into the sea, their shells
-//! and bombs in the air, the lance's glow and beam, and a banner naming the boss, her
-//! phase and her ward. See `shipvivor_encounter::boss` for what they do.
+//! and bombs in the air, the lance's glow and beam, the parts of them that move (the
+//! siege gun, the searchlight, the turbines, the dock gate), the batteries the fortress
+//! raises, bergs in flight, the train's chains, and a banner naming the boss, her
+//! phase and her ward. Their hulls are drawn with the fleet (see `boss_models`). See
+//! `shipvivor_encounter::boss` for what they do.
 use crate::{
     seascape::Sea,
     state::{Campaign, Encounter, PlayerHelm, Screen},
 };
 use bevy::{light::NotShadowCaster, prelude::*, render::render_resource::ShaderType};
+use crate::boss_models::{self, Model};
 use shipvivor_encounter::{
-    BossKind, BossMarkShape, BossStrikeKind, BossTint, LANCE_HALF, LANCE_REACH, LanceStage,
+    Body, BossKind, BossMarkShape, BossPart, BossStrikeKind, BossTint, BossWorkKind, BossZoneKind,
+    LANCE_HALF, LANCE_REACH, LanceStage,
 };
 use std::collections::HashMap;
 
@@ -67,6 +72,8 @@ fn tint_index(tint: BossTint) -> f32 {
         BossTint::Light => 6.,
         BossTint::Beam => 7.,
         BossTint::Whirl => 8.,
+        BossTint::Venom => 9.,
+        BossTint::Target => 10.,
     }
 }
 /// Linear colours, lifted past white where a telegraph should glow.
@@ -81,6 +88,8 @@ fn tint_color(tint: BossTint) -> Vec4 {
         BossTint::Light => Vec4::new(1.8, 1.7, 1.2, 1.),
         BossTint::Beam => Vec4::new(3., 2.4, 1.6, 1.),
         BossTint::Whirl => Vec4::new(0.9, 1.1, 1.2, 1.),
+        BossTint::Venom => Vec4::new(0.35, 2., 0.9, 1.),
+        BossTint::Target => Vec4::new(2.2, 1.7, 0.35, 1.),
     }
 }
 
@@ -93,6 +102,7 @@ impl Plugin for BossViewPlugin {
                 place_marks.before(crate::seascape::roll),
                 show_shells,
                 show_lances,
+                show_parts,
                 banner,
             ),
         );
@@ -107,6 +117,8 @@ struct Kit {
     bomb: Handle<StandardMaterial>,
     glow: [Handle<StandardMaterial>; 3],
     ray: Handle<StandardMaterial>,
+    ice: Handle<StandardMaterial>,
+    chain: Handle<StandardMaterial>,
 }
 #[derive(Component)]
 struct Banner;
@@ -139,8 +151,26 @@ fn setup(
             glowing(LinearRgba::rgb(30., 24., 16.)),
         ],
         ray: glowing(LinearRgba::rgb(40., 30., 18.)),
+        ice: materials.add(StandardMaterial {
+            base_color: Color::srgb_u8(214, 236, 242),
+            perceptual_roughness: 0.4,
+            ..default()
+        }),
+        chain: materials.add(StandardMaterial {
+            base_color: Color::srgb_u8(46, 44, 42),
+            metallic: 0.4,
+            perceptual_roughness: 0.6,
+            ..default()
+        }),
     };
     cmd.insert_resource(kit);
+    // Windows, furnaces and lamps carry their own light, a little past white.
+    cmd.insert_resource(boss_models::Meshes::new(materials.add(StandardMaterial {
+        base_color: Color::linear_rgb(1.9, 1.9, 1.9),
+        unlit: true,
+        cull_mode: None,
+        ..default()
+    })));
     let banner = cmd
         .spawn((
             Banner,
@@ -263,6 +293,7 @@ fn show_lances(
     mut cmd: Commands,
     kit: Res<Kit>,
     time: Res<Time>,
+    sea: Res<Sea>,
     battle: Res<Encounter>,
     mut live: Local<HashMap<u64, LanceParts>>,
 ) {
@@ -277,9 +308,7 @@ fn show_lances(
         seen.push(rig.id);
         let parts = live.entry(rig.id).or_default();
         let f = r.body.forward();
-        let hull = r.class.profile().hull;
-        let tip = r.body.pos + f * hull.bow;
-        let at = Vec3::new(tip.x, hull.radius * 0.5 + 4., tip.y);
+        let at = frame(&sea, &r.body, r.class, 0.).transform_point(boss_models::lance::EMITTER);
         let pulse = 0.85 + 0.15 * (time.elapsed_secs() * 14.).sin();
         let (size, material) = match stage {
             LanceStage::Charging => (2. + 7. * t, kit.glow[0].clone()),
