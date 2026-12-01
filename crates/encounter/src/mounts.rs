@@ -796,7 +796,8 @@ mod tests {
     #[test]
     fn an_automatic_turret_fights_a_ship_in_its_arc_and_the_trigger_keeps_the_rest() {
         let (mut b, mut orders) = quiet();
-        b.spawn(crate::EnemyClass::Cruiser, off(150., -40.).xz(), OFFING);
+        // A freighter, which outlasts the few rounds the turret puts into her.
+        b.spawn(crate::EnemyClass::Freighter, off(150., -40.).xz(), OFFING);
         // The sight looks out to port, where the manual stern turret follows it.
         orders.aim = Aim::Track(off(-175., 0.));
         b.direct(&[Control::Auto, Control::Manual], false);

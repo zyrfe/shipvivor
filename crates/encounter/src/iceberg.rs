@@ -221,9 +221,21 @@ impl Battle {
     pub fn currents(&self) -> &Currents {
         &self.floe.currents
     }
-    /// Velocity of the water at a point, in metres per second.
+    /// Velocity of the water at a point, in metres per second, with any boss's
+    /// whirlpool stirring it.
     pub fn current(&self, at: Vec2) -> Vec2 {
-        self.floe.currents.at(at)
+        self.floe.currents.at(at) + self.whirl(at)
+    }
+    /// Let ice float anywhere, for a test sea laid off the chart's own waters.
+    #[cfg(test)]
+    pub(super) fn unbound_ice(&mut self) {
+        self.floe.reach = (Vec2::splat(-1e5), Vec2::splat(1e5));
+    }
+    /// Burst an iceberg up out of the sea at `at`, as a boss raises a wall of them.
+    pub(super) fn raise_berg(&mut self, at: Vec2, radius: f32, shape: IceShape) {
+        let heading = self.floe.rng.range(0., std::f32::consts::TAU);
+        let at = body(&mut self.serial, at, heading);
+        self.floe.icebergs.push(Iceberg::new(at, radius, shape, Vec2::ZERO));
     }
     pub fn icebergs(&self) -> &[Iceberg] {
         &self.floe.icebergs
@@ -303,9 +315,11 @@ impl Battle {
             self.break_up(index);
         }
         let (lo, hi) = self.floe.reach;
+        // A sea with no ice of its own sets no bounds: only a boss's bergs float there.
+        let bounded = lo != hi;
         self.floe.icebergs.retain(|b| {
             let p = b.body.pos;
-            p.x >= lo.x && p.y >= lo.y && p.x <= hi.x && p.y <= hi.y
+            !bounded || (p.x >= lo.x && p.y >= lo.y && p.x <= hi.x && p.y <= hi.y)
         });
         self.floe.clock -= dt;
         if self.floe.clock <= 0. {

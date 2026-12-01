@@ -86,11 +86,13 @@ pub struct Secondaries {
     pub bore: f32,
 }
 impl Secondaries {
-    /// A gun each side amidships and another on the bow, of two inches.
+    /// A gun each side amidships and another on the bow, of two inches. They fire a
+    /// heavy round slowly rather than a light one quickly: a battery of them is heard as
+    /// a steady beat, not a drum roll, for the same damage over time.
     pub const STOCK: Self = Self {
         per_side: 2,
-        damage: 1,
-        reload: 0.82,
+        damage: 3,
+        reload: 2.5,
         range: 160.,
         barrels: 1,
         bore: 2.,

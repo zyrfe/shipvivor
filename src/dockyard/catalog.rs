@@ -88,6 +88,7 @@ fn row_of(job: DockJob) -> Row {
         DockJob::Fitting(Armor) => Row::Hull,
         DockJob::Fitting(GuidedTorpedoes | QuickTubes | LongRunningTorpedoes) => Row::Torpedoes,
         DockJob::Fitting(_) => Row::Secondaries,
+        DockJob::Deal(card) => row_of(DockJob::Fitting(card)),
         DockJob::Insert { .. } | DockJob::WidenBeam => Row::Hull,
     }
 }
@@ -130,7 +131,7 @@ pub(super) fn tile_art(job: DockJob, run: &Campaign, art: &Insignia) -> Handle<I
         DockJob::Barrels { to, .. } => barrels_art(to, art),
         DockJob::Barbette { from, to, .. } if to > from => art.raise.clone(),
         DockJob::Barbette { .. } => art.turret.clone(),
-        DockJob::Fitting(card) => art.fitting(card),
+        DockJob::Fitting(card) | DockJob::Deal(card) => art.fitting(card),
         DockJob::Calibre { .. } => art.fitting(Card::Shells),
         DockJob::Tubes { .. } => art.tubes.clone(),
         // No pictogram of its own yet: the long, fast round's stands in for it.
@@ -191,7 +192,7 @@ pub(super) fn caption(job: DockJob, run: &Campaign) -> &'static str {
         DockJob::Calibre { .. } => "",
         DockJob::Tubes { .. } => "Tubes",
         DockJob::Railgun { .. } => "Railgun",
-        DockJob::Fitting(card) => match card {
+        DockJob::Fitting(card) | DockJob::Deal(card) => match card {
             TripleTurrets => "Triple",
             QuadTurrets => "Quad",
             Caps => "Caps",

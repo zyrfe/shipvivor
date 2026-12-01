@@ -547,7 +547,7 @@ pub(super) fn details(
                 Some(true),
             );
         }
-        DockJob::Fitting(card) => {
+        DockJob::Fitting(card) | DockJob::Deal(card) => {
             for stat in cards::face(card, current, design, run.hull.protection()).stats {
                 let mark = stat_art(&stat.label, card, art)
                     .map_or_else(|| Mark::Word(stat.label.clone()), Mark::Icon);

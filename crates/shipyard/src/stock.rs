@@ -23,6 +23,13 @@ fn enemy(
     design
 }
 
+/// A lesser warship's hull: she founders the moment any one of her compartments gives
+/// out, where a battleship's surplus buoyancy carries her through the first.
+fn warship(mut design: Design) -> Design {
+    design.sinks_after = 1;
+    design
+}
+
 impl Protection {
     /// Breakwater as built: an inch of stock plate, which turns nothing that is fired
     /// at her, stock fittings, and an engine that fails once it has taken two thirds of
@@ -112,6 +119,10 @@ impl Design {
         ship
     }
 
+    /// Compartments of a battleship's citadel wrecked before she goes down: her surplus
+    /// buoyancy carries her through the first, where a lesser warship founders.
+    pub const BATTLESHIP_BUOYANCY: u8 = 2;
+
     /// The heavy destroyer's structure against the light cruiser's.
     pub const DESTROYER_TOUGHNESS: f32 = 1.3;
     /// The heavy destroyer's beam against a cruiser's of the same class: squat and beamy.
@@ -139,34 +150,34 @@ impl Design {
     /// A raider's boat: one module of 4 hull points with nobody aboard to mend it. Its
     /// engine fails at half structure, so one good hit leaves it adrift.
     pub fn patrol_boat() -> Self {
-        enemy(
+        warship(enemy(
             "Patrol boat",
             vec![Module::new(Boat, [MainGun, Engine])],
             15.,
             (Boat, 4.),
             2.,
             0.,
-        )
+        ))
     }
 
     /// A torpedo boat: one 3-point hull of 12 metres with her engine in it and nobody
     /// aboard to mend it. Her one small gun goes out at the first hit on it. Her engine
     /// fails at half structure, so one main round sinks her or leaves her adrift.
     pub fn torpedo_boat() -> Self {
-        enemy(
+        warship(enemy(
             "Torpedo boat",
             vec![Module::new(Boat, [MainGun, Engine])],
             12.,
             (Boat, 3.),
             1.,
             0.,
-        )
+        ))
     }
 
     /// A raider's destroyer: 22 metres, a gun fore and aft and the engine between them,
     /// with a small crew that mends slowly. Faster than a cruiser and lighter built.
     pub fn destroyer() -> Self {
-        enemy(
+        warship(enemy(
             "Destroyer",
             vec![
                 Module::new(Bow, []),
@@ -179,7 +190,7 @@ impl Design {
             (Straight, 3.),
             2.,
             0.25,
-        )
+        ))
     }
 
     /// A mine tender with a bow gun, engines amidships and a low working deck aft.
@@ -202,7 +213,7 @@ impl Design {
 
     /// A fleet observer with a forecastle gun and a director under the aerial.
     pub fn spotting_frigate() -> Self {
-        enemy(
+        warship(enemy(
             "Spotting frigate",
             vec![
                 Module::new(Bow, []),
@@ -215,7 +226,7 @@ impl Design {
             (Straight, 3.),
             2.,
             0.22,
-        )
+        ))
     }
 
     /// An unarmed merchant hull with its engine aft.
@@ -315,7 +326,7 @@ impl Design {
     /// The enemy's cruiser: a gun fore and aft, with the engine under the after gun.
     /// Fire at her middle sinks her. Fire at her stern stops her first.
     pub fn cruiser() -> Self {
-        enemy(
+        warship(enemy(
             "Cruiser",
             vec![
                 Module::new(Bow, []),
@@ -329,7 +340,7 @@ impl Design {
             (Straight, 5.),
             2.,
             0.5,
-        )
+        ))
     }
 
     /// A capital ship: a magazine under each end turret, and the director and both
@@ -352,6 +363,7 @@ impl Design {
             0.5,
         );
         ship.citadel = Some(ArmorGrade::Capital);
+        ship.sinks_after = Self::BATTLESHIP_BUOYANCY;
         ship
     }
 
@@ -378,6 +390,7 @@ impl Design {
             0.6,
         );
         ship.citadel = Some(ArmorGrade::Capital);
+        ship.sinks_after = 3;
         ship
     }
 
@@ -388,7 +401,7 @@ impl Design {
     /// it, so she outlasts a battleship two to three times over.
     pub fn flagship() -> Self {
         let pair = || Module::new(Wide, [MainGun, MainGun]);
-        enemy(
+        let mut ship = enemy(
             "Flagship",
             vec![
                 Module::new(Bow, []),
@@ -404,7 +417,9 @@ impl Design {
             (Wide, 24.),
             7.,
             0.,
-        )
+        );
+        ship.sinks_after = 4;
+        ship
     }
 
     /// The Regent has five paired gun decks, two end turrets and a deep hull beneath them,
@@ -413,7 +428,7 @@ impl Design {
     /// up further against a heavy battery (see the encounter's `regent_hardening`).
     pub fn iron_regent() -> Self {
         let pair = || Module::new(Wide, [MainGun, MainGun]);
-        enemy(
+        let mut ship = enemy(
             "Iron Regent",
             vec![
                 Module::new(Bow, []),
@@ -430,6 +445,8 @@ impl Design {
             (Wide, 40.),
             14.,
             0.,
-        )
+        );
+        ship.sinks_after = 5;
+        ship
     }
 }

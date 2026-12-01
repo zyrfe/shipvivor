@@ -1,10 +1,17 @@
-//! Squadrons sail as one. A base's squadron weighs together and keeps close order on
-//! her guide, the heaviest ship: her escorts on the guide's quarters, the heavier
-//! nearer, or in column astern where the water is too narrow for that. Once the guide
-//! has the ship in reach across open water, the squadron fans out into a line of battle
-//! across her bearing. Each ship lies broadside on at her own fighting range, the
-//! lighter ones on the wings and nearer in, and the line wheels about her as the guide
-//! does. The squadron signals what it sees, so one ship's sighting is every ship's.
+//! Squadrons sail as one under a flagship. A base's squadron weighs together and its
+//! heaviest ship hoists the flag, built stouter than her sisters to carry it. While she
+//! leads, every ship has her part (see [`Role`]). Coming on, the heavy ships keep close
+//! order on her, on her quarters or in column astern where the water is too narrow,
+//! while the destroyers and patrol boats are thrown out ahead as a screen between her
+//! guns and the line, and the frigate, the minelayer and the carrier keep astern. Once
+//! the flagship has the ship in reach across open water, the heavy ships fan out into a
+//! line of battle across her bearing, each broadside on at her own fighting range, and
+//! wheel about her as the flagship does. The screen splits into two wings that swing
+//! round onto her quarters and press in closer than the line. A flagship adrift has her
+//! squadron close round her, between her and the ship. Once she is sunk the squadron
+//! scatters, and every ship fights on as she sees fit. Ships off the slips join the
+//! nearest squadron whose flagship still leads. The squadron signals what it sees, so
+//! one ship's sighting is every ship's.
 use super::{Battle, EnemyClass, Hull, Raider, Weight, pilotage};
 use glam::Vec2;
 use std::collections::VecDeque;
@@ -19,6 +26,36 @@ const RECALL: f32 = 160.;
 /// Share of its slowest ship's speed a squadron makes, so every ship has way in hand
 /// to take up and hold her station.
 pub const SQUADRON_PACE: f32 = 0.85;
+/// Share of its slowest heavy ship's speed a squadron makes coming on before it has her
+/// in reach: it closes as fast as it can and still keep order, since every minute out
+/// of its own reach is a minute under her guns with no reply.
+pub const APPROACH_PACE: f32 = 0.95;
+/// Metres ahead of the flagship's bow that the screen lies as the squadron comes on,
+/// and metres between the screen's ships abreast.
+const SCREEN_AHEAD: f32 = 150.;
+const SCREEN_SPACE: f32 = 70.;
+/// Degrees round from the line's bearing at which the first ship of each wing lies off
+/// her, and how much farther round each next ship of the wing lies.
+const FLANK: f32 = 75.;
+const FLANK_STEP: f32 = 14.;
+/// Share of her own true range a wing presses in to: inside a well-found ship's
+/// secondaries, outside a stock one's.
+const PRESS: f32 = 0.8;
+/// Metres astern of the flagship that the supporting ships keep, and between them.
+const SUPPORT_ASTERN: f32 = 70.;
+/// Metres off a flagship adrift that her squadron closes round her, between her and
+/// the ship, and between its ships.
+const RALLY: f32 = 60.;
+const RALLY_SPACE: f32 = 45.;
+/// Metres out from a boss's side that her nearest escorts keep, how much farther each
+/// next rank lies, and metres between escorts abreast.
+const ESCORT_OUT: f32 = 45.;
+const ESCORT_STEP: f32 = 40.;
+const ESCORT_SPACE: f32 = 55.;
+/// Metres off a boss's side within which an escort can work on her.
+const TEND_REACH: f32 = 110.;
+/// Metres from a squadron's flagship within which a ship off the slips joins it.
+pub const REINFORCE: f32 = 1500.;
 /// Metres between hulls in the line of battle, and in column.
 const LINE_SPACE: f32 = 60.;
 const COLUMN_SPACE: f32 = 30.;
@@ -32,6 +69,9 @@ const DOUBT: f32 = 3.;
 const TRAIL_STEP: f32 = 6.;
 /// Metres off her station past which a ship drops her station-keeping and makes for it.
 const CATCH_UP: f32 = 120.;
+/// Metres off her station, ahead of it or astern, past which she comes round and makes
+/// for it rather than waiting for it to come up.
+const COME_ROUND: f32 = 300.;
 /// Metres ahead of her station along its course that a ship keeping it steers for. The
 /// error she corrects at once is no more than this, so she eases into place.
 const KEEP_LEAD: f32 = 50.;
@@ -63,7 +103,7 @@ impl Station {
     pub(super) fn course(&self, from: Vec2) -> Vec2 {
         let off = self.at - from;
         let along = off.dot(self.heading);
-        if off.length() > CATCH_UP && along > 0. {
+        if self.making_for(off, along) {
             return off.normalize_or(self.heading);
         }
         // Close to it, she steers ahead of it along its course, and comes across onto it
@@ -73,12 +113,19 @@ impl Station {
             + self.heading.perp() * across.clamp(-KEEP_LEAD, KEEP_LEAD))
         .normalize_or(self.heading)
     }
+    /// Whether she drops her station-keeping and makes straight for it, `off` it and
+    /// `along` its course: well astern of it, or so far off it, a wing's station across
+    /// the ship from her, that easing to let it come up would leave her there.
+    fn making_for(&self, off: Vec2, along: f32) -> bool {
+        let distance = off.length();
+        distance > COME_ROUND || (distance > CATCH_UP && along > 0.)
+    }
     /// The share of her full speed `full` she makes from `from`: more while she lies
     /// astern of her station, less while she is ahead of it.
     pub(super) fn throttle(&self, from: Vec2, full: f32) -> f32 {
         let off = self.at - from;
         let along = off.dot(self.heading);
-        let wanted = if off.length() > CATCH_UP && along > 0. {
+        let wanted = if self.making_for(off, along) {
             full
         } else {
             self.speed + along * TAKE_UP
@@ -90,8 +137,11 @@ impl Station {
 /// The ships of one squadron and how it is sailing.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Squadron {
-    /// Body ids of the ships still in it.
+    /// Body ids of the ships still in it, the flagship among them while she leads.
     ships: Vec<u64>,
+    /// The flagship's id: see [`Raider::flies_flag`].
+    #[serde(default)]
+    flag: Option<u64>,
     /// The guide of the last tick, whose track `trail` follows.
     guide: u64,
     /// In line of battle rather than in close order.
@@ -107,6 +157,7 @@ impl Squadron {
     pub(super) fn of(ships: Vec<u64>) -> Self {
         Self {
             guide: ships.first().copied().unwrap_or_default(),
+            flag: None,
             ships,
             deployed: false,
             column: false,
@@ -119,6 +170,40 @@ impl Squadron {
     }
     pub(super) fn deployed(&self) -> bool {
         self.deployed
+    }
+}
+
+/// A squadron scattered: its flagship has gone down, and every ship left in it fights
+/// on for herself.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Scatter {
+    /// The flagship's class and weight, and where she went down.
+    pub class: EnemyClass,
+    pub weight: Weight,
+    pub at: Vec2,
+    /// Ships left afloat that had sailed under her.
+    pub ships: usize,
+}
+
+/// A ship's part in a squadron under its flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// The heavy ships: close order on the flagship coming on, the line of battle once
+    /// she is in reach.
+    Line,
+    /// Destroyers and patrol boats: the screen thrown out ahead of the line coming on,
+    /// then two wings that swing round onto her quarters and press in.
+    Wing,
+    /// The spotting frigate, the minelayer and the escort carrier, which keep astern of
+    /// the line out of harm's way.
+    Support,
+}
+/// The part a ship of `class` takes in a squadron she does not lead.
+pub fn role(class: EnemyClass) -> Role {
+    match class {
+        EnemyClass::Destroyer | EnemyClass::Patrol | EnemyClass::TorpedoBoat => Role::Wing,
+        EnemyClass::Frigate | EnemyClass::Minelayer | EnemyClass::EscortCarrier => Role::Support,
+        _ => Role::Line,
     }
 }
 
@@ -135,7 +220,9 @@ fn precedence(class: EnemyClass, weight: Weight) -> (u8, Weight) {
         EnemyClass::Frigate => 3,
         EnemyClass::Patrol | EnemyClass::Minelayer => 3,
         EnemyClass::TorpedoBoat => 2,
-        EnemyClass::Freighter | EnemyClass::Coaster | EnemyClass::Tanker | EnemyClass::AmmoShip => 1,
+        EnemyClass::Freighter | EnemyClass::Coaster | EnemyClass::Tanker | EnemyClass::AmmoShip => {
+            1
+        }
     };
     (rank, weight)
 }
@@ -203,10 +290,54 @@ fn along_trail(trail: &VecDeque<Vec2>, mut run: f32) -> Option<(Vec2, Vec2)> {
 }
 
 impl Battle {
-    /// Form a squadron of the ships with these ids, if there are two or more.
+    /// Form a squadron of the ships with these ids, if there are two or more. Its
+    /// heaviest ship hoists the flag.
     pub(super) fn form_squadron(&mut self, ships: Vec<u64>) {
-        if ships.len() >= 2 {
-            self.squadrons.push(Squadron::of(ships));
+        if ships.len() < 2 {
+            return;
+        }
+        let mut squadron = Squadron::of(ships);
+        let flagship = (self.raiders.iter_mut())
+            .filter(|r| squadron.ships.contains(&r.body.id))
+            .max_by_key(|r| {
+                (
+                    precedence(r.class, r.weight()),
+                    std::cmp::Reverse(r.body.id),
+                )
+            });
+        if let Some(flagship) = flagship {
+            flagship.hoist_flag();
+            squadron.flag = Some(flagship.body.id);
+        }
+        self.squadrons.push(squadron);
+    }
+
+    /// A warship just off the slips joins the nearest squadron whose flagship still
+    /// leads it, within [`REINFORCE`] of her. Torpedo boats keep to their own runs.
+    pub(super) fn join_flotilla(&mut self, id: u64) {
+        let Some(ship) = self.raiders.iter().find(|r| r.body.id == id) else {
+            return;
+        };
+        if ship.class.is_merchant() || ship.class == EnemyClass::TorpedoBoat {
+            return;
+        }
+        let at = ship.body.pos;
+        let raiders = &self.raiders;
+        let flagship_at = |squadron: &Squadron| {
+            let flag = squadron.flag?;
+            squadron.ships.contains(&flag).then_some(())?;
+            let r = raiders.iter().find(|r| r.body.id == flag)?;
+            (r.afloat() && !r.is_disabled() && r.moored.is_none()).then_some(r.body.pos)
+        };
+        let nearest = (self.squadrons.iter_mut())
+            .filter_map(|squadron| flagship_at(squadron).map(|pos| (squadron, pos)))
+            .filter(|(_, pos)| pos.distance(at) <= REINFORCE)
+            .min_by(|a, b| {
+                a.1.distance_squared(at)
+                    .total_cmp(&b.1.distance_squared(at))
+            });
+        if let Some((squadron, _)) = nearest {
+            squadron.ships.push(id);
         }
     }
 
@@ -224,10 +355,12 @@ impl Battle {
         }
     }
 
-    /// Give every ship in a squadron her order for this tick: the guide her pace and
-    /// her range, the rest their stations on her. A squadron at anchor weighs together
-    /// once any of it has weighed. Ships sunk or disabled fall out, and a squadron of
-    /// one is a ship on her own.
+    /// Give every ship in a squadron her order for this tick: the flagship her pace and
+    /// her range as she leads, and the rest their stations by their parts. A squadron
+    /// at anchor weighs together once any of it has weighed. Ships sunk or disabled
+    /// fall out. A flagship adrift has the rest close round her, and a squadron whose
+    /// flagship is sunk scatters. One with no flagship is led by its heaviest ship, and
+    /// a squadron of one is a ship on her own.
     pub(super) fn keep_formation(&mut self, dt: f32, player: Vec2) {
         for raider in &mut self.raiders {
             raider.order = None;
@@ -237,12 +370,44 @@ impl Battle {
         let mut orders: Vec<(usize, Order)> = Vec::new();
         for squadron in &mut squadrons {
             let find = |id: u64| self.raiders.iter().position(|r| r.body.id == id);
+            let flagship = squadron
+                .flag
+                .and_then(find)
+                .filter(|&i| self.raiders[i].afloat());
+            if let (Some(flag), None) = (squadron.flag, flagship) {
+                // Her flag is down: every ship for herself.
+                let left = (squadron.ships.iter())
+                    .filter(|&&id| id != flag && find(id).is_some_and(|i| self.raiders[i].afloat()))
+                    .count();
+                let wreck = (self.sunk.iter().rev()).find(|(_, r)| r.body.id == flag);
+                if let (true, Some((_, wreck))) = (left > 0, wreck) {
+                    self.scattered.push(Scatter {
+                        class: wreck.class,
+                        weight: wreck.weight(),
+                        at: wreck.body.pos,
+                        ships: left,
+                    });
+                }
+                squadron.ships.clear();
+                continue;
+            }
             squadron.ships.retain(|&id| {
                 find(id).is_some_and(|i| {
                     let ship = &self.raiders[i];
                     ship.afloat() && !ship.is_disabled() && !ship.should_withdraw()
                 })
             });
+            if let Some(flag) = flagship
+                && !squadron.ships.contains(&self.raiders[flag].body.id)
+            {
+                // She can't lead: the rest close round her to cover her.
+                if self.raiders[flag].moored.is_none() {
+                    let rally: Vec<usize> =
+                        squadron.ships.iter().filter_map(|&id| find(id)).collect();
+                    orders.extend(self.rally(flag, &rally, player));
+                }
+                continue;
+            }
             if squadron.ships.len() < 2 {
                 continue;
             }
@@ -252,17 +417,28 @@ impl Battle {
                     self.raiders[i].moored.take();
                 }
             }
-            if self.raiders[line[0]].moored.is_some() {
-                continue;
-            }
             line.sort_by_key(|&i| {
                 let r = &self.raiders[i];
                 (
+                    Some(i) != flagship,
                     std::cmp::Reverse(precedence(r.class, r.weight())),
                     r.body.id,
                 )
             });
-            let guide = &self.raiders[line[0]];
+            if self.raiders[line[0]].moored.is_some() {
+                continue;
+            }
+            // The heavy ships keep the line on the flagship. The rest take their parts.
+            let (heavy, rest): (Vec<usize>, Vec<usize>) = (line.iter().copied())
+                .partition(|&i| i == line[0] || role(self.raiders[i].class) == Role::Line);
+            let wings: Vec<usize> = (rest.iter().copied())
+                .filter(|&i| role(self.raiders[i].class) == Role::Wing)
+                .collect();
+            let support: Vec<usize> = (rest.iter().copied())
+                .filter(|&i| role(self.raiders[i].class) == Role::Support)
+                .collect();
+
+            let guide = &self.raiders[heavy[0]];
             let (at, forward) = (guide.body.pos, guide.body.forward());
             if squadron.guide != guide.body.id {
                 squadron.guide = guide.body.id;
@@ -275,7 +451,7 @@ impl Battle {
             {
                 squadron.trail.push_front(at);
             }
-            let hulls: Vec<Hull> = line
+            let hulls: Vec<Hull> = heavy
                 .iter()
                 .map(|&i| self.raiders[i].class.profile().hull)
                 .collect();
@@ -297,30 +473,69 @@ impl Battle {
             let out = if squadron.deployed { RECALL } else { 0. };
             squadron.deployed = clear && off < range + DEPLOY + out;
 
-            let pace = SQUADRON_PACE
-                * line
+            // Coming on, the line closes as fast as its slowest heavy ship can and keep
+            // order. In line of battle every ship keeps the slowest's pace.
+            let pacers: &[usize] = if squadron.deployed { &line } else { &heavy };
+            let share = if squadron.deployed {
+                SQUADRON_PACE
+            } else {
+                APPROACH_PACE
+            };
+            let pace = share
+                * pacers
                     .iter()
                     .map(|&i| self.raiders[i].class.profile().speed())
                     .fold(f32::INFINITY, f32::min);
             let speed = guide.way_on().max(0.);
             let ring = (squadron.deployed && guide.class != EnemyClass::Regent).then_some(range);
             orders.push((
-                line[0],
+                heavy[0],
                 Order::Guide {
                     pace: (pace / guide.class.profile().speed()).min(1.),
                     ring,
                 },
             ));
+            let toward = (player - at).normalize_or(forward);
+            if guide.class.is_boss() {
+                // A boss's escort keeps close about her, between her and the ship, and
+                // works on her as it goes.
+                let escort: Vec<usize> = line[1..].to_vec();
+                let room = guide.class.profile().hull.radius;
+                for (i, side, rank) in self.sides(&escort, at, toward) {
+                    let hull = self.raiders[i].class.profile().hull;
+                    let spot = at
+                        + toward * (room + hull.radius + ESCORT_OUT + ESCORT_STEP * rank)
+                        + toward.perp() * side * ESCORT_SPACE * (rank + 0.5);
+                    orders.push((
+                        i,
+                        Order::Keep(Station {
+                            at: self.navigable_position(spot, hull.radius + 8.),
+                            heading: forward,
+                            speed,
+                        }),
+                    ));
+                }
+                let boss = heavy[0];
+                let tenders = (escort.iter())
+                    .filter(|&&i| {
+                        let r = &self.raiders[i];
+                        r.body.pos.distance(at) <= room + r.class.profile().hull.radius + TEND_REACH
+                    })
+                    .count();
+                self.raiders[boss].tend(tenders, dt);
+                continue;
+            }
             let stations: Vec<Station> = if squadron.deployed {
                 // The line lies across her bearing from the guide, and curves about her.
                 // It unfolds from close order: the starboard wing, which lay clockwise of
                 // the guide as she bore down on her, keeps that end of the line, so no
                 // ship crosses another to take up her station.
-                let u = (at - player).normalize_or(-forward);
+                let u = -toward;
                 let wheel = forward.dot(u.perp());
                 let span = off.max(range);
                 let places = line_places(&hulls, LINE_SPACE);
-                line.iter()
+                heavy
+                    .iter()
                     .zip(places)
                     .skip(1)
                     .map(|(&i, place)| {
@@ -378,17 +593,115 @@ impl Battle {
                 }
             };
             orders.extend(
-                line[1..]
+                heavy[1..]
                     .iter()
                     .zip(stations)
                     .map(|(&i, station)| (i, Order::Keep(station))),
             );
+            let bow = guide.class.profile().hull.bow;
+            let stern = guide.class.profile().hull.stern;
+            for (i, side, rank) in self.sides(&wings, at, toward) {
+                let r = &self.raiders[i];
+                let station = if squadron.deployed {
+                    // A wing swings round onto her quarter, and presses in.
+                    let turn = Vec2::from_angle(side * (FLANK + rank * FLANK_STEP).to_radians());
+                    let out = PRESS * r.class.profile().range();
+                    Station {
+                        at: player + turn.rotate(-toward) * out,
+                        heading: turn.rotate(forward),
+                        speed,
+                    }
+                } else {
+                    // The screen lies ahead of the flagship, between her and the ship.
+                    let across = side * SCREEN_SPACE * (rank + 0.5);
+                    Station {
+                        at: at
+                            + toward * (bow + SCREEN_AHEAD + 0.4 * across.abs())
+                            + toward.perp() * across,
+                        heading: forward,
+                        speed,
+                    }
+                };
+                let hull = r.class.profile().hull;
+                orders.push((
+                    i,
+                    Order::Keep(Station {
+                        at: self.navigable_position(station.at, hull.radius + 8.),
+                        ..station
+                    }),
+                ));
+            }
+            for (n, &i) in support.iter().enumerate() {
+                // Astern of the flagship, on the side away from the ship.
+                let side = if n % 2 == 0 { 1. } else { -1. };
+                let astern = stern + SUPPORT_ASTERN * (n + 1) as f32;
+                let hull = self.raiders[i].class.profile().hull;
+                let spot = at - toward * astern + toward.perp() * side * 0.5 * SUPPORT_ASTERN;
+                orders.push((
+                    i,
+                    Order::Keep(Station {
+                        at: self.navigable_position(spot, hull.radius + 8.),
+                        heading: forward,
+                        speed,
+                    }),
+                ));
+            }
         }
-        squadrons.retain(|s| s.ships.len() >= 2);
+        squadrons.retain(|s| s.ships.len() >= 2 || (s.flag.is_some() && !s.ships.is_empty()));
         self.squadrons = squadrons;
         for (i, order) in orders {
             self.raiders[i].order = Some(order);
         }
+    }
+
+    /// Which side of the line each of `ships` takes, and her rank outward on it, by the
+    /// side of `at` she lies on now looking `toward` the ship: no ship crosses the line
+    /// to her station, since nothing steers her round the ships in it.
+    fn sides(&self, ships: &[usize], at: Vec2, toward: Vec2) -> Vec<(usize, f32, f32)> {
+        let mut abeam: Vec<(usize, f32)> = (ships.iter())
+            .map(|&i| (i, (self.raiders[i].body.pos - at).dot(toward.perp())))
+            .collect();
+        abeam.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let port = abeam.len() / 2;
+        let starboard = abeam.len() - port;
+        abeam
+            .into_iter()
+            .enumerate()
+            .map(|(n, (i, _))| {
+                if n < starboard {
+                    (i, 1., (starboard - 1 - n) as f32)
+                } else {
+                    (i, -1., (n - starboard) as f32)
+                }
+            })
+            .collect()
+    }
+
+    /// Stations round a flagship adrift for the ships at `rally`: abreast between her
+    /// and the ship, so what is fired at her finds them first.
+    fn rally(&self, flag: usize, rally: &[usize], player: Vec2) -> Vec<(usize, Order)> {
+        let flagship = &self.raiders[flag];
+        let at = flagship.body.pos;
+        let toward = (player - at).normalize_or(flagship.body.forward());
+        let room = flagship.class.profile().hull.radius;
+        rally
+            .iter()
+            .enumerate()
+            .map(|(n, &i)| {
+                let side = if n % 2 == 0 { 1. } else { -1. };
+                let across = side * RALLY_SPACE * ((n / 2) as f32 + 0.5);
+                let hull = self.raiders[i].class.profile().hull;
+                let spot = at + toward * (room + hull.radius + RALLY) + toward.perp() * across;
+                (
+                    i,
+                    Order::Keep(Station {
+                        at: self.navigable_position(spot, hull.radius + 8.),
+                        heading: toward.perp() * side,
+                        speed: 0.,
+                    }),
+                )
+            })
+            .collect()
     }
 }
 

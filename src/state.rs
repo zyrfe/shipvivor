@@ -175,6 +175,12 @@ pub struct Campaign {
     berth: Option<Run>,
     /// Test mode: how the last sortie went, for the yard to show.
     pub debrief: Option<String>,
+    /// Test mode: the yard's list of kept ships is open.
+    pub presets_open: bool,
+    /// Test mode: the yard's table of cards to pick is open.
+    pub cards_open: bool,
+    /// Test mode: counts every ship kept, so the list of them is read afresh.
+    pub presets_saved: u32,
     pub hits: u32,
     pub sunk: u32,
     pub mode: Mode,
@@ -234,6 +240,9 @@ impl Campaign {
             bench: (1, Grade::Tough),
             berth: None,
             debrief: None,
+            presets_open: false,
+            cards_open: false,
+            presets_saved: 0,
             hits: 0,
             sunk: 0,
             run: Run::default(),
@@ -330,6 +339,19 @@ impl Campaign {
         let bay = self.turret_bay().unwrap_or(1);
         self.select_section(bay);
     }
+    /// Test mode: rebuild her in the yard as a kept preset, with nothing on order and
+    /// the yard opened on her first bay that can take a turret. `false` outside test mode.
+    pub fn load_preset(&mut self, preset: shipvivor_campaign::Preset) -> bool {
+        if !self.run.fit_preset(preset) {
+            return false;
+        }
+        self.dock_plan = None;
+        self.dock_revision += 1;
+        self.dock_module = self.dock_module.min(self.ship.design().modules().len() - 1);
+        let bay = self.turret_bay().unwrap_or(1);
+        self.select_section(bay);
+        true
+    }
     pub fn select_section(&mut self, at: usize) {
         if at < self.ship.design().modules().len() {
             self.dock_module = at;
@@ -346,6 +368,10 @@ impl Campaign {
     /// The section an order is listed under: the selected one, or none for work on the
     /// hull as a whole.
     fn listed_under(&self, job: DockJob) -> Option<usize> {
+        // A card picked in test mode is the ship's, and listed on the table of cards.
+        if matches!(job, DockJob::Deal(_)) {
+            return None;
+        }
         (!self.hull_jobs().contains(&job)).then_some(self.dock_module)
     }
     /// What ordering `job` would book from the points, or `None` if the yard cannot make

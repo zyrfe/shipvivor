@@ -4005,6 +4005,129 @@ fn test_mode_sails_any_sea_from_a_free_yard_and_comes_back_to_it() {
     assert_eq!((run.level, run.spent()), (1, 0));
 }
 
+/// Test mode's yard keeps a ship in a preset slot and rebuilds a stock ship as it, in
+/// another yard after the first ship was given up.
+#[test]
+fn the_test_yard_keeps_a_ship_as_a_preset_and_loads_it_into_a_fresh_yard() {
+    use shipvivor_campaign::{Card, DockJob};
+    let mut app = headless_game();
+    let w = app.world_mut();
+    let act = |w: &mut World, action: ui::Action| {
+        w.run_system_cached_with(apply_action, Some(action))
+            .unwrap();
+        w.run_schedule(Update);
+    };
+    let shows = |w: &mut World, words: &str| w.query::<&Text>().iter(w).any(|t| t.contains(words));
+    act(w, ui::Action::TestMode);
+    act(w, ui::Action::TestSea(Stage::BastionCut));
+    let armor = DockJob::Fitting(Card::Armor);
+    act(w, ui::Action::Draft(armor));
+    press(w, KeyCode::KeyP);
+    assert!(w.resource::<Campaign>().presets_open);
+    assert!(shows(w, "SHIP PRESETS"));
+    act(w, ui::Action::SavePreset(5));
+    assert!(shows(w, "Light cruiser"));
+    assert!(shows(w, &format!("{} pts", armor.cost())));
+    // Esc shuts the list before it does anything else.
+    press(w, KeyCode::Escape);
+    assert!(!w.resource::<Campaign>().presets_open);
+
+    // Given up for the title, she is a stock ship in the next test yard.
+    press(w, KeyCode::KeyM);
+    press(w, KeyCode::Escape);
+    assert_eq!(w.resource::<Campaign>().screen(), Screen::Title);
+    act(w, ui::Action::TestMode);
+    act(w, ui::Action::TestSea(Stage::OuterRoad));
+    let run = w.resource::<Campaign>();
+    assert_eq!((run.fittings.armor, run.spent()), (0, 0));
+
+    // An empty slot loads nothing; the kept one rebuilds her with nothing on order.
+    press(w, KeyCode::KeyP);
+    act(w, ui::Action::LoadPreset(4));
+    assert_eq!(w.resource::<Campaign>().fittings.armor, 0);
+    act(w, ui::Action::LoadPreset(5));
+    let run = w.resource::<Campaign>();
+    assert_eq!((run.fittings.armor, run.spent()), (1, armor.cost()));
+    assert_eq!(run.stage, Stage::OuterRoad);
+    assert!(run.plan().is_none() && !run.presets_open);
+    assert!(shows(w, &format!("{} spent", armor.cost())));
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("shipvivor-presets-{}", std::process::id())),
+    );
+}
+
+/// The same work ordered more than once shows as one row with a count and the price of
+/// them all, and its click takes back one.
+#[test]
+fn repeated_orders_gather_into_one_counted_row() {
+    use shipvivor_campaign::{Card, DockJob};
+    let mut app = headless_game();
+    let w = app.world_mut();
+    let act = |w: &mut World, action: ui::Action| {
+        w.run_system_cached_with(apply_action, Some(action))
+            .unwrap();
+        w.run_schedule(Update);
+    };
+    let shows = |w: &mut World, words: &str| w.query::<&Text>().iter(w).any(|t| t.contains(words));
+    act(w, ui::Action::TestMode);
+    act(w, ui::Action::TestSea(Stage::BastionCut));
+    let armor = DockJob::Fitting(Card::Armor);
+    act(w, ui::Action::Draft(armor));
+    act(w, ui::Action::Draft(armor));
+    let orders = w.resource::<Campaign>().plan().unwrap().orders().to_vec();
+    assert_eq!(orders.len(), 2);
+    let total: u16 = orders.iter().map(|o| o.cost).sum();
+    assert!(shows(w, "×2"));
+    let undos = |w: &mut World| {
+        (w.query::<&ui::Action>().iter(w))
+            .filter(|a| matches!(a, ui::Action::Undo(_)))
+            .copied()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(undos(w), [ui::Action::Undo(1)]);
+    assert!(w.query::<&Text>().iter(w).any(|t| t.as_str() == total.to_string()));
+    act(w, ui::Action::Undo(1));
+    assert_eq!(w.resource::<Campaign>().plan().unwrap().orders().len(), 1);
+    assert!(!shows(w, "×2"));
+}
+
+/// Test mode's yard opens a table of cards on K, fits a picked card free and counts it
+/// beside par's fittings, and its − takes one back.
+#[test]
+fn the_test_yard_picks_cards_and_sets_them_beside_par() {
+    use shipvivor_campaign::Card;
+    let mut app = headless_game();
+    let w = app.world_mut();
+    let act = |w: &mut World, action: ui::Action| {
+        w.run_system_cached_with(apply_action, Some(action))
+            .unwrap();
+        w.run_schedule(Update);
+    };
+    let shows = |w: &mut World, words: &str| w.query::<&Text>().iter(w).any(|t| t.contains(words));
+    act(w, ui::Action::TestMode);
+    act(w, ui::Action::TestSea(Stage::BastionCut));
+    let par = w.resource::<Campaign>().par();
+    assert!(shows(w, &format!("Cards 0 / {}", par.fittings)));
+    press(w, KeyCode::KeyK);
+    assert!(w.resource::<Campaign>().cards_open);
+    assert!(shows(w, "Quick Loaders"));
+    act(w, ui::Action::Deal(Card::Loader));
+    act(w, ui::Action::Deal(Card::Loader));
+    let run = w.resource::<Campaign>();
+    assert_eq!((run.dealt(), run.spent(), run.fittings.loader), (2, 0, 2));
+    assert!(shows(w, "×2") && shows(w, "2 picked"));
+    assert!(shows(w, &format!("Cards 2 / {}", par.fittings)));
+    let takes_back: Vec<_> = (w.query::<&ui::Action>().iter(w))
+        .filter(|a| matches!(a, ui::Action::Undo(_)))
+        .copied()
+        .collect();
+    assert_eq!(takes_back, [ui::Action::Undo(1)], "only the table's −, no hull row");
+    act(w, ui::Action::Undo(1));
+    assert_eq!(w.resource::<Campaign>().dealt(), 1);
+    press(w, KeyCode::Escape);
+    assert!(!w.resource::<Campaign>().cards_open);
+}
+
 /// The battle's timeline keeps the leg as it is sailed and marks each ship sunk. From the
 /// pause menu it opens on an earlier moment, Esc takes it back to the present, and Enter
 /// sails on from the moment picked, forgetting what came after. From the report of her

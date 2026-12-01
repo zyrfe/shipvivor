@@ -243,6 +243,10 @@ fn shore_gun_can_hit_an_approaching_ship_and_be_silenced() {
     let mut b = battle();
     b.raiders.clear();
     b.next_wave = 100.;
+    // Her deck guns stand by: this is the shore gun's duel with her main battery.
+    for gun in &mut b.wing_guns {
+        gun.reload = 1000.;
+    }
     let gun = b.ports[0].turrets()[0].position(&b.ports[0].body);
     let o = Orders {
         heading: 0.,
@@ -1597,9 +1601,15 @@ fn cruisers_and_battleships_can_lose_a_turret_or_sink_with_other_guns_intact() {
         shoot(&mut b, spot);
         assert_eq!(b.raiders[0].live_guns(), count - 1);
         assert_eq!(b.raiders[0].hull(), stock);
-        // One wrecked module does not sink her. Half her vital length does.
+        // A cruiser founders with the first compartment wrecked. A battleship's surplus
+        // buoyancy carries her through it, and the second sends her down.
         let forward = b.raiders[0].body.forward();
-        for (ahead, afloat) in [(0., true), (8., true), (-8., false)] {
+        let blows: &[(f32, bool)] = if class == EnemyClass::Battleship {
+            &[(0., true), (8., false)]
+        } else {
+            &[(0., false)]
+        };
+        for &(ahead, afloat) in blows {
             shoot(&mut b, (center + forward * ahead).extend(1.2).xzy());
             assert_eq!(
                 b.raiders[0].afloat(),
@@ -2103,7 +2113,7 @@ fn the_crew_works_both_beams_at_range_while_the_main_battery_holds() {
         b.spawn(EnemyClass::Cruiser, Vec2::X * side * 140., Vec2::ZERO);
     }
     let mut shots = [0; 2];
-    for _ in 0..180 {
+    for _ in 0..540 {
         b.step(1. / 60., &orders);
         for fx in b.effects().iter().filter(|e| e.age == 0.) {
             assert_ne!(fx.kind, EffectKind::Muzzle(Battery::Main));
@@ -2643,7 +2653,7 @@ fn fitted_secondaries_add_guns_fire_faster_and_hit_harder() {
         for gun in b.wing_guns.iter_mut().filter(|gun| gun.deck_fore() > 9.) {
             gun.reload = 100.;
         }
-        for _ in 0..180 {
+        for _ in 0..540 {
             b.step(1. / 60., &orders);
             rounds += b
                 .effects
@@ -2664,7 +2674,7 @@ fn fitted_secondaries_add_guns_fire_faster_and_hit_harder() {
     });
     assert!(quick >= 2 * one - 1, "{quick} vs {one}");
     let (_, heavy) = engage(Secondaries {
-        damage: 3,
+        damage: 3 * Secondaries::STOCK.damage,
         ..Secondaries::STOCK
     });
     // Within a few percent: a plate worn by the first rounds lets a little more of the
@@ -2755,7 +2765,7 @@ fn the_bow_pair_covers_dead_ahead_together_and_each_its_own_bow_to_the_beam() {
             ..distant_observer()
         };
         let mut fired = [[0; 2]; 2];
-        for _ in 0..180 {
+        for _ in 0..540 {
             // She lies where she is put, so the bearing holds.
             b.raiders[0].body.pos = at;
             b.raiders[0].way = Vec2::ZERO;
@@ -3041,14 +3051,12 @@ fn hammering_a_cruisers_stern_stops_her_until_her_crew_restarts_the_engine() {
     assert!(!b.raiders[0].is_disabled());
     assert!(run(&mut b, 2) > 3.);
 
-    // A third hit wrecks the module, and the gun standing on it goes with it.
+    // A third hit wrecks the module, and a cruiser founders with any one of hers gone.
     let stern = keel(&b, -7., -1.);
     b.raiders[0].hit_hull(stern, 2.);
     let r = &b.raiders[0];
     assert!(r.vessel().compartments()[4].wrecked());
-    assert!(r.is_disabled() && r.afloat());
-    assert_eq!(r.live_guns(), 1);
-    assert!(r.guns()[0].live() && !r.guns()[1].live());
+    assert!(!r.afloat());
 }
 
 #[test]
@@ -3056,7 +3064,9 @@ fn locked_fire_walks_along_the_hull_as_modules_are_wrecked() {
     let mut b = battle();
     b.raiders.clear();
     let pos = Vec2::new(-75., -125.);
-    b.spawn(EnemyClass::Cruiser, pos, pos + Vec2::NEG_Y);
+    // A freighter, laid down on a cruiser's lines, keeps afloat with a module gone: a
+    // cruiser founders with the first.
+    b.spawn(EnemyClass::Freighter, pos, pos + Vec2::NEG_Y);
     let r = &mut b.raiders[0];
     let forward = r.body.forward();
     assert_eq!(r.aim_point(Vec2::ZERO).xz(), pos);
@@ -4388,7 +4398,7 @@ fn a_row_of_secondaries_fires_ragged_and_never_through_the_gun_beside_it() {
         gun.reload = 100.;
     }
     let mut volleys = Vec::new();
-    for _ in 0..300 {
+    for _ in 0..900 {
         b.step(1. / 60., &orders);
         let fired = (b.effects.iter())
             .filter(|fx| fx.kind == EffectKind::Muzzle(Battery::Secondary) && fx.age == 0.)
@@ -4797,9 +4807,10 @@ fn the_rest_of_the_salvo_that_sank_her_breaks_her_back_on_its_way_in() {
                 );
             }
         }
-        // Her middle three modules gone: she founders, the sea spread along her.
+        // Her middle module gone: a destroyer founders with any one, and with the sea
+        // amidships she lies level as she goes.
         let r = &mut b.raiders[0];
-        for module in 1..=3 {
+        for module in 2..=2 {
             let (fore, end) = r.ship.design().span(module);
             let left = r.ship.compartments()[module].structure();
             r.ship.strike_hull(0.5 * (fore + end), left);

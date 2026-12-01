@@ -6,7 +6,9 @@
 //! lightly gunned before the heavy ones do.
 use super::EnemyClass;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Weight {
     Light,
     Standard,
@@ -28,6 +30,16 @@ const ROSTER: [[&[Weight]; 3]; super::RUN_ROUNDS] = [
     [&[Heavy, Standard], &[Heavy], &[UltraHeavy, Heavy]],
 ];
 
+/// How much stouter every warship of a round is built than the first round's, by round:
+/// the guns she brings grow round by round, and so must the hulls she meets, or a
+/// well-found ship sweeps the later seas without having to work at it.
+pub const SEASON: [f32; super::RUN_ROUNDS] = [1., 1.4, 1.9, 2.5, 3.2, 4., 4.8];
+
+/// [`SEASON`]'s figure for round `round`, counting from one. Past the last, the last's.
+pub fn season(round: usize) -> f32 {
+    SEASON[round.clamp(1, SEASON.len()) - 1]
+}
+
 impl Weight {
     pub const ALL: [Weight; 4] = [Light, Standard, Heavy, UltraHeavy];
 
@@ -39,6 +51,25 @@ impl Weight {
             Heavy => 3,
             UltraHeavy => 4,
         }
+    }
+    /// How stout a ship of this weight is built, against a light one of her class:
+    /// every module's structure, and her guns and engines a little with it. A light
+    /// ship goes down to a few good hits; a heavy one has to be disabled first and
+    /// finished off once there is time for her. Each class's hull was laid down for its
+    /// [`Weight::stock`], so a light battleship is half the stock one.
+    pub fn hull(self) -> f32 {
+        match self {
+            Light => 1.,
+            Standard => 1.4,
+            Heavy => 2.,
+            UltraHeavy => 2.8,
+        }
+    }
+    /// The plate along her belt, for a class that comes in weights: a heavy destroyer or
+    /// cruiser hangs six inches of it, which a light gun only wears at.
+    pub fn belt(self, class: EnemyClass) -> Option<shipvivor_artillery::ArmorGrade> {
+        (matches!(class, EnemyClass::Destroyer | EnemyClass::Cruiser) && self >= Heavy)
+            .then_some(shipvivor_artillery::ArmorGrade::Reinforced)
     }
     /// The word before her class's name, if any.
     pub fn prefix(self) -> Option<&'static str> {
@@ -77,6 +108,21 @@ impl Weight {
         let barrels: u8 = weights.iter().map(|w| w.barrels()).sum();
         f32::from(barrels) / weights.len() as f32
     }
+    /// How much stouter than her class's stock hull a ship of `class` is built on
+    /// average in round `round`'s roster, counting from one: her weight's
+    /// [`Weight::hull`] times the round's [`season`]. Merchants and bosses are as built.
+    pub fn mean_hull(class: EnemyClass, round: usize) -> f32 {
+        if class.is_merchant() || class.is_boss() {
+            return 1.;
+        }
+        let weight = Self::row(class).map_or(1., |row| {
+            let weights = ROSTER[round.clamp(1, ROSTER.len()) - 1][row];
+            weights.iter().map(|w| w.hull()).sum::<f32>()
+                / weights.len() as f32
+                / Self::stock(class).hull()
+        });
+        weight * season(round)
+    }
     /// Where `class` stands in a roster's row, if she comes in weights.
     pub(super) fn row(class: EnemyClass) -> Option<usize> {
         match class {
@@ -102,6 +148,10 @@ impl Muster {
             round: round.clamp(1, ROSTER.len()),
             drawn: [0; 3],
         }
+    }
+    /// The round of the run whose roster this is, counting from one.
+    pub fn round(&self) -> usize {
+        self.round
     }
     /// The weight of the next ship of `class` in these waters.
     pub fn draw(&mut self, class: EnemyClass) -> Weight {
@@ -170,6 +220,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn heavier_ships_and_later_rounds_are_built_stouter() {
+        for pair in SEASON.windows(2) {
+            assert!(pair[1] > pair[0]);
+        }
+        for pair in Weight::ALL.windows(2) {
+            assert!(pair[1].hull() > pair[0].hull());
+        }
+        let body = Body {
+            id: 1,
+            pos: glam::Vec2::ZERO,
+            heading: 0.,
+        };
+        let built = |class: EnemyClass, weight: Weight, round: usize| {
+            let mut ship = Raider::new(body, class);
+            ship.muster(weight, round);
+            ship.hull()
+        };
+        // A heavy destroyer of the fifth round against a light one of the first.
+        let ratio = built(Destroyer, Heavy, 5) / built(Destroyer, Light, 1);
+        assert!((ratio - Heavy.hull() * season(5)).abs() < 0.01, "{ratio}");
+        // A class's own hull is laid down for her stock weight.
+        let stock = Raider::new(body, Battleship).hull();
+        assert!((built(Battleship, Heavy, 1) - stock).abs() < 0.01);
+        assert!(built(Battleship, Light, 1) < 0.6 * stock);
+        // Merchants are built as they always were, whatever the round.
+        assert_eq!(
+            built(Freighter, Standard, 7),
+            Raider::new(body, Freighter).hull()
+        );
+        // A heavy destroyer or cruiser hangs a heavier belt.
+        let mut heavy = Raider::new(body, Cruiser);
+        heavy.muster(Heavy, 3);
+        assert!(heavy.belt().inches() > Raider::new(body, Cruiser).belt().inches());
     }
 
     use crate::{Battle, Body, Chart, HarbourSite, Raider};

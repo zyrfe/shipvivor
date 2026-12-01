@@ -189,14 +189,14 @@ impl Raider {
         if self.screened() {
             self.class.turret_plate()
         } else if self.plate.strakes.iter().any(Strake::on) {
-            let (belt, strake) = (self.class.belt(), self.class.strake_plate());
+            let (belt, strake) = (self.belt(), self.class.strake_plate());
             if belt.inches() > strake.inches() {
                 belt
             } else {
                 strake
             }
         } else {
-            self.class.belt()
+            self.belt()
         }
     }
     /// The strakes along her sides, in [`EnemyClass::strake_station`] order.
@@ -227,6 +227,10 @@ impl Raider {
 }
 
 impl Plating {
+    /// Her belt rehung in `grade`, on a ship built up before she is hit.
+    pub(super) fn rebelt(&mut self, grade: ArmorGrade) {
+        self.belt = ArmorPanel::new(grade, 88, 4);
+    }
     /// Every strake hung `factor` times as stout, on a ship built up before she is hit.
     pub(super) fn harden(&mut self, factor: f32) {
         for strake in &mut self.strakes {

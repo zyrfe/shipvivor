@@ -183,6 +183,9 @@ pub enum DockJob {
         module: DockModule,
     },
     Fitting(Card),
+    /// Test mode: fit a card as a level-up hand would deal it, free of yard points and
+    /// counted against par's fittings instead. See [`Run::dealt`].
+    Deal(Card),
     /// Rebuild her hull as the next class up: a heavy cruiser's, then a battleship's,
     /// then a heavy battleship's.
     WidenBeam,
@@ -707,6 +710,7 @@ impl DockJob {
             Self::Fitting(Card::IceBreakingForefoot) => FOREFOOT_PRICE,
             Self::Fitting(Card::CuttingRam) => CUTTING_RAM_PRICE,
             Self::Fitting(_) => 2,
+            Self::Deal(_) => 0,
         }
     }
     pub fn fits(self, run: &Run) -> bool {
@@ -968,6 +972,16 @@ impl Run {
                     return None;
                 }
             }
+            // Only test mode picks its cards, and only those a hand can deal.
+            DockJob::Deal(card) => {
+                if !self.exercise
+                    || card.rarity().is_none()
+                    || !self.fittings.can_fit(card)
+                    || !self.has_room(card)
+                {
+                    return None;
+                }
+            }
             DockJob::Move { from, to } => {
                 let midships = 1..design.modules().len() - 1;
                 if from == to || !midships.contains(&from) || !midships.contains(&to) {
@@ -1046,7 +1060,7 @@ impl Run {
             return self.fittings;
         };
         let mut fit = self.fittings;
-        if let DockJob::Fitting(card) = job {
+        if let DockJob::Fitting(card) | DockJob::Deal(card) = job {
             fit = fit.with(card);
         }
         let beam = if job == DockJob::WidenBeam {
@@ -1122,6 +1136,9 @@ impl Run {
             self.points -= price;
         }
         self.spent = self.spent.saturating_add(price);
+        if let DockJob::Deal(_) = job {
+            self.dealt = self.dealt.saturating_add(1);
+        }
         true
     }
 }

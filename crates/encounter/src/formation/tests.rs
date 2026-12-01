@@ -94,7 +94,7 @@ fn escorts_take_the_guides_quarters_outward_in_turn_and_never_overlap() {
 #[test]
 fn a_squadron_on_passage_keeps_close_order_at_the_pace_of_its_slowest() {
     let mut b = open_sea();
-    let classes = [Cruiser, Destroyer, Destroyer];
+    let classes = [Battleship, Cruiser, Cruiser];
     let ids = squadron(&mut b, &classes, HER + Vec2::new(2600., 0.), Vec2::NEG_X);
     // Nobody has word of her, so the squadron makes for its patrol ground together.
     let orders = lying_still(HER);
@@ -118,23 +118,70 @@ fn a_squadron_on_passage_keeps_close_order_at_the_pace_of_its_slowest() {
     );
     assert!(ids.iter().all(|&id| !ship(&b, id).has_contact));
     let Some(Order::Guide { pace, ring: None }) = ship(&b, ids[0]).order else {
-        panic!("the cruiser leads, in close order");
+        panic!("the battleship leads, in close order");
     };
-    assert!((pace - SQUADRON_PACE).abs() < 1e-4);
-    // A patrol boat holds a destroyer back to her own pace.
-    let mut slow = open_sea();
-    let pair = squadron(
-        &mut slow,
-        &[Destroyer, Patrol],
+    // Coming on, the line keeps the pace of its slowest heavy ship.
+    let slowest = classes
+        .iter()
+        .map(|c| c.profile().speed())
+        .fold(f32::INFINITY, f32::min);
+    let expected = APPROACH_PACE * slowest / Battleship.profile().speed();
+    assert!((pace - expected.min(1.)).abs() < 1e-4, "{pace}");
+}
+
+#[test]
+fn the_heaviest_ship_hoists_the_flag_and_is_built_to_carry_it() {
+    let mut b = open_sea();
+    let ids = squadron(
+        &mut b,
+        &[Cruiser, Destroyer, Destroyer],
         HER + Vec2::X * 3000.,
         Vec2::X,
     );
-    slow.step(0.1, &orders);
-    let Some(Order::Guide { pace, .. }) = ship(&slow, pair[0]).order else {
-        panic!("the destroyer leads");
-    };
-    let expected = SQUADRON_PACE * Patrol.profile().speed() / Destroyer.profile().speed();
-    assert!((pace - expected).abs() < 1e-4, "{pace}");
+    assert!(ship(&b, ids[0]).flies_flag());
+    assert!(ids[1..].iter().all(|&id| !ship(&b, id).flies_flag()));
+    let mut sister = Raider::new(ship(&b, ids[0]).body, Cruiser);
+    sister.reweigh(ship(&b, ids[0]).weight());
+    let ratio = ship(&b, ids[0]).hull() / sister.hull();
+    assert!((ratio - crate::fleet::FLAG_HULL).abs() < 0.01, "{ratio}");
+}
+
+#[test]
+fn coming_on_the_light_ships_screen_the_line_from_her() {
+    let mut b = open_sea();
+    let ids = squadron(
+        &mut b,
+        &[Cruiser, Cruiser, Destroyer, Destroyer, Frigate],
+        HER + Vec2::X * 3200.,
+        Vec2::NEG_X,
+    );
+    let orders = lying_still(HER);
+    for r in &mut b.raiders {
+        r.has_contact = true;
+        r.last_sighting = Some(HER);
+    }
+    // The destroyers have only a knot or two in hand on the cruisers, so it takes them
+    // a couple of minutes to draw ahead.
+    for _ in 0..1500 {
+        b.step(0.1, &orders);
+    }
+    assert!(b.squadrons().all(|(_, deployed)| !deployed));
+    let off = |id: u64| ship(&b, id).body.pos.distance(HER);
+    // The destroyers lie between her and the cruisers, the frigate astern of them.
+    for &screen in &ids[2..4] {
+        assert!(
+            off(screen) + 60. < off(ids[0]),
+            "{} {}",
+            off(screen),
+            off(ids[0])
+        );
+    }
+    assert!(
+        off(ids[4]) > off(ids[0]) + 30.,
+        "{} {}",
+        off(ids[4]),
+        off(ids[0])
+    );
 }
 
 #[test]
@@ -143,6 +190,13 @@ fn in_reach_of_her_a_squadron_fans_out_into_a_line_of_battle_broadside_on() {
     let classes = [Battleship, Cruiser, Cruiser, Destroyer, Destroyer];
     let ids = squadron(&mut b, &classes, HER + Vec2::X * 760., Vec2::NEG_X);
     let orders = lying_still(HER);
+    // Light quick deck guns, a round a second, that worry the destroyers without
+    // crippling one short of her station: the stock guns' heavy rounds would.
+    b.fit_secondaries(shipvivor_artillery::Secondaries {
+        damage: 1,
+        reload: 0.82,
+        ..shipvivor_artillery::Secondaries::STOCK
+    });
     for _ in 0..2400 {
         b.step(0.1, &orders);
     }
@@ -151,33 +205,51 @@ fn in_reach_of_her_a_squadron_fans_out_into_a_line_of_battle_broadside_on() {
         let off = ship(&b, id).body.pos - HER;
         off.y.atan2(off.x)
     };
-    // The guide wheels about her at her fighting range, and the rest at theirs.
-    for &id in &ids {
+    // The guide wheels about her at her fighting range, and the line at theirs. The
+    // destroyers press in closer on the wings, inside her secondaries' reach, and may
+    // not live to be counted.
+    assert!(ids[..3].iter().all(|&id| b.ship(id).is_some()));
+    let afloat: Vec<u64> = ids
+        .iter()
+        .copied()
+        .filter(|&id| b.ship(id).is_some())
+        .collect();
+    for &id in &afloat {
         let r = ship(&b, id);
         let range = r.body.pos.distance(HER);
-        let own = line_range(r.class);
+        let (own, most) = if role(r.class) == Role::Wing {
+            (PRESS * r.class.profile().range(), 1.45)
+        } else {
+            (line_range(r.class), 1.3)
+        };
         assert!(
-            (own * 0.75..own * 1.3).contains(&range),
-            "{:?} at {range:.0} m, her line lies at {own:.0} m",
+            (own * 0.75..own * most).contains(&range),
+            "{:?} at {range:.0} m, her station lies at {own:.0} m",
             r.class
         );
     }
     // The line spreads across her bearing, the destroyers out on the wings.
     let guide = bearing(ids[0]);
     let turn = |angle: f32| (angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
-    let spread: Vec<f32> = ids.iter().map(|&id| turn(bearing(id) - guide)).collect();
+    let spread: Vec<f32> = ids[..3]
+        .iter()
+        .map(|&id| turn(bearing(id) - guide))
+        .collect();
     let (least, most) = spread
         .iter()
         .fold((f32::MAX, f32::MIN), |(lo, hi), &a| (lo.min(a), hi.max(a)));
     assert!(
-        most - least > 0.6,
+        most - least > 0.5,
         "the line spans only {:.2} rad",
         most - least
     );
-    let wide = |id: u64| (bearing(id) - guide).sin().abs();
-    assert!(wide(ids[3]) > wide(ids[1]) && wide(ids[4]) > wide(ids[2]));
+    // The wings swing round onto her quarters, far wider than the line.
+    let wide = |id: u64| (bearing(id) - guide).cos();
+    for &wing in afloat.iter().filter(|&&id| id == ids[3] || id == ids[4]) {
+        assert!(wide(wing) < 0.5 && wide(wing) < wide(ids[1]).min(wide(ids[2])));
+    }
     // Each lies broadside on to her, not bows on.
-    for &id in &ids {
+    for &id in &afloat {
         let r = ship(&b, id);
         let towards = (HER - r.body.pos).normalize();
         assert!(
@@ -217,11 +289,11 @@ fn a_squadron_weighs_as_one_and_shares_what_any_ship_of_it_sees() {
 }
 
 #[test]
-fn the_next_heaviest_takes_the_lead_and_a_squadron_of_one_sails_alone() {
+fn a_squadron_covers_its_flagship_adrift_and_scatters_once_she_is_sunk() {
     let mut b = open_sea();
     let ids = squadron(
         &mut b,
-        &[Battleship, Cruiser, Destroyer],
+        &[Cruiser, Destroyer, Destroyer],
         HER + Vec2::X * 3000.,
         Vec2::X,
     );
@@ -229,14 +301,57 @@ fn the_next_heaviest_takes_the_lead_and_a_squadron_of_one_sails_alone() {
     b.step(0.1, &orders);
     assert!(matches!(ship(&b, ids[0]).order, Some(Order::Guide { .. })));
     assert!(matches!(ship(&b, ids[1]).order, Some(Order::Keep(_))));
+    // Her engine knocked out, she is adrift: the destroyers close round her, between her
+    // and the ship.
+    let flagship = b.raiders.iter_mut().find(|r| r.body.id == ids[0]).unwrap();
+    let engine = (0..flagship.ship.compartments().len())
+        .find(|&m| {
+            flagship.ship.design().modules()[m]
+                .fit
+                .contains(&shipvivor_shipyard::Component::Engine)
+        })
+        .unwrap();
+    let (fore, end) = flagship.ship.design().span(engine);
+    let left = flagship.ship.compartments()[engine].structure();
+    flagship.ship.strike_hull(0.5 * (fore + end), 0.7 * left);
+    flagship.sync();
+    assert!(flagship.is_disabled() && flagship.afloat());
+    b.step(0.1, &orders);
+    let at = ship(&b, ids[0]).body.pos;
+    let toward = (HER - at).normalize();
+    for &id in &ids[1..] {
+        let Some(Order::Keep(station)) = ship(&b, id).order else {
+            panic!("the destroyers cover her");
+        };
+        assert!((station.at - at).dot(toward) > 40., "{:?}", station.at - at);
+    }
+    // Once she is sunk, every ship sails for herself.
     b.raiders.retain(|r| r.body.id != ids[0]);
     b.step(0.1, &orders);
-    assert!(matches!(ship(&b, ids[1]).order, Some(Order::Guide { .. })));
-    assert!(matches!(ship(&b, ids[2]).order, Some(Order::Keep(_))));
-    b.raiders.retain(|r| r.body.id != ids[1]);
-    b.step(0.1, &orders);
-    assert!(ship(&b, ids[2]).order.is_none());
+    assert!(ids[1..].iter().all(|&id| ship(&b, id).order.is_none()));
     assert_eq!(b.squadrons().count(), 0);
+}
+
+#[test]
+fn a_ship_off_the_slips_joins_the_nearest_flotilla_under_its_flag() {
+    let mut b = open_sea();
+    let ids = squadron(
+        &mut b,
+        &[Cruiser, Destroyer],
+        HER + Vec2::X * 3000.,
+        Vec2::X,
+    );
+    let near = HER + Vec2::new(3000., 600.);
+    b.spawn(Destroyer, near, near + Vec2::X);
+    b.join_flotilla(b.serial);
+    let far = HER + Vec2::new(3000., 2500.);
+    b.spawn(Destroyer, far, far + Vec2::X);
+    b.join_flotilla(b.serial);
+    b.step(0.1, &lying_still(HER));
+    let (ships, _) = b.squadrons().next().unwrap();
+    assert_eq!(ships.len(), 3);
+    assert!(ships.contains(&ids[0]) && ships.contains(&(b.serial - 1)));
+    assert!(ship(&b, b.serial).order.is_none());
 }
 
 #[test]

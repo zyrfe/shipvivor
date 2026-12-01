@@ -103,6 +103,15 @@ pub(super) fn list() -> Value {
             &["class"]
         ),
         tool(
+            "boss",
+            "Put a boss to sea: a capital ship refitted with telegraphed special attacks (lance, mortars, mines, tesla, ice, whirlpool, oil, siege gun, searchlight, bombers) and three phases she can't be burst through. 1300 m ahead of Breakwater without a place.",
+            place(json!({ "kind": {
+                "type": "string",
+                "enum": shipvivor_encounter::BossKind::ALL.iter().map(|k| k.key()).chain(["random"]).collect::<Vec<_>>(),
+            } })),
+            &["kind"]
+        ),
+        tool(
             "move",
             "Move an enemy ship, with no way on. A ship at anchor weighs and sails.",
             place(json!({ "id": id })),
@@ -205,6 +214,7 @@ pub(super) fn run(
         "resume" => resume(world),
         "step" => return step(world, args, reply),
         "spawn" => spawn(world, args),
+        "boss" => boss(world, args),
         "move" => move_ship(world, args),
         "remove" => remove(world, args),
         "replace" => replace(world, args),
@@ -599,6 +609,24 @@ fn spawn(world: &mut World, args: &Value) -> Reply {
     let line = ship_line(battle.ship(id).expect("just placed"), from);
     note(world, format!("placed {line}"));
     Ok(text(format!("Placed {line}")))
+}
+
+fn boss(world: &mut World, args: &Value) -> Reply {
+    editable(world)?;
+    let wanted = args["kind"].as_str().ok_or("give a kind")?;
+    let seed = world.resource::<crate::state::Campaign>().seed ^ world.resource::<Encounter>().at_sea().to_bits() as u64;
+    let kind = shipvivor_encounter::BossKind::parse(wanted, seed)
+        .ok_or_else(|| format!("there is no boss {wanted:?}"))?;
+    let helm = world.resource::<PlayerHelm>();
+    let at = place(args, helm)?
+        .unwrap_or_else(|| helm.position + shipvivor_compass::direction(helm.heading) * 1300.);
+    let facing = heading_arg(args).unwrap_or_else(|| heading(helm.position - at));
+    let from = helm.position;
+    let mut battle = world.resource_mut::<Encounter>();
+    let id = battle.dev_boss(kind, at, facing, from)?;
+    let line = ship_line(battle.ship(id).expect("just placed"), from);
+    note(world, format!("boss {} {line}", kind.key()));
+    Ok(text(format!("Put {} to sea: {line}", kind.name())))
 }
 
 fn move_ship(world: &mut World, args: &Value) -> Reply {

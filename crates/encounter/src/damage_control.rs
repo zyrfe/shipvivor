@@ -11,6 +11,12 @@ pub(super) struct ShipFire {
     losses: usize,
     age: Option<f32>,
 }
+impl ShipFire {
+    /// Put out, as an escort alongside does with her hoses.
+    pub(super) fn put_out(&mut self) {
+        self.age = None;
+    }
+}
 
 impl Battle {
     /// Count separate ships whose working batteries have a clear damaging shot.

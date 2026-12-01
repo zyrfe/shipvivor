@@ -301,7 +301,7 @@ pub(crate) fn animate(
                 // A raider's flag streams with the wind over her deck, her own way included,
                 // and turns with her hull.
                 let way = match actor.1 {
-                    super::Shape::Ship(_) => battle
+                    super::Shape::Ship(_) | super::Shape::Command(_) => battle
                         .raiders()
                         .iter()
                         .find(|r| r.body.id == actor.0)

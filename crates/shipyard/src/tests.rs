@@ -448,7 +448,10 @@ fn breakwater_founders_with_four_of_her_six_modules_wrecked() {
     assert!(ship.afloat());
     assert_eq!(ship.flooding(), (2, 4));
     assert!(!ship.in_peril());
-    assert_eq!(Ship::new(Design::battleship()).flooding(), (0, 3));
+    assert_eq!(
+        Ship::new(Design::battleship()).flooding(),
+        (0, usize::from(Design::BATTLESHIP_BUOYANCY))
+    );
     assert_eq!(Ship::new(Design::patrol_boat()).flooding(), (0, 1));
     assert!(
         near(ship.propulsion(), 1. - 1.8 * 10. / 30.),
@@ -484,16 +487,13 @@ fn a_citadel_ship_shrugs_off_wrecked_ends_and_dies_by_her_vitals() {
     let drag = 1. - 1.8 * ship.water_aboard();
     assert!(near(ship.propulsion(), 0.5 * drag) && drag > 0.4, "{drag}");
     assert_eq!(ship.strike_hull(25., 12.), [Loss::Wrecked(3)]);
+    assert!(ship.afloat(), "one citadel module wrecked of the two that sink her");
+    // A second wrecked citadel module is more than her spare buoyancy can carry.
     assert_eq!(
         ship.strike_hull(32., 22.),
-        [Loss::Knocked(aft), Loss::Wrecked(4)]
+        [Loss::Knocked(aft), Loss::Wrecked(4), Loss::Foundered]
     );
-    assert!(ship.afloat() && ship.propulsion() == 0.);
-    // The third of her five citadel modules is more than she can lose.
-    assert_eq!(
-        ship.strike_hull(18., 22.),
-        [Loss::Wrecked(2), Loss::Foundered]
-    );
+    assert!(!ship.afloat() && ship.propulsion() == 0.);
 }
 
 #[test]
@@ -972,8 +972,12 @@ fn double_turrets_stand_abreast_and_train_round_their_own_side_to_bow_and_stern(
 }
 
 /// The enemy's destroyer, and the middle of each of her five modules, bow to stern.
+/// A destroyer that sinks by wrecked length, as a merchant does, so the founder tests
+/// can wreck more than the one compartment that sinks a stock destroyer.
 fn destroyer() -> (Ship, Vec<f32>) {
-    let ship = Ship::new(Design::destroyer());
+    let mut design = Design::destroyer();
+    design.sinks_after = 0;
+    let ship = Ship::new(design);
     let middles = (0..5)
         .map(|m| {
             let (fore, end) = ship.design().span(m);
@@ -1063,10 +1067,29 @@ fn holed_along_her_middle_she_rolls_over_onto_the_side_that_took_it() {
 }
 
 #[test]
+fn a_lesser_warship_founders_with_one_compartment_wrecked_a_battleship_with_two() {
+    for (design, holds) in [
+        (Design::destroyer(), 1),
+        (Design::battleship(), usize::from(Design::BATTLESHIP_BUOYANCY)),
+    ] {
+        let mut ship = Ship::new(design);
+        let vitals: Vec<usize> = ship.design().vitals().collect();
+        for (n, &module) in vitals.iter().take(holds).enumerate() {
+            assert!(ship.afloat(), "sank with {n} wrecked");
+            let (fore, end) = ship.design().span(module);
+            let left = ship.compartments()[module].structure();
+            ship.strike_hull(0.5 * (fore + end), left);
+            ship.tend(5.);
+        }
+        assert!(!ship.afloat(), "afloat with {holds} wrecked");
+    }
+}
+
+#[test]
 fn a_magazine_that_sinks_her_breaks_her_in_two_there() {
     let mut ship = Ship::new(Design::battleship());
-    // Her engine rooms gone: two of the five modules of her citadel.
-    for module in 3..=4 {
+    // One engine room gone: one of the two wrecked compartments that sink a battleship.
+    for module in 4..=4 {
         let (fore, end) = ship.design().span(module);
         let left = ship.compartments()[module].structure();
         ship.strike_hull(0.5 * (fore + end), left);

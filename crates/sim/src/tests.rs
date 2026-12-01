@@ -69,9 +69,11 @@ fn each_round_builds_to_its_boss_and_a_tough_passage_comes_sooner_and_pays_more(
         if round == 0 {
             assert!(moderate < tough, "round 1: {pay:?}");
         } else {
+            // About three quarters by stars, clock and bases alone since the cut of
+            // 2026-11-30; her cargo, the same either way, brings it to four fifths.
             let share = f32::from(moderate) / f32::from(tough);
             assert!(
-                (0.78..=0.82).contains(&share),
+                (0.7..=0.82).contains(&share),
                 "round {}: {pay:?}",
                 round + 1
             );

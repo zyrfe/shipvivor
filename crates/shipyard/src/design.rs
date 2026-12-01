@@ -450,6 +450,12 @@ pub struct Design {
     pub reserve: f32,
     /// She founders once this share of her vital length is wrecked.
     pub sinks_at: f32,
+    /// She founders once this many of her vital compartments are wrecked, whatever their
+    /// length, in place of [`Design::sinks_at`]; none keeps to the length. A lesser
+    /// warship goes down when any one gives out; a battleship's surplus buoyancy carries
+    /// her through the first.
+    #[serde(default)]
+    pub sinks_after: u8,
     beam_factor: f32,
     /// Pumping, as a multiple of a stock crew's. Better pumps clear water faster.
     pumps: f32,
@@ -513,6 +519,7 @@ impl Design {
             auxiliary_drive: false,
             reserve: 20.,
             sinks_at: 0.5,
+            sinks_after: 0,
             beam_factor: 1.,
             pumps: 1.,
             leaks: false,
@@ -720,6 +727,17 @@ impl Design {
     }
 
     /// The modules whose loss sinks the ship: the citadel, or the whole of a light hull.
+    /// Whether wrecking `count` of her vital compartments, `wrecked` metres of her
+    /// `whole` vital length between them, sends her down.
+    pub(crate) fn sunk_by(&self, count: usize, wrecked: f32, whole: f32) -> bool {
+        if self.sinks_after > 0 {
+            count >= usize::from(self.sinks_after).min(self.vitals().count())
+        } else {
+            // Module lengths are scaled, so allow for rounding in the comparison.
+            wrecked >= self.sinks_at * whole - 1e-3
+        }
+    }
+
     pub(crate) fn vitals(&self) -> RangeInclusive<usize> {
         self.citadel_span().unwrap_or(0..=self.modules.len() - 1)
     }

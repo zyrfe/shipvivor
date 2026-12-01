@@ -25,6 +25,12 @@ pub use fleet::{
     FUELLED_SPEED, Profile, Raider,
 };
 mod magazine;
+mod boss;
+pub use boss::{
+    Attack as BossAttack, BossKind, PHASES as BOSS_PHASES, LANCE_HALF, LANCE_REACH, LanceStage, Mark as BossMark,
+    MarkShape as BossMarkShape, Rig as BossRig, Strike as BossStrike, StrikeKind as BossStrikeKind,
+    Tint as BossTint, Zone as BossZone, ZoneKind as BossZoneKind,
+};
 mod mines;
 pub use mines::{Mine, MINE_RADIUS};
 pub use magazine::{MAGAZINE_BLAST, MagazineBlast, blast_share};
@@ -33,12 +39,12 @@ pub use oil::{BURN_TIME, SLICK_SPREAD, SLICK_START, Slick};
 mod pall;
 pub use pall::{SOOT_LIFE, SOOT_SIZE, Soot, blindness, smoke_between};
 mod weight;
-pub use weight::Weight;
+pub use weight::{SEASON, Weight, season};
 mod damage_control;
 mod doctrine;
 pub use doctrine::{Doctrine, RUN_ROUNDS, Surprise};
 mod formation;
-pub use formation::{DEPLOY, LINE_RANGE, SQUADRON_PACE, close_order, line_range};
+pub use formation::{DEPLOY, Scatter, LINE_RANGE, SQUADRON_PACE, close_order, line_range};
 mod flak;
 pub use flak::{AaMount, Airframe, BURST_RADIUS};
 mod industrial;
@@ -313,6 +319,8 @@ pub struct Events {
     pub jolt: f32,
     /// Fuel trucks blown up on an airfield this tick.
     pub vehicles: u16,
+    /// A boss changed phase this tick, into this one.
+    pub boss_phase: Option<u8>,
 }
 /// Range ahead and offset to starboard of the patrol screen when a classic sector opens.
 /// The destroyers lie abeam, where their shells land amidships on the engine room, so they
@@ -551,6 +559,9 @@ pub struct Battle {
     surprise: Option<Surprise>,
     /// The ships that sail as one, each led by her heaviest.
     squadrons: Vec<formation::Squadron>,
+    /// Every squadron whose flagship has gone down and which has scattered, in order.
+    #[serde(default)]
+    scattered: Vec<formation::Scatter>,
     /// How hard every enemy blow lands on her, as a share of its own weight, and the
     /// fraction of a hull point carried over to the next (see [`Battle::with_pressure`]).
     pressure: f32,
@@ -660,6 +671,9 @@ pub struct Battle {
     wind: Vec2,
     /// Hull points of burning Breakwater has taken short of a whole one.
     scorch: f32,
+    /// The bosses' refits, and everything they have put on the sea: see `boss`.
+    #[serde(default)]
+    rigs: boss::Rigs,
 }
 fn body(serial: &mut u64, pos: Vec2, heading: f32) -> Body {
     *serial += 1;
@@ -733,6 +747,7 @@ impl Battle {
             doctrine: Doctrine::Mixed,
             surprise: None,
             squadrons: Vec::new(),
+            scattered: Vec::new(),
             pressure: 1.,
             pressure_carry: 0.,
             muster: None,
@@ -829,6 +844,7 @@ impl Battle {
             soot_drawn: 0,
             wind: pall::BREEZE,
             scorch: 0.,
+            rigs: boss::Rigs::default(),
         };
         let works: Vec<u8> = chart.harbours.iter().map(|site| site.works).collect();
         b.site_airfields(&works);
@@ -943,7 +959,7 @@ impl Battle {
         let mut muster = weight::Muster::of_round(round);
         for raider in &mut self.raiders {
             if !raider.class.is_boss() {
-                raider.reweigh(muster.draw(raider.class));
+                raider.muster(muster.draw(raider.class), muster.round());
             }
         }
         self.muster = Some(muster);
@@ -1230,6 +1246,10 @@ impl Battle {
         self.surprise.is_some_and(|s| self.place(base) == s.place)
     }
     /// Each squadron afloat: its ships' ids, and whether it is in line of battle.
+    /// Every squadron that has scattered with its flagship sunk, the earliest first.
+    pub fn scattered(&self) -> &[formation::Scatter] {
+        &self.scattered
+    }
     pub fn squadrons(&self) -> impl Iterator<Item = (&[u64], bool)> {
         (self.squadrons.iter()).map(|squadron| (squadron.ships(), squadron.deployed()))
     }
@@ -1741,6 +1761,8 @@ impl Battle {
             // She goes out on whatever fuel and shell the supply ships brought in.
             let (fuel, shell) = self.ports[index].issue();
             self.raiders.last_mut().unwrap().supply(fuel, shell);
+            // She joins the nearest flotilla still under its flag.
+            self.join_flotilla(self.serial);
             self.next_dock = (index + 1) % self.ports.len();
             return;
         }
@@ -1749,7 +1771,7 @@ impl Battle {
     fn spawn(&mut self, class: EnemyClass, pos: Vec2, facing: Vec2) {
         let mut raider = Raider::new(body(&mut self.serial, pos, bearing(facing - pos)), class);
         if let Some(muster) = &mut self.muster {
-            raider.reweigh(muster.draw(class));
+            raider.muster(muster.draw(class), muster.round());
         }
         self.raiders.push(raider);
     }
@@ -1797,6 +1819,7 @@ impl Battle {
             .and_then(|(outcome, left)| (left > dt).then_some((outcome, left - dt)));
         self.advance_effects(dt);
         self.drift_ice(dt, orders.player);
+        self.guard_bosses();
         self.at_sea += dt;
         let raids = self.at_sea + self.escalation;
         let tier = RAID_TIERS.iter().filter(|&&t| raids >= t).count();
@@ -1889,6 +1912,7 @@ impl Battle {
                 &mut self.serial,
             );
         }
+        self.work_bosses(dt, orders, way, &mut events);
         self.work_mines(dt, orders, &mut events);
         self.resolve_contacts(orders, &mut events);
         self.ice_contacts(orders, &mut events);
@@ -2113,6 +2137,7 @@ impl Battle {
         }
         self.leak_oil(dt, &spilt);
         self.cook_off(dt);
+        self.hold_gates(&mut events);
         let mut index = 0;
         while index < self.raiders.len() {
             if self.raiders[index].afloat() {

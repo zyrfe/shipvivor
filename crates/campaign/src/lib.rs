@@ -575,9 +575,10 @@ pub const STAR_POINTS: u16 = 2;
 /// or a harder one.
 pub const TOUGH_OPENING_STAR_POINTS: u16 = 3;
 /// Yard points for each star of a moderate passage and of a tough one. With every
-/// star, the clock's star's worth and a point a base, a moderate passage pays about
-/// four fifths of what a tough one of the same round does.
-pub const GRADE_STAR_POINTS: [u16; 2] = [3, 4];
+/// star, the clock's star's worth, a point a base and her cargo, a moderate passage
+/// pays about four fifths of what a tough one of the same round does. Cut by a point
+/// each on 2026-11-30: a well-found ship outgrew the seas too quickly.
+pub const GRADE_STAR_POINTS: [u16; 2] = [2, 3];
 /// Yard points for each enemy yard whose gantry comes down on a leg.
 pub const YARD_POINTS: u16 = 1;
 /// How many times over a punishing passage's bases moor their squadrons and launch
@@ -1034,8 +1035,8 @@ const DECK_BORE_STEP: f32 = 0.5;
 const DECK_BORE_MOST: f32 = 3.;
 /// A size of secondary gunhouse: its bore in inches, the damage a hit does, the seconds
 /// between its rounds and the metres out to which its crew engages. Each is a twin, and
-/// lies between the deck guns and the main battery: a main turret of the same bore does
-/// less a hit and loads more slowly, but reaches far farther.
+/// lies between the deck guns and the main battery: it loads at about the pace of a main
+/// turret of the same bore and does more a hit, but a main turret reaches far farther.
 struct Gunhouse {
     bore: u16,
     damage: u16,
@@ -1047,20 +1048,20 @@ struct Gunhouse {
 const GUNHOUSES: [Gunhouse; 3] = [
     Gunhouse {
         bore: 4,
-        damage: 3,
-        reload: 1.6,
+        damage: 5,
+        reload: 2.8,
         reach: 340.,
     },
     Gunhouse {
         bore: 6,
-        damage: 5,
-        reload: 2.4,
+        damage: 9,
+        reload: 4.2,
         reach: 500.,
     },
     Gunhouse {
         bore: 8,
-        damage: 8,
-        reload: 3.4,
+        damage: 14,
+        reload: 5.9,
         reach: 660.,
     },
 ];
@@ -1651,6 +1652,10 @@ pub struct Run {
     /// Test mode: one sea sailed on its own from a yard that charges nothing. See
     /// [`Run::exercise`].
     exercise: bool,
+    /// Test mode: cards picked in the yard as level-up hands would deal them. See
+    /// [`DockJob::Deal`].
+    #[serde(default)]
+    dealt: u16,
     /// The scope shows where to lay the guns on a moving ship: a mark where she will be
     /// when a round gets there. On from the start for now; a character card is to grant it.
     pub lead_sight: bool,
@@ -1689,6 +1694,7 @@ impl Default for Run {
             survived: false,
             spent: 0,
             exercise: false,
+            dealt: 0,
             lead_sight: true,
             captain: None,
             luck_draws: 0,
@@ -1759,6 +1765,69 @@ impl Run {
         self.survived = false;
         self.elapsed = 0.;
         self.phase = Phase::Drydock(LegEnd::BasesDestroyed);
+    }
+    /// Test mode: the ship as the yard has built her, to keep and fit out again later.
+    pub fn preset(&self) -> Preset {
+        Preset {
+            hull: self.hull,
+            design: self.ship.design().as_ref().clone(),
+            fittings: self.fittings,
+            spent: self.spent,
+            dealt: self.dealt,
+        }
+    }
+    /// Test mode: cards picked in the yard as level-up hands would deal them, to set
+    /// beside par's fittings.
+    pub fn dealt(&self) -> u16 {
+        self.dealt
+    }
+    /// Test mode: rebuild her as a kept preset, sound and fresh from the dock, with the
+    /// work it took counted as spent. `false`, and nothing changed, outside test mode.
+    pub fn fit_preset(&mut self, preset: Preset) -> bool {
+        if !self.exercise {
+            return false;
+        }
+        self.hull = preset.hull;
+        self.ship = Ship::new(preset.design);
+        self.fittings = preset.fittings;
+        self.spent = preset.spent;
+        self.dealt = preset.dealt;
+        true
+    }
+}
+
+/// Test mode: a ship built in the test yard, kept to fit out again: her line, her
+/// design and fittings, and the yard points of work she took.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Preset {
+    pub hull: StartingHull,
+    pub design: Design,
+    pub fittings: Fittings,
+    pub spent: u16,
+    /// Cards picked for her free, as level-up hands would deal them.
+    #[serde(default)]
+    pub dealt: u16,
+}
+impl Preset {
+    /// Her class of hull in her line's name for it: "Light cruiser".
+    pub fn class_name(&self) -> &'static str {
+        self.hull.class_name(self.fittings.beam)
+    }
+    /// Her main turrets.
+    pub fn turrets(&self) -> usize {
+        self.design.gun_stations().len()
+    }
+    /// The widest bore among her main turrets, in inches, or `None` with none.
+    pub fn bore(&self) -> Option<u16> {
+        self.design
+            .gun_stations()
+            .iter()
+            .map(|g| g.gunhouse.bore)
+            .max()
+    }
+    /// Her sections, bow and stern among them.
+    pub fn sections(&self) -> usize {
+        self.design.modules().len()
     }
 }
 
@@ -2590,7 +2659,10 @@ mod tests {
         let fit = full.secondaries();
         // The two she was built with a side and two more, five more damage a hit, and
         // four barrels on every mount.
-        assert_eq!((fit.per_side, fit.damage, fit.barrels), (4, 6, 4));
+        assert_eq!(
+            (fit.per_side, fit.damage, fit.barrels),
+            (4, Secondaries::STOCK.damage + 5, 4)
+        );
         // Five rangefinders at 130 m each over the stock 160 m.
         assert!((fit.range - 810.).abs() < 1e-5);
         // Six ranks of loaders, each adding the same to the rate of fire.
@@ -3124,10 +3196,10 @@ mod tests {
         }
         assert_eq!(Stage::CrownDeep.star_points(Grade::Tough), 0);
         assert!(GRADE_STAR_POINTS[0] < GRADE_STAR_POINTS[1]);
-        assert_eq!(GRADE_STAR_POINTS[1], 2 * STAR_POINTS);
-        // Three stars in a tough passage of the second round pay twelve, and the clock
-        // four more. The same stars in a moderate one pay nine, and the clock three.
-        for (grade, points) in [(Grade::Tough, 16), (Grade::Moderate, 12)] {
+        assert_eq!(GRADE_STAR_POINTS[1], TOUGH_OPENING_STAR_POINTS);
+        // Three stars in a tough passage of the second round pay nine, and the clock
+        // three more. The same stars in a moderate one pay six, and the clock two.
+        for (grade, points) in [(Grade::Tough, 12), (Grade::Moderate, 8)] {
             let mut run = Run {
                 stage: POOLS[1][0],
                 grade,
@@ -3603,5 +3675,64 @@ mod tests {
         );
         run.restage(sea, Grade::Tough, 9, 30);
         assert_eq!((run.stage, run.level), (Stage::IronNarrows, 1));
+    }
+
+    #[test]
+    fn test_mode_picks_cards_free_counts_them_apart_and_takes_them_back() {
+        let mut run = Run::exercise(Stage::BastionCut, Grade::Tough, 7, 36);
+        let mut plan = Plan::draw(&run);
+        let loader = DockJob::Deal(Card::Loader);
+        assert!(plan.order(&mut run, loader, None));
+        assert!(plan.order(&mut run, loader, None));
+        assert_eq!((run.fittings.loader, run.dealt(), run.spent()), (2, 2, 0));
+        // A card only the hull's own line is dealt, and the cruiser's own suppressing fire.
+        assert!(plan.order(&mut run, DockJob::Deal(Card::SuppressingFire), None));
+        assert_eq!(run.dealt(), 3);
+        // Work no hand deals is never picked.
+        let yard_only = Card::ALL.into_iter().find(|c| c.rarity().is_none());
+        if let Some(card) = yard_only {
+            assert!(!DockJob::Deal(card).fits(&run), "{card:?}");
+        }
+        // Taken back, the card comes off the count and off the ship.
+        plan.undo(&mut run, 1);
+        assert_eq!((run.fittings.loader, run.dealt()), (1, 2));
+        // A preset keeps the count.
+        assert_eq!(run.preset().dealt, 2);
+
+        // A run proper is dealt its cards and never picks them.
+        let mut proper = Run::default();
+        proper.clear();
+        assert!(!proper.refit_in_dock(loader));
+        assert_eq!(proper.dealt(), 0);
+    }
+
+    #[test]
+    fn a_test_yard_preset_rebuilds_the_ship_it_kept_and_only_in_test_mode() {
+        let mut built = Run::exercise(Stage::BastionCut, Grade::Tough, 7, 36);
+        let mut plan = Plan::draw(&built);
+        let bay = DockJob::Insert {
+            at: built.default_gap(),
+            module: DockModule::Turret,
+        };
+        assert!(plan.order(&mut built, bay, None));
+        assert!(plan.order(&mut built, DockJob::Fitting(Card::Loader), None));
+        let kept = built.preset();
+        assert_eq!((kept.turrets(), kept.class_name()), (3, "Light cruiser"));
+
+        // Another sea's stock ship takes the kept one's build and what it cost.
+        let mut fresh = Run::exercise(Stage::LanternBay, Grade::Moderate, 9, 12);
+        assert_eq!(fresh.main_turrets(), 2);
+        assert!(fresh.fit_preset(kept.clone()));
+        assert_eq!(
+            (fresh.main_turrets(), fresh.spent(), fresh.fittings),
+            (3, built.spent(), built.fittings)
+        );
+        assert_eq!(fresh.ship.design().sheet(), built.ship.design().sheet());
+        assert_eq!(fresh.stage, Stage::LanternBay, "she stays in her own yard");
+
+        // A run proper is never refitted from a preset.
+        let mut run = Run::default();
+        assert!(!run.fit_preset(kept));
+        assert_eq!(run.main_turrets(), 2);
     }
 }

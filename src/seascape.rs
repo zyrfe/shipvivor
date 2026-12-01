@@ -79,6 +79,8 @@ pub struct Sea {
     chart: Vec4,
     /// The tubes' launch sectors, painted on the water while she lays her torpedoes.
     pub fans: crate::fire_control::Fans,
+    /// The bosses' telegraphs: see `boss_view`.
+    pub marks: crate::boss_view::Marks,
 }
 impl FromWorld for Sea {
     fn from_world(world: &mut World) -> Self {
@@ -116,6 +118,7 @@ impl FromWorld for Sea {
             seconds: 0.,
             stirred: false,
             fans: default(),
+            marks: default(),
         }
     }
 }
@@ -176,6 +179,7 @@ struct Waters {
     sky: u32,
     wakes: Wakes,
     fans: crate::fire_control::Fans,
+    marks: crate::boss_view::Marks,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -556,6 +560,7 @@ pub fn roll(
             sea.tracks.draw(helm.position)
         },
         fans: sea.fans.clone(),
+        marks: sea.marks.clone(),
     };
     // Writing a material also rebinds the patch textures written above.
     for (_, surface) in surfaces.iter_mut() {

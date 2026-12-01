@@ -4147,6 +4147,7 @@ dependencies = [
  "shipvivor-shipyard",
  "shipvivor-sim",
  "tiny-skia",
+ "wgpu",
 ]
 
 [[package]]

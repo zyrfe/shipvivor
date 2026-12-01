@@ -11,7 +11,7 @@ publish = false
 
 # glam must stay on the version bevy_math uses, or `Vec2` stops unifying across crates.
 [workspace.dependencies]
-glam = { version = "0.33", default-features = false, features = ["std", "serde"] }
+glam = { version = "0.33", default-features = false, features = ["std", "serde", "i32"] }
 # Saved runs: every piece of a battle and a run derives these (see `src/save.rs`).
 serde = { version = "1", features = ["derive", "rc"] }
 
@@ -50,6 +50,9 @@ serde.workspace = true
 # A saved run on disk: MessagePack with field names, so a save from an older build
 # fails to read rather than reading wrong.
 rmp-serde = "1.3"
+# The frame timer's timestamp queries (`src/perf.rs`). Same version Bevy renders with, so it
+# adds no build; no features of its own.
+wgpu = { version = "30", default-features = false }
 
 [features]
 default = ["dev-tools", "mcp"]

@@ -90,7 +90,9 @@ pub fn steer(
     let pace = run.fittings.speed_factor() * run.ship.propulsion();
     let design = run.ship.design();
     let speed = design.top_speed() / Helm::FULL_AHEAD;
-    helm.tick_with_handling(rudder, dt, speed * pace, design.turn_rate());
+    // A boss's frozen sea holds her back.
+    let grip = if at_sea { battle.grip(helm.position) } else { 1. };
+    helm.tick_with_handling(rudder, dt, speed * pace * grip, design.turn_rate());
     if at_sea {
         // The current sets her along with the water, whatever her engines are doing.
         let set = battle.current(helm.position) * dt;

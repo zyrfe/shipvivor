@@ -34,6 +34,8 @@ mod mission_hud;
 mod options;
 mod ordnance;
 mod passage;
+mod perf;
+mod presets;
 mod rewind;
 mod save;
 mod scene;
@@ -46,6 +48,7 @@ mod state;
 mod streak;
 mod strike_craft;
 mod bombard;
+mod boss_view;
 mod bulges;
 mod surfaces;
 mod telemetry;
@@ -93,12 +96,14 @@ fn main() {
         .add_plugins(sound::SoundPlugin)
         .add_plugins(snapshot::SnapshotPlugin)
         .add_plugins(telemetry::TelemetryPlugin)
+        .add_plugins(perf::PerfPlugin)
         .add_plugins(save::SavePlugin)
         .add_plugins(teletype::TeletypePlugin)
         .add_plugins(speech::SpeechPlugin)
         .add_plugins(icefield::IcefieldPlugin)
         .add_plugins(gunsmoke::GunsmokePlugin)
         .add_plugins(soot::SootPlugin)
+        .add_plugins(boss_view::BossViewPlugin)
         .add_plugins(battle_view::MainlandPlugin);
     #[cfg(feature = "mcp")]
     app.add_plugins(mcp::McpPlugin);
@@ -402,6 +407,11 @@ impl Voyage<'_, '_> {
         self.guns.torpedo_mode = false;
         self.guns.launch_pending = false;
         self.guns.volley = None;
+        // `SHIPVIVOR_BOSS=<kind>` puts a boss to sea in every patrol, for trying them.
+        #[cfg(feature = "dev-tools")]
+        if patrol {
+            boss_view::dev_boss(&mut self.encounter.0, &self.helm, run.seed);
+        }
         // Crown Deep opens on what is coming for her: the Regent, or the screen she sends
         // on ahead while she holds back over the horizon.
         let raiders = self.encounter.raiders();
@@ -471,6 +481,43 @@ fn apply_action(
             run.mode = Mode::Title;
             run.title_page = state::TitlePage::Exercise;
             voyage.outfit(&mut run);
+        }
+        (Screen::Drydock(_), Action::Presets) if run.is_exercise() => {
+            run.presets_open = !run.presets_open;
+            run.cards_open = false;
+        }
+        (Screen::Drydock(_), Action::Cards) if run.is_exercise() => {
+            run.cards_open = !run.cards_open;
+            run.presets_open = false;
+        }
+        (Screen::Drydock(_), Action::Deal(card)) if run.is_exercise() => {
+            voyage.order(&mut run, shipvivor_campaign::DockJob::Deal(card));
+        }
+        (Screen::Drydock(_), Action::SavePreset(slot)) if run.is_exercise() => {
+            match presets::save(slot, &run.preset()) {
+                Ok(()) => {
+                    run.presets_saved += 1;
+                    voyage.sound.notice(
+                        shipvivor_acoustics::Sound::YardFitting,
+                        0.85,
+                        u64::from(run.presets_saved),
+                    );
+                }
+                Err(error) => warn!("test yard: could not keep the ship in slot {slot}: {error}"),
+            }
+        }
+        (Screen::Drydock(_), Action::LoadPreset(slot)) if run.is_exercise() => {
+            if let Some(preset) = presets::load(slot)
+                && run.load_preset(preset)
+            {
+                run.presets_open = false;
+                voyage.encounter.fit_player(&run);
+                voyage.sound.notice(
+                    shipvivor_acoustics::Sound::YardPlate,
+                    0.85,
+                    u64::from(run.dock_revision),
+                );
+            }
         }
         (Screen::Exercise, Action::TestRound(round)) => run.bench.0 = round,
         (Screen::Exercise, Action::TestGrade(grade)) => run.bench.1 = grade,

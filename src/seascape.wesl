@@ -42,6 +42,16 @@ struct Fans {
     count: u32,
 }
 
+// The bosses' telegraphs. `boss_view::Marks` holds 48.
+const MARKS: u32 = 48u;
+struct Marks {
+    // Three for each mark: where it lies, east and south, its shape (0 a ring, 1 a
+    // lane) and how far its fill has run; then a ring's radius and inner radius, or a
+    // lane's far end and half-width, and its tint; then its colour.
+    marks: array<vec4f, 144>,
+    count: u32,
+}
+
 struct Waters {
     // Each swell train: its wave vector, amplitude and phase.
     trains: array<vec4f, 8>,
@@ -58,6 +68,7 @@ struct Waters {
     sky: u32,
     wakes: Wakes,
     fans: Fans,
+    marks: Marks,
 }
 @group(3) @binding(0) var<uniform> waters: Waters;
 @group(3) @binding(1) var wake_texture: texture_2d<f32>;
@@ -467,6 +478,81 @@ fn paint_fans(sea: vec3f, q: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
     return color;
 }
 
+// The bosses' telegraphs painted over the water at `q`. A ring's shaded disc closes in
+// from its rim as its fill runs, so the last of the water to darken is where it lands;
+// a lane fills from its near end. Both blink once nearly full.
+fn paint_marks(sea: vec3f, q: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
+    var color = sea;
+    let px = max(length(dx), length(dy)) + 1e-4;
+    let clock = waters.weather.z;
+    for (var i = 0u; i < min(waters.marks.count, MARKS); i++) {
+        let place = waters.marks.marks[3u * i];
+        let span = waters.marks.marks[3u * i + 1u];
+        let ink = waters.marks.marks[3u * i + 2u].rgb;
+        let fill = place.w;
+        let tint = u32(span.w + 0.5);
+        let blink = select(1., 0.55 + 0.45 * step(0., sin(clock * 22.)), fill > 0.8);
+        var alpha = 0.;
+        if place.z < 0.5 {
+            // A ring about `place.xy`, `span.x` across, hollow inside `span.y`.
+            let off = q - place.xy;
+            let dist = length(off);
+            let radius = span.x;
+            if dist > radius + 12. + 4. * px { continue; }
+            let inner = span.y;
+            let inside = (1. - smoothstep(radius - px, radius, dist)) * smoothstep(inner - px, inner, dist);
+            let rim_w = clamp(0.06 * radius, 1.2, 4.5);
+            var rim = band(dist - radius, 0.5 * rim_w, px);
+            if inner > 0.5 { rim = max(rim, band(dist - inner, 0.5 * rim_w, px)); }
+            // The closing front: from the rim in toward the centre (or the band's middle).
+            let core = select(0., 0.5 * (inner + radius), inner > 0.5);
+            let front = mix(radius, core, fill);
+            let reach = abs(front - core);
+            let closing = inside * smoothstep(reach - px, reach + px, abs(dist - core));
+            var body = inside * 0.10 + closing * (0.18 + 0.32 * fill);
+            if tint == 8u {
+                // A whirlpool: spiral arms winding in.
+                let a = atan2(off.y, off.x);
+                let arms = sin(3. * a + 0.06 * dist - clock * 2.2);
+                body = inside * fill * (0.08 + 0.3 * smoothstep(0.55, 0.95, arms));
+                rim *= 0.6;
+            } else if tint == 6u {
+                // A searchlight's pool: soft and bright toward the middle.
+                body = inside * (0.35 + 0.25 * (1. - dist / radius)) + fill * 0.25 * inside;
+            } else if tint == 4u {
+                // Froth: a boiling speckle.
+                let boil = sin(off.x * 0.9 + clock * 7.) * sin(off.y * 0.8 - clock * 6.);
+                body = inside * (0.25 + 0.45 * smoothstep(0.2, 0.9, boil)) * (0.4 + 0.6 * fill);
+            } else if tint == 2u {
+                // Frost: a crackled sheet that whitens as it sets.
+                let crack = abs(sin(off.x * 0.21 + sin(off.y * 0.17) * 3.) * sin(off.y * 0.19 - off.x * 0.07));
+                body = inside * (0.15 + 0.55 * fill) * (0.75 + 0.25 * smoothstep(0.92, 0.99, crack));
+            }
+            alpha = max(body, rim * 0.95) * blink;
+        } else {
+            // A lane from `place.xy` to `span.xy`, `span.z` either side.
+            let a = place.xy;
+            let ab = span.xy - a;
+            let len2 = max(dot(ab, ab), 1e-4);
+            let t = clamp(dot(q - a, ab) / len2, 0., 1.);
+            let s = length(q - (a + ab * t));
+            let half = span.z;
+            if s > half + 10. + 4. * px { continue; }
+            let inside = 1. - smoothstep(half - px, half, s);
+            let rim = band(s - half, 0.5 * clamp(0.12 * half, 0.6, 3.), px) * 0.65;
+            let run = smoothstep(fill + 0.01, fill - 0.01, t);
+            var body = inside * (0.05 + (0.12 + 0.2 * fill) * run);
+            if tint == 7u {
+                // The lance's beam: a white-hot core over boiling water.
+                body = inside * (0.65 + 0.35 * (1. - s / max(half, 1e-3)));
+            }
+            alpha = max(body, rim * 0.9) * blink;
+        }
+        color = mix(color, ink, clamp(alpha, 0., 1.));
+    }
+    return color;
+}
+
 @fragment
 fn fragment(in: SeaVertex) -> @location(0) vec4f {
     let toward = in.world - view.world_position;
@@ -613,6 +699,7 @@ fn fragment(in: SeaVertex) -> @location(0) vec4f {
         * (1. + 0.9 * fresnel * theirs);
     sea = mix(sea, white, cover * 0.94);
 
+    sea = paint_marks(sea, in.world.xz, fan_dx, fan_dy);
     sea = paint_fans(sea, in.world.xz, fan_dx, fan_dy);
 
     let haze = 0.88 * (1. - exp(-pow(dist / 2680., 1.6)));

@@ -121,8 +121,9 @@ fn a_ram_stem_feels_half_what_a_cruisers_does_and_deals_half_again() {
     let felt = |stem: Stem| {
         let mut b = lying_across(EnemyClass::Cruiser, destroyer(), 1.);
         b.fit_stem(stem);
-        let (lost, sunk) = ram(&mut b, destroyer(), 10., 40);
-        assert_eq!(sunk, 0);
+        // The blow may wreck the compartment it lands on, and a cruiser founders with
+        // any one gone: what is measured here is what the stem felt.
+        let (lost, _) = ram(&mut b, destroyer(), 10., 40);
         lost
     };
     let (stock_lost, ram_lost) = (felt(Stem::STOCK), felt(RAM_STEM));

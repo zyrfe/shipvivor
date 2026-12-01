@@ -666,9 +666,10 @@ impl Ship {
         let mut gone = 0.;
         let fatal = lengths
             .iter()
-            .position(|length| {
+            .enumerate()
+            .position(|(i, length)| {
                 gone += length;
-                gone >= self.design.sinks_at * whole - 1e-3
+                self.design.sunk_by(i + 1, gone, whole)
             })
             .map_or(lengths.len(), |last| last + 1);
         (wrecked, fatal)
@@ -676,17 +677,18 @@ impl Ship {
 
     /// Whether losing one more vital module could sink her.
     pub fn in_peril(&self) -> bool {
-        let (mut wrecked, mut whole, mut largest) = (0., 0., 0_f32);
+        let (mut wrecked, mut whole, mut largest, mut count) = (0., 0., 0_f32, 0);
         for module in self.design.vitals() {
             let length = self.design.module_length(module);
             whole += length;
             if self.holds[module].wrecked {
                 wrecked += length;
+                count += 1;
             } else {
                 largest = largest.max(length);
             }
         }
-        !self.foundered && wrecked + largest >= self.design.sinks_at * whole - 1e-3
+        !self.foundered && self.design.sunk_by(count + 1, wrecked + largest, whole)
     }
 
     /// The module and stretch of plating over a point on the hull, `aft` metres behind
@@ -927,22 +929,23 @@ impl Ship {
         }
     }
 
-    /// The ship goes down once enough of its vital length is wrecked. On an armoured
-    /// ship only the citadel counts, so wrecked ends cannot sink it.
+    /// The ship goes down once enough of its vital length is wrecked, or enough of its
+    /// vital compartments (see [`Design::sinks_after`]). On an armoured ship only the
+    /// citadel counts, so wrecked ends cannot sink it.
     pub(crate) fn settle(&mut self, losses: &mut Vec<Loss>) {
         if self.foundered {
             return;
         }
-        let (mut wrecked, mut whole) = (0., 0.);
+        let (mut wrecked, mut whole, mut count) = (0., 0., 0);
         for module in self.design.vitals() {
             let length = self.design.module_length(module);
             whole += length;
             if self.holds[module].wrecked {
                 wrecked += length;
+                count += 1;
             }
         }
-        // Module lengths are scaled, so allow for rounding in the comparison.
-        if wrecked >= self.design.sinks_at * whole - 1e-3 {
+        if self.design.sunk_by(count, wrecked, whole) {
             self.foundered = true;
             self.founder = Some(self.manner());
             self.party = None;

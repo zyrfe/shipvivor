@@ -35,6 +35,8 @@ struct Built {
     fittings: Fittings,
     points: u16,
     spent: u16,
+    #[serde(default)]
+    dealt: u16,
 }
 
 /// Orders made in the yard and not yet built.
@@ -58,6 +60,7 @@ impl Plan {
                 fittings: run.fittings,
                 points: run.points,
                 spent: run.spent,
+                dealt: run.dealt,
             },
             orders: Vec::new(),
             ids: (0..sections).collect(),
@@ -318,6 +321,7 @@ impl Plan {
         run.fittings = self.built.fittings;
         run.points = self.built.points;
         run.spent = self.built.spent;
+        run.dealt = self.built.dealt;
         self.ids = (0..self.built.ship.design().modules().len() as SectionId).collect();
         for order in std::mem::take(&mut self.orders) {
             if let Some(job) = self.rebase(run, &order)

@@ -1055,9 +1055,10 @@ mod tests {
         // Every launcher ripples off its four within a few seconds.
         let early = shoot(&mut b, 3.5);
         assert_eq!(usize::from(early.hits) + b.missiles().len(), 3 * 4);
-        // Nine hits are enough to sink her, and what is still flying runs on past her.
+        // Two compartments of her citadel gutted send her down before the last are in,
+        // and what is still flying runs on past her.
         let hits = early.hits + shoot(&mut b, 8.).hits;
-        assert!(hits >= 9);
+        assert!(hits >= 4, "{hits}");
         assert!(!b.raiders[0].afloat() || hits == 12);
         // Refitted back to stock, the rack keeps the launcher in the middle of the section.
         b.fit_strike(StrikeCraft::STOCK);

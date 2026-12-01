@@ -133,6 +133,15 @@ pub(crate) enum Action {
     TestRound(usize),
     TestGrade(Grade),
     TestSea(Stage),
+    /// In test mode's yard: open or close the list of kept ships, keep the ship as she
+    /// stands in a slot of it, or rebuild her as the ship kept in one.
+    Presets,
+    SavePreset(usize),
+    LoadPreset(usize),
+    /// In test mode's yard: open or close the table of cards, or fit one as a level-up
+    /// hand would deal it.
+    Cards,
+    Deal(Card),
     /// Leave a test sortie, won, lost or paused, for its yard, with the ship as she sailed.
     Yard,
     /// On the chart from a yard: set the passage at this place punishing, or back again.
@@ -330,10 +339,18 @@ pub fn intent(
                 run.plan()
                     .and_then(|plan| plan.orders().len().checked_sub(1))
                     .map(Action::Undo)
+            } else if key(KeyCode::Escape) && run.presets_open {
+                Some(Action::Presets)
+            } else if key(KeyCode::Escape) && run.cards_open {
+                Some(Action::Cards)
             } else if key(KeyCode::Escape) {
                 Some(Action::Module(run.dock_module))
             } else if key(KeyCode::KeyM) && run.is_exercise() {
                 Some(Action::TestMode)
+            } else if key(KeyCode::KeyP) && run.is_exercise() {
+                Some(Action::Presets)
+            } else if key(KeyCode::KeyK) && run.is_exercise() {
+                Some(Action::Cards)
             } else if key(KeyCode::BracketLeft) {
                 Some(Action::Module(run.dock_module.saturating_sub(1)))
             } else if key(KeyCode::BracketRight) {
@@ -690,6 +707,8 @@ type ScreenKey = (
     (usize, Grade, bool),
     // The passages on the chart set punishing.
     [bool; shipvivor_campaign::OFFERED],
+    // Test mode's yard: its list of kept ships open, ships kept, and its cards open.
+    (bool, u32, bool),
 );
 
 pub fn rebuild_screen(
@@ -725,6 +744,7 @@ pub fn rebuild_screen(
         (run.dock_revision, run.dock_receipt.is_some()),
         (run.bench.0, run.bench.1, run.debrief.is_some()),
         run.punishing_offers(),
+        (run.presets_open, run.presets_saved, run.cards_open),
     );
     if *last == Some(key) {
         return;

@@ -105,7 +105,9 @@ fn raking_a_battleship_end_to_end_guts_her_where_a_broadside_slug_hulls_a_module
     let (raked, raked_guns) = lost(center + Vec2::NEG_Y * 300.);
     // A broadside slug wrecks the module it crosses, all 21 points of it.
     assert!(broadside >= 20., "{broadside}");
-    assert!(raked > 3. * broadside, "{raked} {broadside}");
+    // A rake guts more than two of her citadel's compartments, which sends her down
+    // before the slug is through the rest.
+    assert!(raked > 2.5 * broadside, "{raked} {broadside}");
     // Every turret on her centreline goes with a rake, or she goes down under them.
     assert!(raked_guns < guns_left, "{raked_guns} {guns_left}");
     assert_eq!(raked_guns, 0);

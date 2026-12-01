@@ -124,6 +124,17 @@ fn toughness(class: EnemyClass) -> Toughness {
         held,
     }
 }
+/// Share of [`toughness`]'s shelled measure a ship of `class` now stands, since lesser
+/// warships founder with their first compartment wrecked and a battleship with her
+/// second (2026-11-30), where both took about half their vital length before. Reckoned
+/// from where hits fall along them, not shelled afresh.
+fn buoyancy(class: EnemyClass) -> f32 {
+    match class {
+        Destroyer | Cruiser | Frigate => 0.5,
+        Battleship => 0.7,
+        _ => 1.,
+    }
+}
 /// Hits of `damage` from `round` it takes to sink one of `class`.
 fn hits_to_sink(class: EnemyClass, round: Round, damage: f32) -> f32 {
     let t = toughness(class);
@@ -326,9 +337,11 @@ impl Her {
             }
     }
 
-    /// Seconds she spends sinking a ship of `class`, or giving up on one she can't.
-    fn time_on(&self, class: EnemyClass) -> f32 {
-        let time = 1. / self.kill_rate(class).max(1e-6);
+    /// Seconds she spends sinking a ship of `class` in round `round`, or giving up on
+    /// one she can't.
+    fn time_on(&self, class: EnemyClass, round: usize) -> f32 {
+        let time = buoyancy(class) * Weight::mean_hull(class, round)
+            / self.kill_rate(class).max(1e-6);
         if class.is_boss() {
             time
         } else {
@@ -522,7 +535,7 @@ impl Sea {
                 TorpedoBoat,
                 self.doctrine.torpedo_boats(),
             ));
-            let sinking: f32 = group.iter().map(|&c| her.time_on(c)).sum();
+            let sinking: f32 = group.iter().map(|&c| her.time_on(c, self.round)).sum();
             let dock_strength = base.dock_strength * base.docks as f32;
             let works = dock_strength + base.factory_strength * base.factories as f32;
             let wrecking = works / shelling;
@@ -534,7 +547,7 @@ impl Sea {
             let fitted = base.docks as f32 / (SLIP_TURNS * self.raid_interval);
             let launches = (steel / bill).min(fitted);
             let each: f32 =
-                rotation.iter().map(|&(c, _)| her.time_on(c)).sum::<f32>() / rotation.len() as f32;
+                rotation.iter().map(|&(c, _)| her.time_on(c, self.round)).sum::<f32>() / rotation.len() as f32;
             let docks = dock_strength / shelling;
             let launched = launches * (0.5 * BASE_SECONDS + docks);
             // Each launch comes out on its own, and waits on the ones before it when
@@ -542,7 +555,7 @@ impl Sea {
             let busy = (launches * each).min(0.6);
             let time = BASE_SECONDS + sinking + wrecking + launched * each;
             let harm: f32 = (rotation.iter())
-                .map(|&(c, _)| her.threat(c, self.round) * her.time_on(c))
+                .map(|&(c, _)| her.threat(c, self.round) * her.time_on(c, self.round))
                 .sum::<f32>()
                 / rotation.len() as f32;
             cost.ships +=
@@ -566,7 +579,7 @@ impl Sea {
             group.extend_from_slice(self.escort);
             cost.ships += self.fight(her, &group, pressure);
             let sails = (FLAGSHIP_SORTIE - self.head_start).max(FLAGSHIP_EARLIEST);
-            let sinking: f32 = group.iter().map(|&c| her.time_on(c)).sum();
+            let sinking: f32 = group.iter().map(|&c| her.time_on(c, self.round)).sum();
             cost.seconds = cost.seconds.max(sails) + sinking;
         }
         let shot_down = her.anti_air / (her.anti_air + AA_HALF);
@@ -588,7 +601,7 @@ impl Sea {
     /// big squadron spreads out as it comes on, so she fights it [`ENGAGED`] at a time.
     fn fight(&self, her: &Her, group: &[EnemyClass], pressure: f32) -> f32 {
         let mut ships: Vec<(f32, f32)> = (group.iter())
-            .map(|&class| (her.threat(class, self.round) * pressure, her.time_on(class)))
+            .map(|&class| (her.threat(class, self.round) * pressure, her.time_on(class, self.round)))
             .collect();
         ships.sort_by(|a, b| (b.0 / b.1).total_cmp(&(a.0 / a.1)));
         let mut damage = 0.;

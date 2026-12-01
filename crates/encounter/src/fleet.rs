@@ -32,6 +32,16 @@ pub const CONN_LOST: f32 = 40.;
 pub const CONN_PACE: f32 = 0.35;
 /// Metres a second a ship adrift keeps once her engines stop.
 const DRIFT: f32 = 0.65;
+/// How much stouter a boss is built than her class's design, over and above her
+/// round's [`super::weight::season`]: two full broadsides must not sink her.
+pub const BOSS_HULL: f32 = 1.5;
+/// Hull points a second each escort alongside a boss puts back into her, and the most
+/// escorts that can work on her at once. They put her fires out as well.
+pub const TEND_RATE: f32 = 1.5;
+pub const TENDERS: usize = 3;
+/// How much stouter a squadron's flagship is built than a sister of her class and
+/// weight: she is the last to go, and the squadron fights as one until she does.
+pub const FLAG_HULL: f32 = 1.75;
 /// Share of a main-battery round, a torpedo or a bomb into a flagship's hull that
 /// reaches it while her turrets screen it (see [`Raider::screened`]).
 pub const SCREENED: f32 = 0.25;
@@ -491,8 +501,10 @@ impl EnemyClass {
                 barrels: 3,
                 speed: 3.6,
                 turning: 42.,
-                stand_off: 195.,
-                range: 450.,
+                // Half again her old reach (2026-11-30): she opens fire long before
+                // a well-found ship has her in range, less surely the farther out.
+                stand_off: 275.,
+                range: 630.,
                 traverse: 21.,
                 reload: 10.,
                 damage: 6,
@@ -511,8 +523,10 @@ impl EnemyClass {
                 barrels: 3,
                 speed: 3.4,
                 turning: 110.,
-                stand_off: 290.,
-                range: 505.,
+                // Half again her old reach (2026-11-30): she opens fire long before
+                // a well-found ship has her in range, less surely the farther out.
+                stand_off: 405.,
+                range: 705.,
                 traverse: 19.,
                 reload: 13.,
                 damage: 4,
@@ -531,8 +545,10 @@ impl EnemyClass {
                 barrels: 3,
                 speed: 2.7,
                 turning: 60.,
-                stand_off: 252.,
-                range: 475.,
+                // Half again her old reach (2026-11-30): she opens fire long before
+                // a well-found ship has her in range, less surely the farther out.
+                stand_off: 355.,
+                range: 665.,
                 traverse: 23.,
                 reload: 11.5,
                 damage: 3,
@@ -619,6 +635,10 @@ impl EnemyClass {
             ],
         }
     }
+}
+
+fn one() -> f32 {
+    1.
 }
 
 fn home(side: f32, fore: f32) -> f32 {
@@ -806,6 +826,13 @@ pub struct Raider {
     pub(super) order: Option<super::formation::Order>,
     /// The tunnels railgun slugs have bored through her: see [`super::RailHole`].
     pub(super) rail_holes: Vec<super::RailHole>,
+    /// She flies her squadron's flag: see [`Raider::flies_flag`].
+    #[serde(default)]
+    pub(super) flag: bool,
+    /// How much stouter every warship of her round is built: see
+    /// [`super::weight::season`]. One outside a run.
+    #[serde(default = "one")]
+    season: f32,
     /// Bunkered from an oiler's delivery to the yard that built her: she sails
     /// [`FUELLED_SPEED`] times as fast.
     pub(super) fuelled: bool,
@@ -928,6 +955,8 @@ impl Raider {
             attack: None,
             order: None,
             rail_holes: Vec::new(),
+            season: 1.,
+            flag: false,
             fuelled: false,
             armed: false,
             leak: 0.,
@@ -1114,11 +1143,92 @@ impl Raider {
     pub fn weight(&self) -> super::Weight {
         self.weight
     }
-    /// Gun her as a ship of `weight`. Classes that come in no weights stay as they are.
+    /// Gun her as a ship of `weight`, and build her hull and belt to it. Classes that
+    /// come in no weights stay as they are.
     pub(super) fn reweigh(&mut self, weight: super::Weight) {
         if super::Weight::row(self.class).is_some() {
             self.weight = weight;
+            self.build();
         }
+    }
+    /// Build her as a warship of round `round` of a run, counting from one, and of
+    /// `weight` if her class comes in weights: see [`super::weight::season`].
+    pub(super) fn muster(&mut self, weight: super::Weight, round: usize) {
+        self.season = if self.class.is_merchant() {
+            1.
+        } else if self.class == Regent {
+            // Crown Deep builds her up against the guns she meets instead.
+            BOSS_HULL
+        } else if self.class.is_boss() {
+            BOSS_HULL * super::weight::season(round)
+        } else {
+            super::weight::season(round)
+        };
+        if super::Weight::row(self.class).is_some() {
+            self.weight = weight;
+        }
+        self.build();
+    }
+    /// The grade of her side belt: her class's, or a heavier one her weight hangs.
+    pub fn belt(&self) -> shipvivor_artillery::ArmorGrade {
+        let own = self.class.belt();
+        match self.weight.belt(self.class) {
+            Some(heavier) if heavier.inches() > own.inches() => heavier,
+            _ => own,
+        }
+    }
+    /// How much stouter than her class's stock hull she is built, for her weight and
+    /// her round.
+    pub fn stoutness(&self) -> f32 {
+        // Her class's hull was laid down for her stock weight.
+        let weight = if super::Weight::row(self.class).is_some() {
+            self.weight.hull() / super::Weight::stock(self.class).hull()
+        } else {
+            1.
+        };
+        let flag = if self.flag && !self.class.is_boss() {
+            FLAG_HULL
+        } else {
+            1.
+        };
+        weight * self.season * flag
+    }
+    /// She leads a squadron as its flagship. While she is afloat the squadron fights as
+    /// one, each ship to her part in it; once she is sunk it scatters (see `formation`).
+    /// A boss flies the flag of the squadron she sails with.
+    pub fn flies_flag(&self) -> bool {
+        self.flag
+    }
+    /// Tended by `tenders` escorts alongside for `dt` seconds: they patch her hull and
+    /// put out her fires. See [`TEND_RATE`].
+    pub(super) fn tend(&mut self, tenders: usize, dt: f32) {
+        if tenders == 0 || !self.afloat() {
+            return;
+        }
+        self.ship.patch(TEND_RATE * tenders.min(TENDERS) as f32 * dt);
+        self.fire.put_out();
+        self.sync();
+    }
+    /// Hoist her squadron's flag, and build her up to carry it.
+    pub(super) fn hoist_flag(&mut self) {
+        self.flag = true;
+        self.build();
+    }
+    /// Lay her hull down afresh from her class's design, as stout as her weight and
+    /// round make her, with the belt they hang. Only a ship no round has touched is
+    /// rebuilt; one already hurt keeps the hull she has.
+    fn build(&mut self) {
+        if self.ship.integrity() < 1. {
+            return;
+        }
+        let factor = self.stoutness();
+        let mut design = (*self.class.design()).clone();
+        design.toughness *= factor;
+        // Her guns and engines stand up to more as well, though not in full step with
+        // her hull, so a heavy ship can still be silenced and stopped before she sinks.
+        design.fittings /= factor.sqrt();
+        self.ship = shipvivor_shipyard::Ship::new(design);
+        self.plate.rebelt(self.belt());
     }
     /// Barrels in each of her main turrets: her weight's, or her class's own for a class
     /// that comes in no weights.

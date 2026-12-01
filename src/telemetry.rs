@@ -713,6 +713,8 @@ struct RunLog {
     fittings: Fittings,
     hull: Hull,
     waters: Waters,
+    /// Scattered squadrons already written down: see `Battle::scattered`.
+    scatters: usize,
 }
 impl RunLog {
     fn new(code: String, run: &Campaign, battle: &Encounter, out: Out) -> Self {
@@ -728,6 +730,7 @@ impl RunLog {
             mode: run.mode,
             paused: None,
             next_pulse: PULSE,
+            scatters: battle.scattered().len(),
             low: run.hull_percent(),
             pulse: Tally::default(),
             leg_tally: Tally::default(),
@@ -860,6 +863,20 @@ impl RunLog {
         let near = |at: Vec2| at.distance(helm.position) <= reach;
         let (mut bursts, mut armour_hits) = (0, 0);
         let mut crunches = Vec::new();
+        // A rewind may take scatterings back.
+        self.scatters = self.scatters.min(battle.scattered().len());
+        for scatter in &battle.scattered()[self.scatters..] {
+            let name = scatter.weight.name(&format!("{:?}", scatter.class));
+            let place = whereabouts(helm, scatter.at);
+            self.write(
+                "scatter",
+                format!(
+                    "{name} flagship sunk {place}: her squadron of {} scatters",
+                    scatter.ships
+                ),
+            );
+        }
+        self.scatters = battle.scattered().len();
         for fx in battle.effects().iter().filter(|fx| fx.age == 0.) {
             match fx.kind {
                 EffectKind::Muzzle(Battery::Main) => self.bump(|t| t.main_fired += 1),

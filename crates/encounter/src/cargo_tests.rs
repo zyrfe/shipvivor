@@ -238,7 +238,8 @@ fn burning_oil_burns_the_ships_in_it_and_breakwater_too() {
     b.spill_oil(SEA, 30.);
     let player = SEA + Vec2::new(60., 0.);
     b.spill_oil(player, 30.);
-    b.spawn(EnemyClass::Cruiser, SEA, SEA + Vec2::Y);
+    // A freighter, which keeps afloat as the fire takes a compartment.
+    b.spawn(EnemyClass::Freighter, SEA, SEA + Vec2::Y);
     b.raiders[0].has_contact = false;
     let sound = b.raiders[0].hull();
     b.ignite(SEA, 0.);

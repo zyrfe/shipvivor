@@ -83,6 +83,9 @@ enum Shape {
     /// Foaming water thrown up by a boat or a running torpedo.
     Wash(u8),
     Ship(EnemyClass),
+    /// The command flags a squadron's flagship flies at her masthead while she leads it:
+    /// sink her and the squadron scatters.
+    Command(EnemyClass),
     /// One half of a ship broken in two, parted at one of the breaks `foundering`
     /// draws: the fore half if set.
     Half(EnemyClass, u8, bool),
@@ -949,6 +952,9 @@ fn draw_vessel(
         xf
     };
     wanted.insert(Actor(id, Shape::Ship(r.class)), ship);
+    if r.flies_flag() && !r.class.is_boss() && r.afloat() {
+        wanted.insert(Actor(id, Shape::Command(r.class)), ship);
+    }
     // An outgoing wave expands above the observer's aerial. The gunships repeat it
     // inward a beat later, so a player can follow the call and response from the bridge.
     if r.afloat() && (r.spotting() || r.has_range_fix()) {
@@ -1361,6 +1367,17 @@ fn create(
                     let at = Transform::from_translation(hoist).with_scale(Vec3::splat(scale));
                     kit.signals.spawn_flag(cmd, root, Side::Enemy, at);
                 }
+            }
+        }
+        Shape::Command(class) => {
+            // Two big flags abreast above her masthead, which every ship of the squadron
+            // can see, and so can she.
+            let s = class.profile().gun_scale;
+            let head = kit.fleet[&class].masthead;
+            for x in [-1., 1.] {
+                let at = Transform::from_translation(v(x * 0.85 * s, head + 1.5 * s, 0.))
+                    .with_scale(Vec3::splat(0.9 * s));
+                kit.signals.spawn_flag(cmd, root, Side::Enemy, at);
             }
         }
         Shape::Half(class, station, fore) => {

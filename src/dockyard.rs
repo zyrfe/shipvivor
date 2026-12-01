@@ -1299,7 +1299,7 @@ fn job_name(job: DockJob, run: &Campaign) -> String {
             Some(next) => format!("{} hull", run.class_name(next)),
             None => "Heaviest hull".into(),
         },
-        DockJob::Fitting(card) => cards::face(card, run.fittings, run.ship.design(), run.hull.protection())
+        DockJob::Fitting(card) | DockJob::Deal(card) => cards::face(card, run.fittings, run.ship.design(), run.hull.protection())
             .name
             .into(),
         DockJob::Calibre { to, .. } => format!("{to}-inch guns"),
@@ -1623,27 +1623,72 @@ fn ledgers(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia) {
                 ChildOf(root),
             ))
             .id();
-        for (index, order) in plan.orders().iter().enumerate() {
-            if plan.place(order) == Some(at) {
-                order_row(cmd, list, run, art, index, order);
-            }
+        for group in order_groups(run, |order| plan.place(order) == Some(at)) {
+            order_row(cmd, list, run, art, &group);
         }
     }
 }
 
-/// One order not yet built: what it is and its price. A click takes it back.
-fn order_row(
-    cmd: &mut Commands,
-    parent: Entity,
+/// The orders `listed` picks out, the same work made more than once gathered into one
+/// group, in the order each was first made. Each group lists its orders' places in the
+/// plan, oldest first.
+fn order_groups(
     run: &Campaign,
-    art: &Insignia,
-    index: usize,
-    order: &shipvivor_campaign::Order,
-) {
+    listed: impl Fn(&shipvivor_campaign::Order) -> bool,
+) -> Vec<Vec<usize>> {
+    let Some(plan) = run.plan() else {
+        return Vec::new();
+    };
+    let mut groups: Vec<(DockJob, String, Vec<usize>)> = Vec::new();
+    for (index, order) in plan.orders().iter().enumerate() {
+        if !listed(order) {
+            continue;
+        }
+        let caption = order_caption(run, index, order);
+        match groups
+            .iter_mut()
+            .find(|(job, words, _)| *job == order.job && *words == caption)
+        {
+            Some((.., group)) => group.push(index),
+            None => groups.push((order.job, caption, vec![index])),
+        }
+    }
+    groups.into_iter().map(|(.., group)| group).collect()
+}
+
+/// What an order not yet built is called on its row.
+fn order_caption(run: &Campaign, index: usize, order: &shipvivor_campaign::Order) -> String {
+    match order.job {
+        // The class this order made of her. Any hull ordered after it made a heavier one.
+        DockJob::WidenBeam => {
+            let later = run.plan().map_or(0, |plan| {
+                (plan.orders().iter().skip(index + 1))
+                    .filter(|o| o.job == DockJob::WidenBeam)
+                    .count()
+            });
+            let classes = shipvivor_campaign::ShipBeam::ALL;
+            let now = classes.iter().position(|&class| class == run.beam_class());
+            now.and_then(|at| at.checked_sub(later))
+                .map_or(run.beam_class(), |at| classes[at])
+                .name()
+                .to_string()
+        }
+        job => catalog::order_caption(job, run),
+    }
+}
+
+/// Orders not yet built of the same work: what it is, how many times it was made, and
+/// what they cost together. A click takes back the latest of them.
+fn order_row(cmd: &mut Commands, parent: Entity, run: &Campaign, art: &Insignia, group: &[usize]) {
+    let Some(plan) = run.plan() else { return };
+    let (Some(&first), Some(&latest)) = (group.first(), group.last()) else {
+        return;
+    };
+    let order = &plan.orders()[first];
     let row = button(
         cmd,
         parent,
-        Some(Action::Undo(index)),
+        Some(Action::Undo(latest)),
         false,
         false,
         Node {
@@ -1662,28 +1707,15 @@ fn order_row(
         cyan(),
         14.,
     );
-    let caption = match order.job {
-        // The class this order made of her. Any hull ordered after it made a heavier one.
-        DockJob::WidenBeam => {
-            let later = run.plan().map_or(0, |plan| {
-                (plan.orders().iter().skip(index + 1))
-                    .filter(|o| o.job == DockJob::WidenBeam)
-                    .count()
-            });
-            let classes = shipvivor_campaign::ShipBeam::ALL;
-            let now = classes.iter().position(|&class| class == run.beam_class());
-            now.and_then(|at| at.checked_sub(later))
-                .map_or(run.beam_class(), |at| classes[at])
-                .name()
-                .to_string()
-        }
-        job => catalog::order_caption(job, run),
-    };
-    text(cmd, row, caption, 12., paper());
+    text(cmd, row, order_caption(run, first, order), 12., paper());
+    if group.len() > 1 {
+        text(cmd, row, format!("×{}", group.len()), 12., cyan());
+    }
     spacer(cmd, row);
-    if order.cost > 0 {
+    let cost: u16 = group.iter().map(|&i| plan.orders()[i].cost).sum();
+    if cost > 0 {
         icon(cmd, row, art.order.clone(), brass(), 11.);
-        text(cmd, row, order.cost.to_string(), 12., brass());
+        text(cmd, row, cost.to_string(), 12., brass());
     } else {
         text(cmd, row, "Free", 11., muted());
     }
@@ -2068,10 +2100,10 @@ fn floor(cmd: &mut Commands, root: Entity, run: &Campaign, art: &Insignia, ask: 
             },
             Color::NONE,
         );
-        for (index, order) in plan.orders().iter().enumerate() {
-            if plan.place(order).is_none() {
-                order_row(cmd, list, run, art, index, order);
-            }
+        let hull_work =
+            |order: &shipvivor_campaign::Order| plan.place(order).is_none() && !matches!(order.job, DockJob::Deal(_));
+        for group in order_groups(run, hull_work) {
+            order_row(cmd, list, run, art, &group);
         }
     }
     let works = node(
@@ -2435,11 +2467,13 @@ fn finish(cmd: &mut Commands, parent: Entity, run: &Campaign, art: &Insignia, as
 
 /// Test mode's advisory under what her work has come to: what a run usually brings to
 /// this round at this grade, how far over or under it she stands, and what par is made
-/// of. Fittings a run is dealt free are bought here like any other work, so they count
-/// at the yard's price.
+/// of. Fittings a run is dealt free are bought here like any other work, or picked from
+/// the table of cards as a hand would deal them; either way they count at the yard's
+/// price, and the cards picked are set beside par's fittings on a line of their own.
 fn par_advisory(cmd: &mut Commands, shelf: Entity, run: &Campaign) {
     let par = run.par();
-    let (spent, worth) = (run.spent(), par.worth());
+    let card_price = DockJob::Fitting(shipvivor_campaign::Card::Loader).cost();
+    let (spent, worth) = (run.spent() + run.dealt() * card_price, par.worth());
     let grade = if run.stage.is_opening() {
         String::new()
     } else {
@@ -2480,6 +2514,41 @@ fn par_advisory(cmd: &mut Commands, shelf: Entity, run: &Campaign) {
         )
     };
     text(cmd, shelf, made_of, 11., muted());
+    // The cards picked against the fittings a run is dealt by now, and the points spent
+    // in the yard against those it has earned.
+    if worth > 0 {
+        let split = node(
+            cmd,
+            shelf,
+            Node {
+                column_gap: px(10),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Color::NONE,
+        );
+        let against = |have: u16, par: u16| {
+            if have > par {
+                cards::Change::Cost.color()
+            } else {
+                cyan()
+            }
+        };
+        text(
+            cmd,
+            split,
+            format!("Points {} / {}", run.spent(), par.points),
+            12.,
+            against(run.spent(), par.points),
+        );
+        text(
+            cmd,
+            split,
+            format!("Cards {} / {}   [K]", run.dealt(), par.fittings),
+            12.,
+            against(run.dealt(), par.fittings),
+        );
+    }
 }
 
 /// The train of one main turret on the selected section, laid flat on the deck.
@@ -2648,23 +2717,36 @@ fn header(
     if run.is_exercise() {
         let briefing = column(cmd, AlignItems::Center);
         test_briefing(cmd, briefing, run);
-        // The way back to the list of seas, with the ship kept.
-        let seas = column(cmd, AlignItems::End);
-        let change = button(
-            cmd,
-            seas,
-            Some(Action::TestMode),
-            false,
-            false,
-            Node {
-                height: px(34),
-                padding: UiRect::axes(px(12), px(0)),
-                align_items: AlignItems::Center,
-                border: UiRect::all(px(1)),
-                ..default()
-            },
-        );
-        text(cmd, change, "Change sea   [M]", 14., paper());
+        // The ships kept to fit out again, and the way back to the list of seas, with the
+        // ship kept.
+        let end = column(cmd, AlignItems::End);
+        let seas = line(cmd, end);
+        let tool = |cmd: &mut Commands, action, lit, words| {
+            let tool = button(
+                cmd,
+                seas,
+                Some(action),
+                lit,
+                false,
+                Node {
+                    height: px(34),
+                    padding: UiRect::axes(px(12), px(0)),
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
+            );
+            text(cmd, tool, words, 14., paper());
+        };
+        tool(cmd, Action::Cards, run.cards_open, "Cards   [K]");
+        tool(cmd, Action::Presets, run.presets_open, "Presets   [P]");
+        tool(cmd, Action::TestMode, false, "Change sea   [M]");
+        if run.presets_open {
+            preset_shelf(cmd, seas);
+        }
+        if run.cards_open {
+            card_table(cmd, seas, run, art);
+        }
         return;
     }
 
@@ -2763,6 +2845,295 @@ fn header(
 
 /// The middle of test mode's header: the sea she will sail and how, what holds it, and
 /// how the last sortie from this yard went.
+/// Test mode's kept ships, dropped down under the yard's buttons: a slot a row, each
+/// to keep the ship as she stands in, or to rebuild her as the ship kept there.
+fn preset_shelf(cmd: &mut Commands, under: Entity) {
+    let shelf = cmd
+        .spawn((
+            Solid,
+            RelativeCursorPosition::default(),
+            GlobalZIndex(10),
+            Node {
+                position_type: PositionType::Absolute,
+                top: percent(100),
+                right: px(0),
+                margin: UiRect::top(px(12)),
+                width: px(560),
+                padding: UiRect::all(px(12)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6),
+                border: UiRect::all(px(1)),
+                ..default()
+            },
+            BackgroundColor(panel()),
+            BorderColor::all(brass()),
+            ChildOf(under),
+        ))
+        .id();
+    text(cmd, shelf, "SHIP PRESETS", 14., brass());
+    text(
+        cmd,
+        shelf,
+        "Save keeps the ship as she stands. Load rebuilds her, sound and with nothing on order.",
+        12.,
+        muted(),
+    );
+    for (slot, kept) in crate::presets::shelf().into_iter().enumerate() {
+        let row = node(
+            cmd,
+            shelf,
+            Node {
+                align_items: AlignItems::Center,
+                column_gap: px(8),
+                padding: UiRect::axes(px(8), px(5)),
+                ..default()
+            },
+            Color::srgb_u8(24, 38, 41),
+        );
+        text(cmd, row, (slot + 1).to_string(), 16., brass());
+        let about = node(
+            cmd,
+            row,
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                row_gap: px(1),
+                ..default()
+            },
+            Color::NONE,
+        );
+        let readable = match kept {
+            crate::presets::Slot::Empty => {
+                text(cmd, about, "Empty", 13., muted());
+                false
+            }
+            crate::presets::Slot::Unreadable => {
+                text(cmd, about, "Kept by an older build: save over it", 13., muted());
+                false
+            }
+            crate::presets::Slot::Kept { summary, saved_at } => {
+                text(cmd, about, summary, 13., paper());
+                text(cmd, about, crate::presets::age(saved_at), 11., muted());
+                true
+            }
+        };
+        for (action, words) in [
+            (Some(Action::SavePreset(slot)), "Save"),
+            (readable.then_some(Action::LoadPreset(slot)), "Load"),
+        ] {
+            let tool = button(
+                cmd,
+                row,
+                action,
+                false,
+                false,
+                Node {
+                    width: px(64),
+                    height: px(30),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
+            );
+            text(
+                cmd,
+                tool,
+                words,
+                13.,
+                if action.is_some() { paper() } else { rule() },
+            );
+        }
+    }
+}
+
+/// Test mode's table of cards, dropped down under the yard's buttons: every card a
+/// level-up hand can deal a ship of her line, with its rank and how many have been
+/// picked, beside par's fittings for the round. A click fits one as a hand would deal it;
+/// the − on a card picked takes the last of them back.
+fn card_table(cmd: &mut Commands, under: Entity, run: &Campaign, art: &Insignia) {
+    let table = cmd
+        .spawn((
+            Solid,
+            RelativeCursorPosition::default(),
+            GlobalZIndex(10),
+            Node {
+                position_type: PositionType::Absolute,
+                top: percent(100),
+                right: px(0),
+                margin: UiRect::top(px(12)),
+                width: px(700),
+                padding: UiRect::all(px(12)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8),
+                border: UiRect::all(px(1)),
+                ..default()
+            },
+            BackgroundColor(panel()),
+            BorderColor::all(brass()),
+            ChildOf(under),
+        ))
+        .id();
+    let par = run.par();
+    let head = node(
+        cmd,
+        table,
+        Node {
+            column_gap: px(12),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        Color::NONE,
+    );
+    text(cmd, head, "CARDS", 14., brass());
+    text(
+        cmd,
+        head,
+        format!("{} picked", run.dealt()),
+        14.,
+        if run.dealt() > par.fittings {
+            cards::Change::Cost.color()
+        } else {
+            paper()
+        },
+    );
+    text(
+        cmd,
+        head,
+        format!(
+            "A run has been dealt about {} by round {}",
+            par.fittings, par.round
+        ),
+        12.,
+        muted(),
+    );
+    text(
+        cmd,
+        table,
+        "Click a card to fit it as a level-up hand would deal it, free of yard points. − takes one back.",
+        12.,
+        muted(),
+    );
+    // Picked cards by kind, the latest order of each to take back.
+    let plan = run.plan();
+    let picked = |card: Card| -> (usize, Option<usize>) {
+        let Some(plan) = plan else { return (0, None) };
+        let picks: Vec<usize> = (plan.orders().iter().enumerate())
+            .filter(|(_, o)| o.job == DockJob::Deal(card))
+            .map(|(i, _)| i)
+            .collect();
+        (picks.len(), picks.last().copied())
+    };
+    let grid = node(
+        cmd,
+        table,
+        Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(5),
+            row_gap: px(5),
+            ..default()
+        },
+        Color::NONE,
+    );
+    let design = run.ship.design();
+    for &(card, _) in shipvivor_campaign::DECK {
+        if !run.hull.takes(card) {
+            continue;
+        }
+        let job = DockJob::Deal(card);
+        let open = job.fits(run);
+        let face = cards::face(card, run.fittings, design, run.hull.protection());
+        let rarity = run.fittings.rarity(card).or(card.rarity());
+        let (count, latest) = picked(card);
+        let tile = cmd
+            .spawn((
+                Node {
+                    width: px(108),
+                    height: px(64),
+                    padding: UiRect::axes(px(6), px(4)),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
+                BackgroundColor(button_paint(count > 0, false, false)),
+                BorderColor::all(match rarity {
+                    Some(rarity) if open => cards::Gem::color(rarity),
+                    _ => rule(),
+                }),
+                ChildOf(grid),
+            ))
+            .id();
+        if open {
+            cmd.entity(tile).insert((
+                Action::Deal(card),
+                RelativeCursorPosition::default(),
+                YardButton {
+                    selected: count > 0,
+                    confirm: false,
+                },
+            ));
+        }
+        let ink = if open || count > 0 { paper() } else { rule() };
+        let top = node(
+            cmd,
+            tile,
+            Node {
+                column_gap: px(4),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Color::NONE,
+        );
+        icon(
+            cmd,
+            top,
+            art.fitting(card),
+            if open { cyan() } else { rule() },
+            16.,
+        );
+        spacer(cmd, top);
+        if count > 0 {
+            text(cmd, top, format!("×{count}"), 13., cyan());
+        }
+        text(cmd, tile, face.name, 11., ink);
+        let foot = node(
+            cmd,
+            tile,
+            Node {
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Color::NONE,
+        );
+        let rank = match face.rank() {
+            (now, Some(most)) => format!("{now} / {most}"),
+            (now, None) if now > 0 => format!("rank {now}"),
+            _ => String::new(),
+        };
+        text(cmd, foot, rank, 10., muted());
+        spacer(cmd, foot);
+        if let Some(latest) = latest {
+            let back = button(
+                cmd,
+                foot,
+                Some(Action::Undo(latest)),
+                false,
+                false,
+                Node {
+                    width: px(20),
+                    height: px(16),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
+            );
+            text(cmd, back, "−", 12., paper());
+        }
+    }
+}
+
 fn test_briefing(cmd: &mut Commands, column: Entity, run: &Campaign) {
     let stage = run.stage;
     let grade = if stage.is_opening() {
