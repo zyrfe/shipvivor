@@ -80,6 +80,33 @@ const MINE_FUSE: f32 = 10.;
 const MINE_BLAST: f32 = 18.;
 const MINE_DAMAGE: f32 = 12.;
 
+/// Seconds the monitor takes to go down, the most she runs under, and how long the sea
+/// boils before she comes up (the last part of it breaking surface).
+const DIVE_SINK: f32 = 2.5;
+const DIVE_UNDER_MOST: f32 = 16.;
+const DIVE_RISE: f32 = 3.2;
+const DIVE_BREACH: f32 = 1.2;
+/// Metres a second she runs under, and how far off the ship's beam she comes up.
+const DIVE_SPEED: f32 = 11.;
+const DIVE_OFFSET: f32 = 460.;
+/// Seconds the mothership's dock gate takes to open, stands open and takes to shut.
+const GATE_OPENING: f32 = 3.5;
+const GATE_OPEN: f32 = 9.;
+const GATE_CLOSING: f32 = 2.;
+/// Boats she may have at sea at once, in her first phase, and the more each phase.
+const LAUNCHED_MOST: usize = 3;
+/// Metres between the twin's two centrelines; her consort lies to starboard.
+pub const TWIN_SPAN: f32 = 44.;
+/// The train's spacing: metres from the engine's centre to the first barge's, and
+/// between barges.
+const CAR_LEAD: f32 = 52.;
+const CAR_GAP: f32 = 34.;
+/// Metres between points on the engine's trail.
+const TRAIL_STEP: f32 = 4.;
+/// Metres a second the crawler gains when she charges, and the range she charges from.
+const CRAWL_DASH: f32 = 2.6;
+const CRAWL_CHARGE: f32 = 650.;
+
 /// A boss: which refit she carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum BossKind {
@@ -105,9 +132,26 @@ pub enum BossKind {
     Lantern,
     /// Bombers walking sticks of bombs across the ship's course.
     Carrier,
+    /// Two hulls yoked by a bridge that carries a great gun. She fires a gauntlet of
+    /// lanes ahead of her in two waves, with safe water between.
+    Twin,
+    /// An anchored fortress that raises batteries out of the sea at each gate.
+    Fortress,
+    /// A tracked crawler that cracks the sea into walls of ice and grinds through bergs.
+    Crawler,
+    /// An engine towing a train of armed barges. She holds at each gate until enough of
+    /// her barges are cut away.
+    Train,
+    /// A floating dockyard that launches boats out of her stern. Her open dock gate is
+    /// her weak point.
+    Mothership,
+    /// Crane arms that hurl icebergs, which land as barriers.
+    Hurler,
+    /// A monitor that dives, surfaces on the ship's beam and fires torpedoes.
+    Monitor,
 }
 impl BossKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 17] = [
         Self::Lance,
         Self::Cathedral,
         Self::MineMother,
@@ -118,6 +162,13 @@ impl BossKind {
         Self::Siege,
         Self::Lantern,
         Self::Carrier,
+        Self::Twin,
+        Self::Fortress,
+        Self::Crawler,
+        Self::Train,
+        Self::Mothership,
+        Self::Hurler,
+        Self::Monitor,
     ];
     /// The short name the dev tools take.
     pub fn key(self) -> &'static str {
@@ -132,6 +183,13 @@ impl BossKind {
             Self::Siege => "siege",
             Self::Lantern => "lantern",
             Self::Carrier => "carrier",
+            Self::Twin => "twin",
+            Self::Fortress => "fortress",
+            Self::Crawler => "crawler",
+            Self::Train => "train",
+            Self::Mothership => "mothership",
+            Self::Hurler => "hurler",
+            Self::Monitor => "monitor",
         }
     }
     /// Her name as the herald gives it.
@@ -147,6 +205,13 @@ impl BossKind {
             Self::Siege => "Siege Dreadnought",
             Self::Lantern => "The Lantern",
             Self::Carrier => "Battle-Carrier",
+            Self::Twin => "Twin Fortress",
+            Self::Fortress => "Fjord Fortress",
+            Self::Crawler => "Glacier Crawler",
+            Self::Train => "Barge Train",
+            Self::Mothership => "Dockyard Mothership",
+            Self::Hurler => "Iceberg Hurler",
+            Self::Monitor => "Deep Monitor",
         }
     }
     /// The boss a dev tool names: her key, her name, or `random`/`any` for one drawn
@@ -164,11 +229,21 @@ impl BossKind {
     /// The capital hull she is built on.
     pub fn hull(self) -> EnemyClass {
         match self {
-            Self::Lance | Self::Tesla | Self::Maelstrom | Self::Carrier => EnemyClass::Regent,
-            Self::Cathedral | Self::IceQueen | Self::Pyre | Self::Siege | Self::Lantern => {
-                EnemyClass::Parliament
-            }
-            Self::MineMother => EnemyClass::Commodore,
+            Self::Lance
+            | Self::Tesla
+            | Self::Maelstrom
+            | Self::Carrier
+            | Self::Fortress
+            | Self::Crawler
+            | Self::Mothership => EnemyClass::Regent,
+            Self::Cathedral
+            | Self::IceQueen
+            | Self::Pyre
+            | Self::Siege
+            | Self::Lantern
+            | Self::Twin
+            | Self::Hurler => EnemyClass::Parliament,
+            Self::MineMother | Self::Train | Self::Monitor => EnemyClass::Commodore,
         }
     }
     /// Her attacks in `phase`, taken in turn. Each phase adds to the last.
@@ -213,6 +288,37 @@ impl BossKind {
                 &[BombStick, Lanes],
                 &[BombStick, Lanes, MineBloom],
             ],
+            Self::Twin => [
+                &[Gauntlet, Siege],
+                &[Gauntlet, Siege, Mortars],
+                &[Gauntlet, Lanes, Siege, Mortars],
+            ],
+            Self::Fortress => [
+                &[Lanes, Mortars],
+                &[Lanes, Siege, Mortars],
+                &[Lanes, Siege, Mortars, Siege],
+            ],
+            Self::Crawler => [
+                &[Crack, Pack],
+                &[Crack, Pack, Mortars],
+                &[Crack, Crack, Pack, Siege],
+            ],
+            Self::Train => [&[Siege], &[Siege, Mortars], &[Siege, Lanes, Mortars]],
+            Self::Mothership => [
+                &[Launch, Mortars],
+                &[Launch, Mortars, Lanes],
+                &[Launch, Siege, Mortars, Lanes],
+            ],
+            Self::Hurler => [
+                &[Hurl, BergWall],
+                &[Hurl, Hurl, BergWall],
+                &[Hurl, Hurl, Siege, BergWall],
+            ],
+            Self::Monitor => [
+                &[Torpedoes, Siege, Dive],
+                &[Torpedoes, Mortars, Siege, Dive],
+                &[Torpedoes, Dive, Torpedoes, Siege, Dive],
+            ],
         };
         table[usize::from(phase.min(PHASES - 1))]
     }
@@ -233,6 +339,24 @@ pub enum Attack {
     Siege,
     Spotlight,
     Lanes,
+    /// Lanes ahead of a twin's pair in two waves, with safe water between them.
+    Gauntlet,
+    /// A crack runs across the sea toward the ship and heaves up into a wall of ice.
+    Crack,
+    /// The pack freezes about her for a while, and the ship slows in it.
+    Pack,
+    /// Her dock gate opens and boats run out of it.
+    Launch,
+    /// An iceberg thrown from her crane arm, which lands as a barrier.
+    Hurl,
+    /// She dives, runs under to the ship's beam and surfaces there.
+    Dive,
+    /// A fan of torpedoes from her bow tubes, their tracks drawn before they run.
+    Torpedoes,
+    /// A barge's ripple of rockets walked across the ship's course.
+    Rockets,
+    /// A barge's flame projector, which reaches only a short way.
+    Flame,
 }
 impl Attack {
     /// Seconds before her next attack, in her first phase.
@@ -250,6 +374,15 @@ impl Attack {
             Self::Siege => 4.,
             Self::Spotlight => 22.,
             Self::Lanes => 7.,
+            Self::Gauntlet => 9.,
+            Self::Crack => 7.,
+            Self::Pack => 18.,
+            Self::Launch => 12.,
+            Self::Hurl => 6.,
+            Self::Dive => 2.,
+            Self::Torpedoes => 6.,
+            Self::Rockets => 7.,
+            Self::Flame => 5.,
         }
     }
 }
@@ -273,6 +406,14 @@ pub enum StrikeKind {
     Upheave,
     /// The flame running back along a laid line of oil.
     Kindle,
+    /// A crack running across the sea, which heaves up into a wall of ice.
+    Crack,
+    /// An iceberg flying from her crane arm, which lands where its ring is drawn.
+    Hurl,
+    /// A torpedo's track drawn on the water before it runs: it runs when the fuse does.
+    Tube,
+    /// A barge's flame projector.
+    Flame,
 }
 
 /// A blow on its way, telegraphed on the water until its fuse runs out.
@@ -341,8 +482,15 @@ pub struct Zone {
     pub lock: f32,
     pub rest: f32,
     rig: u64,
+    /// It moves with the boss that made it: the pack about the crawler.
+    #[serde(default)]
+    follow: bool,
 }
 impl Zone {
+    /// The boss that made it.
+    pub fn owner(&self) -> u64 {
+        self.rig
+    }
     /// How far it has taken hold, from 0 to 1, fading as it ends.
     pub fn strength(&self) -> f32 {
         let rise = 1. - (self.spin_up / self.charge.max(1e-3)).clamp(0., 1.);
@@ -371,6 +519,69 @@ enum Cast {
         t: f32,
         aim: Vec2,
     },
+    /// The mothership's dock gate opening, open while boats run out, and closing.
+    Launch {
+        t: f32,
+        sent: u8,
+    },
+    /// The monitor going down, running under to `to`, and coming up there.
+    Dive {
+        stage: DiveStage,
+        t: f32,
+        to: Vec2,
+    },
+}
+
+/// The monitor's dive, stage by stage.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum DiveStage {
+    /// Flooding her tanks and going down.
+    Sinking,
+    /// Running under, out of reach.
+    Under,
+    /// Blowing her tanks: the sea boils where she is about to break surface.
+    Rising,
+}
+
+/// What a barge of the train carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum CarRole {
+    Mortars,
+    Rockets,
+    Mines,
+    Flame,
+    Flak,
+}
+impl CarRole {
+    /// The train's barges, from the engine back.
+    pub const TRAIN: [Self; 5] = [
+        Self::Flak,
+        Self::Mortars,
+        Self::Mines,
+        Self::Flame,
+        Self::Rockets,
+    ];
+    fn attack(self) -> Attack {
+        match self {
+            Self::Mortars => Attack::Mortars,
+            Self::Rockets => Attack::Rockets,
+            Self::Mines => Attack::MineBloom,
+            Self::Flame => Attack::Flame,
+            Self::Flak => Attack::Lanes,
+        }
+    }
+}
+
+/// Her place in a boss of more than one hull.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Part {
+    /// The boss proper, or one of a single hull.
+    #[default]
+    Lead,
+    /// A twin's starboard hull, yoked to the lead's.
+    Consort { lead: u64 },
+    /// A barge in the train, `index` back from the engine.
+    Car { engine: u64, index: u8, role: CarRole },
 }
 
 /// A boss's refit and how far into her fight she is.
@@ -389,8 +600,97 @@ pub struct Rig {
     turn: usize,
     cast: Option<Cast>,
     hardened: bool,
+    /// Her place in a boss of more than one hull.
+    #[serde(default)]
+    pub part: Part,
+    /// Where she lies at anchor: the fortress, from her first tick.
+    #[serde(default)]
+    home: Option<Vec2>,
+    /// Points along the engine's wake, newest first, that her barges follow.
+    #[serde(default)]
+    trail: Vec<Vec2>,
+    /// Barges the engine put to sea with.
+    #[serde(default)]
+    pub cars: u8,
+    /// Phases whose batteries the fortress has raised.
+    #[serde(default)]
+    raised: u8,
+    /// The mothership's dock is wrecked until her next phase.
+    #[serde(default)]
+    pub jammed: bool,
+    /// Seconds the engine has lately been held at her gate by her barges.
+    #[serde(default)]
+    pub coupled: f32,
+    /// Boats the mothership has launched, by id.
+    #[serde(default)]
+    launched: Vec<u64>,
 }
 impl Rig {
+    fn new(id: u64, kind: BossKind, part: Part) -> Self {
+        Self {
+            id,
+            kind,
+            phase: 0,
+            ward: 0.,
+            saved: None,
+            next: 5.,
+            turn: 0,
+            cast: None,
+            hardened: false,
+            part,
+            home: None,
+            trail: Vec::new(),
+            cars: 0,
+            raised: 0,
+            jammed: false,
+            coupled: 0.,
+            launched: Vec::new(),
+        }
+    }
+    /// Where the siege gun is laid, while she lays it.
+    pub fn siege_aim(&self) -> Option<Vec2> {
+        match self.cast {
+            Some(Cast::Siege { aim, .. }) => Some(aim),
+            _ => None,
+        }
+    }
+    /// The boss proper, rather than a twin's consort or a barge.
+    pub fn is_lead(&self) -> bool {
+        self.part == Part::Lead
+    }
+    /// The monitor's dive stage and how deep she lies, from 0 at the surface to 1 under.
+    pub fn dive(&self) -> Option<(DiveStage, f32)> {
+        match self.cast {
+            Some(Cast::Dive { stage, t, .. }) => Some((
+                stage,
+                match stage {
+                    DiveStage::Sinking => (t / DIVE_SINK).min(1.),
+                    DiveStage::Under => 1.,
+                    DiveStage::Rising => {
+                        1. - ((t - (DIVE_RISE - DIVE_BREACH)) / DIVE_BREACH).clamp(0., 1.)
+                    }
+                },
+            )),
+            _ => None,
+        }
+    }
+    /// How far open the mothership's dock gate stands, from 0 shut to 1 down.
+    pub fn gate(&self) -> f32 {
+        match self.cast {
+            Some(Cast::Launch { t, .. }) => {
+                let opening = (t / GATE_OPENING).min(1.);
+                let closing = ((GATE_OPENING + GATE_OPEN + GATE_CLOSING - t) / GATE_CLOSING)
+                    .clamp(0., 1.);
+                opening.min(closing)
+            }
+            _ => 0.,
+        }
+    }
+    /// She is under water and out of reach of shot.
+    pub fn submerged(&self) -> bool {
+        matches!(self.dive(), Some((stage, depth)) if stage != DiveStage::Sinking || depth > 0.6)
+            && !matches!(self.dive(), Some((DiveStage::Rising, depth)) if depth < 0.5)
+    }
     /// The lance's stage and how far through it she is, from 0 to 1, while she works it.
     pub fn lance(&self) -> Option<(LanceStage, f32)> {
         match self.cast {
@@ -415,6 +715,9 @@ pub struct Rigs {
     zones: Vec<Zone>,
     /// Surfaced mines' fuses, by the mine's body id.
     fuses: Vec<(u64, f32)>,
+    /// Batteries and dock gates standing on the sea, which shot can wreck.
+    #[serde(default)]
+    works: Vec<works::Work>,
 }
 
 /// How a telegraph is drawn on the water.
@@ -446,6 +749,10 @@ pub enum Tint {
     Beam,
     /// A whirlpool's reach.
     Whirl,
+    /// A torpedo's track before it runs.
+    Venom,
+    /// A weak point open to fire.
+    Target,
 }
 /// A telegraph on the water: its shape, colour and how far its fill has run, from 0
 /// when it appears to 1 as it lands.
@@ -475,7 +782,7 @@ fn turn_toward(from: f32, to: f32, most: f32) -> f32 {
 
 impl Battle {
     /// Put boss `kind` to sea at `pos` on `heading`, bound for `toward`. Her body id,
-    /// or why she can't go there.
+    /// or why she can't go there. A twin brings her consort and the train her barges.
     pub fn dev_boss(
         &mut self,
         kind: BossKind,
@@ -483,21 +790,64 @@ impl Battle {
         heading: f32,
         toward: Vec2,
     ) -> Result<u64, String> {
-        let id = self.dev_spawn(kind.hull(), pos, heading, None)?;
-        if let Some(r) = self.raiders.iter_mut().find(|r| r.body.id == id) {
-            r.last_sighting = Some(toward);
+        let forward = direction(heading);
+        let mut extras: Vec<(EnemyClass, Vec2, Part)> = Vec::new();
+        match kind {
+            BossKind::Twin => {
+                let at = pos + forward.perp() * TWIN_SPAN;
+                extras.push((kind.hull(), at, Part::Consort { lead: 0 }));
+            }
+            BossKind::Train => {
+                for (k, role) in CarRole::TRAIN.into_iter().enumerate() {
+                    let back = CAR_LEAD + CAR_GAP * k as f32;
+                    let part = Part::Car {
+                        engine: 0,
+                        index: k as u8,
+                        role,
+                    };
+                    extras.push((EnemyClass::Minelayer, pos - forward * back, part));
+                }
+            }
+            _ => {}
         }
-        self.rigs.rigs.push(Rig {
-            id,
-            kind,
-            phase: 0,
-            ward: 0.,
-            saved: None,
-            next: 5.,
-            turn: 0,
-            cast: None,
-            hardened: false,
-        });
+        self.dev_check_water(kind.hull().profile().hull.radius, pos)?;
+        for (class, at, _) in &extras {
+            self.dev_check_water(class.profile().hull.radius, *at)?;
+        }
+        let id = self.dev_spawn(kind.hull(), pos, heading, None)?;
+        let mut rig = Rig::new(id, kind, Part::Lead);
+        if kind == BossKind::Train {
+            let length = CAR_LEAD + CAR_GAP * CarRole::TRAIN.len() as f32 + TRAIL_STEP;
+            rig.trail = (0..=(length / TRAIL_STEP) as usize)
+                .map(|k| pos - forward * TRAIL_STEP * k as f32)
+                .collect();
+        }
+        let mut rigs = Vec::new();
+        for (class, at, part) in extras {
+            let Ok(extra) = self.dev_spawn(class, at, heading, None) else {
+                continue;
+            };
+            let part = match part {
+                Part::Consort { .. } => Part::Consort { lead: id },
+                Part::Car { index, role, .. } => {
+                    rig.cars += 1;
+                    Part::Car {
+                        engine: id,
+                        index,
+                        role,
+                    }
+                }
+                Part::Lead => Part::Lead,
+            };
+            rigs.push(Rig::new(extra, kind, part));
+        }
+        self.rigs.rigs.push(rig);
+        self.rigs.rigs.extend(rigs);
+        for r in &mut self.raiders {
+            if self.rigs.rigs.iter().any(|rig| rig.id == r.body.id) {
+                r.last_sighting = Some(toward);
+            }
+        }
         Ok(id)
     }
     /// Every boss rig at sea.
@@ -557,7 +907,9 @@ impl Battle {
             let tint = match s.kind {
                 StrikeKind::Discharge => Tint::Arc,
                 StrikeKind::Seed | StrikeKind::Upheave => Tint::Froth,
-                StrikeKind::Kindle => Tint::Oil,
+                StrikeKind::Kindle | StrikeKind::Flame => Tint::Oil,
+                StrikeKind::Crack => Tint::Frost,
+                StrikeKind::Tube => Tint::Venom,
                 _ => Tint::Danger,
             };
             let shape = if s.lane() {
@@ -660,8 +1012,62 @@ impl Battle {
                         fill,
                     });
                 }
+                Some(Cast::Launch { t, .. }) => {
+                    // The dock's mouth: a target once the gate is down.
+                    let hull = r.class.profile().hull;
+                    let gate = r.body.pos - r.body.forward() * hull.stern;
+                    let (tint, fill) = if t < GATE_OPENING {
+                        (Tint::Warning, t / GATE_OPENING)
+                    } else {
+                        (Tint::Target, 1.)
+                    };
+                    if !rig.jammed {
+                        marks.push(Mark {
+                            shape: MarkShape::Ring {
+                                at: gate,
+                                radius: 16.,
+                                inner: 0.,
+                            },
+                            tint,
+                            fill,
+                        });
+                    }
+                }
+                Some(Cast::Dive { stage, t, to }) => {
+                    let hull = r.class.profile().hull;
+                    let (at, radius, fill) = match stage {
+                        DiveStage::Sinking => (r.body.pos, hull.bow, (t / DIVE_SINK).min(1.)),
+                        DiveStage::Under => (r.body.pos, 18., 0.35),
+                        DiveStage::Rising => (to, hull.bow * 1.1, (t / DIVE_RISE).min(1.)),
+                    };
+                    marks.push(Mark {
+                        shape: MarkShape::Ring {
+                            at,
+                            radius,
+                            inner: 0.,
+                        },
+                        tint: Tint::Froth,
+                        fill,
+                    });
+                }
                 None => {}
             }
+        }
+        for w in &self.rigs.works {
+            let (tint, radius, fill) = match w.kind {
+                works::WorkKind::Battery if w.rise < 1. => (Tint::Warning, 16., w.rise),
+                works::WorkKind::Battery => continue,
+                works::WorkKind::Gate => (Tint::Target, 14., w.strength / w.max.max(1.)),
+            };
+            marks.push(Mark {
+                shape: MarkShape::Ring {
+                    at: w.at,
+                    radius,
+                    inner: 0.,
+                },
+                tint,
+                fill,
+            });
         }
         marks
     }
@@ -684,7 +1090,22 @@ impl Battle {
     /// through her next gate, which she changes phase at instead.
     pub(super) fn hold_gates(&mut self, events: &mut Events) {
         let mut shrugs = Vec::new();
+        // Barges each engine has lost.
+        let cut: Vec<(u64, u8)> = (self.rigs.rigs.iter())
+            .filter(|rig| rig.cars > 0)
+            .map(|rig| {
+                let left = (self.rigs.rigs.iter())
+                    .filter(|car| matches!(car.part, Part::Car { engine, .. } if engine == rig.id))
+                    .filter(|car| self.raiders.iter().any(|r| r.body.id == car.id && r.afloat()))
+                    .count();
+                (rig.id, rig.cars.saturating_sub(left as u8))
+            })
+            .collect();
         for rig in &mut self.rigs.rigs {
+            // A barge is cut away and sunk as any ship is.
+            if matches!(rig.part, Part::Car { .. }) {
+                continue;
+            }
             let Some(r) = self.raiders.iter_mut().find(|r| r.body.id == rig.id) else {
                 continue;
             };
@@ -709,7 +1130,16 @@ impl Battle {
             }
             r.ship = saved.clone();
             r.sync();
+            // The engine holds at her gate while too many of her barges are coupled.
+            if let Some(&(_, lost)) = cut.iter().find(|(id, _)| *id == rig.id) {
+                let need = (u32::from(rig.cars) * 2 * u32::from(rig.phase + 1)).div_ceil(5);
+                if u32::from(lost) < need {
+                    rig.coupled = 2.;
+                    continue;
+                }
+            }
             rig.phase += 1;
+            rig.jammed = false;
             rig.ward = WARD;
             rig.cast = None;
             rig.next = WARD * 0.6;
@@ -744,9 +1174,11 @@ impl Battle {
             && self.rigs.strikes.is_empty()
             && self.rigs.zones.is_empty()
             && self.rigs.fuses.is_empty()
+            && self.rigs.works.is_empty()
         {
             return;
         }
+        self.yoke();
         let mut rigs = std::mem::take(&mut self.rigs.rigs);
         for rig in &mut rigs {
             self.work_rig(rig, dt, orders, way, events);
@@ -754,6 +1186,7 @@ impl Battle {
         self.rigs.rigs = rigs;
         self.fuse_strikes(dt, orders, events);
         self.tend_zones(dt, orders, way);
+        self.tend_works(dt, orders, way);
         self.fuse_mines(dt, orders, events);
     }
 
@@ -766,11 +1199,15 @@ impl Battle {
         events: &mut Events,
     ) {
         rig.ward = (rig.ward - dt).max(0.);
+        rig.coupled = (rig.coupled - dt).max(0.);
         if !rig.hardened {
             rig.hardened = true;
-            let factor = STOUTNESS * super::regent_hardening(self.weight_of_fire(orders));
-            if let Some(r) = self.raiders.iter_mut().find(|r| r.body.id == rig.id) {
-                r.harden(factor);
+            // A barge is an ordinary hull; the boss proper and a twin's consort are not.
+            if !matches!(rig.part, Part::Car { .. }) {
+                let factor = STOUTNESS * super::regent_hardening(self.weight_of_fire(orders));
+                if let Some(r) = self.raiders.iter_mut().find(|r| r.body.id == rig.id) {
+                    r.harden(factor);
+                }
             }
         }
         let Some(i) = self.raiders.iter().position(|r| r.body.id == rig.id) else {
@@ -785,8 +1222,22 @@ impl Battle {
             rig.cast = None;
             return;
         }
+        if matches!(rig.part, Part::Consort { .. }) {
+            // The consort's guns are her own; the pair's attacks are the lead's.
+            return;
+        }
+        match rig.kind {
+            BossKind::Fortress if rig.is_lead() => self.raise_batteries(rig, at, player),
+            BossKind::Crawler => self.crawl(i, player, dt),
+            BossKind::Mothership => {
+                let raiders = &self.raiders;
+                rig.launched
+                    .retain(|b| raiders.iter().any(|r| r.body.id == *b && r.afloat()));
+            }
+            _ => {}
+        }
         if let Some(cast) = rig.cast {
-            rig.cast = self.work_cast(rig.id, i, cast, dt, orders, way, events);
+            rig.cast = self.work_cast(rig, i, cast, dt, orders, way, events);
             return;
         }
         rig.next -= dt;
@@ -797,8 +1248,24 @@ impl Battle {
             rig.next = 1.;
             return;
         }
-        let list = rig.kind.repertoire(rig.phase);
-        let attack = list[rig.turn % list.len()];
+        let car = match rig.part {
+            Part::Car { role, .. } => Some(role),
+            _ => None,
+        };
+        let mut attack = match car {
+            Some(role) => role.attack(),
+            None => {
+                let list = rig.kind.repertoire(rig.phase);
+                list[rig.turn % list.len()]
+            }
+        };
+        // A jammed dock launches nothing until her next phase: she shells instead.
+        if attack == Attack::Launch
+            && (rig.jammed
+                || rig.launched.len() >= LAUNCHED_MOST + 2 * usize::from(rig.phase))
+        {
+            attack = Attack::Mortars;
+        }
         rig.turn += 1;
         rig.next = attack.cooldown() * TEMPO[usize::from(rig.phase.min(2))];
         let seed = self.serial ^ rig.id.wrapping_mul(0x51_7cc1);
@@ -821,7 +1288,11 @@ impl Battle {
                 });
             }
             Attack::Mortars => {
-                let n = 5 + usize::from(rig.phase) * 2;
+                let n = if car.is_some() {
+                    3
+                } else {
+                    5 + usize::from(rig.phase) * 2
+                };
                 for k in 0..n {
                     let fuse = 4.2 + 0.35 * k as f32;
                     let mut spot = lead(fuse * 0.8);
@@ -872,6 +1343,7 @@ impl Battle {
                     lock: 0.,
                     rest: 0.,
                     rig: id,
+                    follow: false,
                 });
                 self.serial += 1;
             }
@@ -909,6 +1381,7 @@ impl Battle {
                     lock: 0.,
                     rest: 0.,
                     rig: id,
+                    follow: false,
                 });
                 self.serial += 1;
             }
@@ -939,11 +1412,16 @@ impl Battle {
                     lock: 0.,
                     rest: 0.,
                     rig: id,
+                    follow: false,
                 });
                 self.serial += 1;
             }
             Attack::MineBloom => {
-                let n = 6 + 2 * usize::from(rig.phase);
+                let n = if car.is_some() {
+                    4
+                } else {
+                    6 + 2 * usize::from(rig.phase)
+                };
                 for k in 0..n {
                     let angle = luck(seed, 50 + k as u64) * std::f32::consts::TAU;
                     let out = 35. + 120. * luck(seed, 70 + k as u64);
@@ -956,7 +1434,8 @@ impl Battle {
                 let toward = (player - at).normalize_or(Vec2::Y);
                 let across = toward.perp();
                 let shift = if luck(seed, 4) < 0.5 { 32. } else { -32. };
-                for k in 0..4 {
+                let lanes = if car.is_some() { 2 } else { 4 };
+                for k in 0..lanes {
                     let off = (k as f32 - 1.5) * 64. + shift;
                     let near = player - toward * 230. + across * off;
                     let far = player + toward * 230. + across * off;
@@ -973,6 +1452,146 @@ impl Battle {
                     );
                 }
             }
+            Attack::Gauntlet => {
+                // From the bridge between her hulls, down the bearing of the ship: the
+                // first wave on alternate lanes, the second between them, and a strip
+                // between each that neither touches.
+                let centre = match self.consort_of(id) {
+                    Some(c) => at.lerp(c, 0.5),
+                    None => at,
+                };
+                let toward = (lead(3.) - centre).normalize_or(Vec2::Y);
+                let across = toward.perp();
+                for k in -2_i32..=2 {
+                    let off = k as f32 * 40.;
+                    let near = centre + toward * 60. + across * off;
+                    let far = near + toward * 1150.;
+                    let fuse = if k % 2 == 0 { 3.6 } else { 5.6 };
+                    self.send(id, StrikeKind::Barrage, near, far, centre, 13., 0., fuse, 18.);
+                }
+            }
+            Attack::Crack => {
+                let hull = self.raiders[i].class.profile().hull;
+                let bow = at + self.raiders[i].body.forward() * hull.bow;
+                let target = lead(3.6);
+                let toward = (target - bow).normalize_or(Vec2::Y);
+                let length = (bow.distance(target) + 90.).min(760.);
+                let to = bow + toward * length;
+                self.send(id, StrikeKind::Crack, bow, to, bow, 16., 0., 3.6, 14.);
+            }
+            Attack::Pack => {
+                self.rigs.zones.push(Zone {
+                    id: self.serial,
+                    kind: ZoneKind::Ice,
+                    at,
+                    radius: 280. + 40. * f32::from(rig.phase),
+                    spin_up: 3.,
+                    charge: 3.,
+                    life: 15.,
+                    lock: 0.,
+                    rest: 0.,
+                    rig: id,
+                    follow: true,
+                });
+                self.serial += 1;
+            }
+            Attack::Launch => {
+                rig.cast = Some(Cast::Launch { t: 0., sent: 0 });
+            }
+            Attack::Hurl => {
+                let n = 1 + usize::from(rig.phase);
+                let target = lead(3.4);
+                let across = (target - at).normalize_or(Vec2::Y).perp();
+                for k in 0..n {
+                    // The first at the ship; the rest either side of her, to fence her in.
+                    let side = if k % 2 == 0 { 1. } else { -1. };
+                    let off = if k == 0 { 0. } else { side * (60. + 30. * (k / 2) as f32) };
+                    let spot = target + across * off;
+                    let fuse = 3.4 + 0.5 * k as f32;
+                    self.send(id, StrikeKind::Hurl, spot, spot, at, 24., 0., fuse, 16.);
+                }
+            }
+            Attack::Dive => {
+                rig.cast = Some(Cast::Dive {
+                    stage: DiveStage::Sinking,
+                    t: 0.,
+                    to: at,
+                });
+            }
+            Attack::Torpedoes => self.fan(id, i, 3 + rig.phase, player, way),
+            Attack::Rockets => {
+                let course = way
+                    .try_normalize()
+                    .unwrap_or((player - at).normalize_or(Vec2::Y));
+                let centre = lead(2.6);
+                for k in 0..6 {
+                    let spot = centre + course * (k as f32 - 2.5) * 20.;
+                    let fuse = 2.2 + 0.25 * k as f32;
+                    self.send(id, StrikeKind::Bomb, spot, spot, at, 12., 0., fuse, 8.);
+                }
+            }
+            Attack::Flame => {
+                if range < 300. {
+                    let toward = (player - at).normalize_or(Vec2::Y);
+                    let to = at + toward * (range + 30.).min(240.);
+                    self.send(id, StrikeKind::Flame, at, to, at, 12., 0., 1.6, 10.);
+                } else {
+                    rig.next = 1.;
+                }
+            }
+        }
+    }
+
+    /// Where a twin's consort lies, if she is yoked to `lead` and afloat.
+    fn consort_of(&self, lead: u64) -> Option<Vec2> {
+        let id = self
+            .rigs
+            .rigs
+            .iter()
+            .find(|r| r.part == Part::Consort { lead })?
+            .id;
+        self.raiders
+            .iter()
+            .find(|r| r.body.id == id && r.afloat())
+            .map(|r| r.body.pos)
+    }
+
+    /// The crawler grinds through any ice in her way, and charges the ship once she is
+    /// near and bearing down on her.
+    fn crawl(&mut self, i: usize, player: Vec2, dt: f32) {
+        let r = &self.raiders[i];
+        let hull = r.class.profile().hull;
+        let forward = r.body.forward();
+        let keel: [Vec2; 4] =
+            std::array::from_fn(|k| r.body.pos + forward * (hull.bow - k as f32 / 3. * (hull.bow + hull.stern)));
+        for berg in &mut self.floe.icebergs {
+            if keel
+                .iter()
+                .any(|p| p.distance(berg.body.pos) < hull.radius + berg.radius + 4.)
+            {
+                berg.strike(400. * dt, forward);
+            }
+        }
+        let r = &mut self.raiders[i];
+        let to = player - r.body.pos;
+        if to.length() < CRAWL_CHARGE && forward.dot(to.normalize_or_zero()) > 0.85 {
+            r.body.pos += forward * CRAWL_DASH * dt;
+        }
+    }
+
+    /// A fan of `n` torpedoes from her bow, each track drawn before it runs, laid to
+    /// meet the ship on her course.
+    fn fan(&mut self, id: u64, i: usize, n: u8, player: Vec2, way: Vec2) {
+        let r = &self.raiders[i];
+        let bow = r.body.pos + r.body.forward() * r.class.profile().hull.bow;
+        let meet = super::torpedo::intercept(bow, player, way, super::torpedo::TORPEDO_SPEED)
+            .unwrap_or(player);
+        let aim = bearing(meet - bow);
+        for k in 0..n {
+            let spread = (f32::from(k) - (f32::from(n) - 1.) / 2.) * 0.11;
+            let to = bow + direction(aim + spread) * 650.;
+            let fuse = 1.6 + 0.12 * f32::from(k);
+            self.send(id, StrikeKind::Tube, bow, to, bow, 5., 0., fuse, 0.);
         }
     }
 
@@ -981,7 +1600,7 @@ impl Battle {
     #[allow(clippy::too_many_arguments)]
     fn work_cast(
         &mut self,
-        id: u64,
+        rig: &mut Rig,
         i: usize,
         cast: Cast,
         dt: f32,
@@ -990,7 +1609,10 @@ impl Battle {
         events: &mut Events,
     ) -> Option<Cast> {
         let player = orders.player;
+        let id = rig.id;
         match cast {
+            Cast::Launch { t, sent } => self.work_launch(rig, i, t + dt, sent, player),
+            Cast::Dive { stage, t, to } => self.work_dive(rig, i, stage, t + dt, to, dt, orders, way),
             Cast::Lance {
                 stage,
                 mut t,
@@ -1090,6 +1712,136 @@ impl Battle {
                     SIEGE_FLIGHT,
                     38.,
                 );
+                None
+            }
+        }
+    }
+
+    /// The mothership's gate opens, boats run out of her dock one after another, and it
+    /// shuts. Wrecked, it stays down and lets nothing more out.
+    fn work_launch(&mut self, rig: &mut Rig, i: usize, t: f32, mut sent: u8, player: Vec2) -> Option<Cast> {
+        let r = &self.raiders[i];
+        let hull = r.class.profile().hull;
+        let (pos, forward, heading) = (r.body.pos, r.body.forward(), r.body.heading);
+        let gate = pos - forward * hull.stern;
+        if t >= GATE_OPENING && !rig.jammed {
+            self.open_gate(rig.id, gate, heading + std::f32::consts::PI);
+        }
+        let boats: &[EnemyClass] = match rig.phase {
+            0 => &[EnemyClass::Patrol, EnemyClass::Patrol],
+            1 => &[EnemyClass::Patrol, EnemyClass::Destroyer, EnemyClass::Patrol],
+            _ => &[
+                EnemyClass::Destroyer,
+                EnemyClass::Patrol,
+                EnemyClass::Destroyer,
+                EnemyClass::Patrol,
+            ],
+        };
+        let due = ((t - GATE_OPENING - 1.) / 1.6).floor();
+        let room = LAUNCHED_MOST + 2 * usize::from(rig.phase);
+        while !rig.jammed
+            && t < GATE_OPENING + GATE_OPEN
+            && f32::from(sent) <= due
+            && usize::from(sent) < boats.len()
+        {
+            let class = boats[usize::from(sent)];
+            sent += 1;
+            if rig.launched.len() >= room {
+                continue;
+            }
+            let side = if sent % 2 == 0 { 1. } else { -1. };
+            let out = gate - forward * 14. + forward.perp() * side * 4.;
+            let heading = heading + std::f32::consts::PI + side * 0.35;
+            if let Ok(boat) = self.dev_spawn(class, out, heading, None) {
+                if let Some(b) = self.raiders.iter_mut().find(|b| b.body.id == boat) {
+                    b.last_sighting = Some(player);
+                }
+                rig.launched.push(boat);
+                self.effects.push(Effect {
+                    body: body(&mut self.serial, out, heading),
+                    kind: EffectKind::Splash,
+                    height: 0.,
+                    age: 0.,
+                });
+            }
+        }
+        (t < GATE_OPENING + GATE_OPEN + GATE_CLOSING).then_some(Cast::Launch { t, sent })
+    }
+
+    /// The monitor floods down, runs under to the ship's beam, boils the sea where she
+    /// is coming up and breaks surface with her tubes on the ship.
+    #[allow(clippy::too_many_arguments)]
+    fn work_dive(
+        &mut self,
+        rig: &mut Rig,
+        i: usize,
+        stage: DiveStage,
+        t: f32,
+        to: Vec2,
+        dt: f32,
+        orders: &Orders,
+        way: Vec2,
+    ) -> Option<Cast> {
+        let player = orders.player;
+        // Down there no shot reaches her and her guns are silent.
+        if stage != DiveStage::Sinking || t > DIVE_SINK * 0.6 {
+            rig.ward = rig.ward.max(0.25);
+        }
+        let hull = self.raiders[i].class.profile().hull;
+        let r = &mut self.raiders[i];
+        r.suppress(1.);
+        match stage {
+            DiveStage::Sinking => {
+                if t < DIVE_SINK {
+                    return Some(Cast::Dive { stage, t, to });
+                }
+                // She comes up on the ship's beam, on whichever side is nearer.
+                let course = way
+                    .try_normalize()
+                    .unwrap_or((player - r.body.pos).normalize_or(Vec2::Y).perp());
+                let beam = course.perp();
+                let side = if (r.body.pos - player).dot(beam) >= 0. { 1. } else { -1. };
+                let spot = player + beam * side * DIVE_OFFSET + way * 6.;
+                let to = self.navigable_position(spot, hull.radius + 6.);
+                Some(Cast::Dive {
+                    stage: DiveStage::Under,
+                    t: 0.,
+                    to,
+                })
+            }
+            DiveStage::Under => {
+                let off = to - r.body.pos;
+                let step = (DIVE_SPEED * dt).min(off.length());
+                let ahead = off.normalize_or(r.body.forward());
+                r.body.pos += ahead * step;
+                r.body.heading = turn_toward(r.body.heading, bearing(ahead), 0.6 * dt);
+                r.way = ahead * DIVE_SPEED;
+                if off.length() > 12. && t < DIVE_UNDER_MOST {
+                    return Some(Cast::Dive { stage, t, to });
+                }
+                Some(Cast::Dive {
+                    stage: DiveStage::Rising,
+                    t: 0.,
+                    to: r.body.pos,
+                })
+            }
+            DiveStage::Rising => {
+                // She swings her bow onto the ship as she comes up.
+                let aim = bearing(player - r.body.pos);
+                r.body.heading = turn_toward(r.body.heading, aim, 0.9 * dt);
+                r.way = Vec2::ZERO;
+                if t < DIVE_RISE {
+                    return Some(Cast::Dive { stage, t, to });
+                }
+                rig.ward = 0.;
+                self.effects.push(Effect {
+                    body: body(&mut self.serial, to, aim),
+                    kind: EffectKind::Column,
+                    height: 0.,
+                    age: 0.,
+                });
+                self.fan(rig.id, i, 3 + rig.phase, player, way);
+                rig.next = rig.next.max(2.5);
                 None
             }
         }
@@ -1265,6 +2017,45 @@ impl Battle {
             StrikeKind::Kindle => {
                 self.ignite(s.at, s.radius);
             }
+            StrikeKind::Crack => {
+                // The crack heaves up into a broken wall of ice, clear of the ship.
+                let length = s.at.distance(s.to);
+                let n = (length / 55.).floor().max(1.) as usize;
+                for k in 1..=n {
+                    let t = k as f32 / n as f32;
+                    let jog = (luck(s.id, k as u64) - 0.5) * 24.;
+                    let spot = s.at.lerp(s.to, t) + (s.to - s.at).normalize_or_zero().perp() * jog;
+                    show.push((spot, EffectKind::Shatter(12)));
+                    if spot.distance(orders.player) > 30. && luck(s.id, 40 + k as u64) < 0.75 {
+                        let radius = 8. + 6. * luck(s.id, 80 + k as u64);
+                        let shape = if k % 3 == 0 {
+                            IceShape::Pinnacle
+                        } else {
+                            IceShape::Tabular
+                        };
+                        self.raise_berg(spot, radius, shape);
+                    }
+                }
+            }
+            StrikeKind::Hurl => {
+                show.push((s.at, EffectKind::Shatter(20)));
+                show.push((s.at, EffectKind::Column));
+                if s.at.distance(orders.player) > 26. {
+                    let radius = 11. + 5. * luck(s.id, 7);
+                    self.raise_berg(s.at, radius, IceShape::Dome);
+                }
+            }
+            StrikeKind::Tube => {
+                self.fire_torpedo(s.at, bearing(s.to - s.at), s.rig);
+                show.push((s.at, EffectKind::Splash));
+            }
+            StrikeKind::Flame => {
+                let n = (s.at.distance(s.to) / 24.).ceil().max(1.) as usize;
+                for k in 0..=n {
+                    show.push((s.at.lerp(s.to, k as f32 / n as f32), EffectKind::Burst));
+                }
+                self.ignite(s.at.lerp(s.to, 0.5), s.at.distance(s.to) * 0.5 + s.radius);
+            }
         }
         for (at, kind) in show {
             self.effects.push(Effect {
@@ -1319,6 +2110,11 @@ impl Battle {
     fn tend_zones(&mut self, dt: f32, orders: &Orders, way: Vec2) {
         let player = orders.player;
         let mut calls = Vec::new();
+        for z in self.rigs.zones.iter_mut().filter(|z| z.follow) {
+            if let Some(r) = self.raiders.iter().find(|r| r.body.id == z.rig) {
+                z.at = r.body.pos;
+            }
+        }
         self.rigs.zones.retain_mut(|z| {
             if z.spin_up > 0. {
                 z.spin_up -= dt;
@@ -1450,3 +2246,6 @@ fn emitter(r: &Raider) -> Vec2 {
 
 #[cfg(test)]
 mod tests;
+mod works;
+mod yoke;
+pub use works::{Work, WorkKind};

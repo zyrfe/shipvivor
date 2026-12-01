@@ -19,14 +19,16 @@ use Weight::*;
 
 /// What each round of a run musters, by class: destroyers, cruisers, battleships. A
 /// yard's launches and a harbour's squadron of a class take the listed weights in turn.
+/// Belted heavy destroyers and cruisers join from the fourth round, so a broadside stops
+/// clearing the sea well before the battle lines of the sixth.
 #[rustfmt::skip]
 const ROSTER: [[&[Weight]; 3]; super::RUN_ROUNDS] = [
     [&[Light], &[Light], &[Light]],
     [&[Light], &[Light], &[Light]],
-    [&[Light], &[Light, Standard], &[Light]],
-    [&[Light, Standard], &[Standard, Light], &[Light, Standard]],
-    [&[Standard, Light], &[Standard], &[Standard]],
-    [&[Standard, Heavy], &[Heavy, Standard], &[Heavy, UltraHeavy]],
+    [&[Light, Standard], &[Light, Standard], &[Light]],
+    [&[Standard, Heavy], &[Standard, Heavy], &[Light, Standard]],
+    [&[Heavy, Standard], &[Heavy, Standard], &[Standard, Heavy]],
+    [&[Heavy], &[Heavy], &[Heavy, UltraHeavy]],
     [&[Heavy, Standard], &[Heavy], &[UltraHeavy, Heavy]],
 ];
 

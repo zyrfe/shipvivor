@@ -35,28 +35,33 @@ type Squadrons = [&'static [EnemyClass]; 3];
 /// The squadron lying in each base's harbour when a sector of mixed waters opens, by
 /// round and by where the base stands up the channel. The first round's are small, a
 /// cruiser and her two destroyers at the head, and the last rounds' are battle fleets.
+/// From the third round every squadron grows by a hull or two more than the round
+/// before, too many to sink in one broadside: she has to choose which to fight first
+/// and keep the rest's guns quiet meanwhile.
 #[rustfmt::skip]
 const MIXED: [Squadrons; RUN_ROUNDS] = [
     [&super::GARRISON, &[P, P, D], &[D, D, C]],
     [&[P, P], &[M, D, D, C], &[F, D, D, C, C]],
-    [&[P, P, D], &[M, D, D, C], &[F, D, D, C, C, B]],
-    [&[D, D, C], &[D, D, D, C, C], &[D, D, D, C, C, C, B]],
-    [&[M, D, D, C], &[F, D, D, C, C, B], &[M, F, V, D, C, C, C, B, B]],
-    [&[D, D, D, C, C, B], &[D, D, D, D, C, C, B, B], &[M, F, V, D, D, C, C, C, C, B, B, B]],
-    [&[D, D, D, C, C, B], &[D, D, D, D, C, C, B, B], &[M, F, V, D, D, C, C, C, C, B, B, B]],
+    [&[P, D, D], &[M, D, D, D, C], &[F, D, D, D, C, C, B]],
+    [&[D, D, D, C], &[D, D, D, D, C, C], &[F, D, D, D, D, C, C, C, B]],
+    [&[M, D, D, D, C, C], &[F, D, D, D, C, C, C, B], &[M, F, V, D, D, D, C, C, C, B, B]],
+    [&[D, D, D, D, C, C, B], &[D, D, D, D, D, C, C, C, B, B],
+     &[M, F, V, D, D, D, D, C, C, C, C, B, B, B]],
+    [&[D, D, D, D, C, C, B], &[D, D, D, D, D, C, C, C, B, B],
+     &[M, F, V, D, D, D, D, C, C, C, C, B, B, B]],
 ];
 /// Flotillas: swarms of patrol boats and destroyers, led late on by a cruiser or three.
 #[rustfmt::skip]
 const FLOTILLAS: [Squadrons; RUN_ROUNDS] = [
     [&[P, P], &[P, P, P, D], &[D, D, P, P, P]],
     [&[P, P, P], &[D, D, P, P, P], &[M, D, D, D, P, P]],
-    [&[D, P, P, P], &[D, D, D, P, P, P], &[M, F, D, D, D, C, P, P]],
-    [&[D, D, P, P, P], &[M, D, D, D, P, P], &[D, D, D, D, D, D, C, P, P]],
-    [&[D, D, D, P, P], &[D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, C, C, P, P]],
-    [&[D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, C, P, P],
-     &[D, D, D, D, D, D, D, D, D, D, C, C, C, P]],
-    [&[D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, C, P, P],
-     &[D, D, D, D, D, D, D, D, D, D, C, C, C, P]],
+    [&[D, D, P, P, P], &[D, D, D, D, P, P, P], &[M, F, D, D, D, D, C, P, P]],
+    [&[D, D, D, P, P, P], &[M, D, D, D, D, P, P], &[D, D, D, D, D, D, D, C, P, P]],
+    [&[D, D, D, D, P, P], &[D, D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, D, C, C, P, P]],
+    [&[D, D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, D, C, P, P],
+     &[D, D, D, D, D, D, D, D, D, D, D, C, C, C, P]],
+    [&[D, D, D, D, D, D, P, P], &[D, D, D, D, D, D, D, D, C, P, P],
+     &[D, D, D, D, D, D, D, D, D, D, D, C, C, C, P]],
 ];
 /// A battle line: cruisers and battleships with a destroyer or two to screen them. It
 /// moors about as many battleships as mixed waters do, but cruisers in place of most of
@@ -65,11 +70,11 @@ const FLOTILLAS: [Squadrons; RUN_ROUNDS] = [
 const BATTLE_LINE: [Squadrons; RUN_ROUNDS] = [
     [&[D], &[C, D], &[C, C, D]],
     [&[C], &[C, C, D], &[C, C, C, D]],
-    [&[C, D], &[C, C, D], &[B, C, C, F]],
-    [&[C, C, D], &[B, C, D], &[B, B, C, D]],
-    [&[C, C, D], &[B, C, C, F], &[B, B, C, C, F]],
-    [&[B, C, C, D, D], &[B, B, C, C, F], &[B, B, B, C, C, C, F, V]],
-    [&[B, C, C, D, D], &[B, B, C, C, F], &[B, B, B, C, C, C, F, V]],
+    [&[C, D, D], &[C, C, D, D], &[B, C, C, D, F]],
+    [&[C, C, D, D], &[B, C, C, D], &[B, B, C, C, D]],
+    [&[C, C, C, D], &[B, C, C, D, F], &[B, B, C, C, D, F]],
+    [&[B, C, C, D, D, D], &[B, B, C, C, D, F], &[B, B, B, C, C, C, D, F, V]],
+    [&[B, C, C, D, D, D], &[B, B, C, C, D, F], &[B, B, B, C, C, C, D, F, V]],
 ];
 
 /// The ships that put to sea with a boss, by round, in close order on her. Each is

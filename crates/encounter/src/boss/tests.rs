@@ -120,15 +120,149 @@ fn a_whirlpool_sets_the_water_round_her() {
     assert!(strongest > 2., "the whirlpool never spun up: {strongest}");
 }
 
+
+fn ship(b: &Battle, id: u64) -> &Raider {
+    b.raiders.iter().find(|r| r.body.id == id).unwrap()
+}
+
+/// Wreck ship `id` well past any gate in one tick, the way a full send would.
+fn full_send(b: &mut Battle, id: u64) -> Events {
+    b.guard_bosses();
+    let r = b.raiders.iter_mut().find(|r| r.body.id == id).unwrap();
+    for _ in 0..200 {
+        let at = r.body.pos;
+        r.hit_bare_hull(at, 400.);
+    }
+    let mut events = Events::default();
+    b.hold_gates(&mut events);
+    events
+}
+
 #[test]
-#[ignore]
-fn print_hull_stations() {
-    for kind in [BossKind::Lance, BossKind::Cathedral, BossKind::MineMother] {
-        let (b, _, id) = sea(kind);
-        let r = b.raiders.iter().find(|r| r.body.id == id).unwrap();
-        let p = r.class.profile();
-        println!("{:?} {:?} radius {} bow {} stern {} deck {} gun_scale {} barrels {}", kind, r.class, p.hull.radius, p.hull.bow, p.hull.stern, p.deck, p.gun_scale, r.barrels());
-        for g in r.guns() { println!("  gun {:?}", g.offset()); }
-        for s in &r.secondaries { println!("  sec {:?}", s.offset()); }
+fn a_twin_keeps_her_consort_on_her_starboard_beam() {
+    let (mut b, orders, id) = sea(BossKind::Twin);
+    let consort = b
+        .rigs()
+        .iter()
+        .find(|r| r.part == Part::Consort { lead: id })
+        .expect("she put to sea alone")
+        .id;
+    for _ in 0..60 * 20 {
+        b.step(1. / 60., &orders);
+        let (lead, other) = (ship(&b, id), ship(&b, consort));
+        let off = other.body.pos - lead.body.pos;
+        assert!((off.length() - TWIN_SPAN).abs() < 1., "the yoke slipped: {off}");
+        assert!(off.dot(lead.body.forward().perp()) > 0., "her consort is not to starboard");
+        assert!((other.body.heading - lead.body.heading).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn the_train_follows_her_engine_and_holds_her_gate_until_barges_are_cut() {
+    let (mut b, orders, id) = sea(BossKind::Train);
+    let cars: Vec<u64> = b
+        .rigs()
+        .iter()
+        .filter(|r| matches!(r.part, Part::Car { engine, .. } if engine == id))
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(cars.len(), CarRole::TRAIN.len());
+    for _ in 0..60 * 20 {
+        b.step(1. / 60., &orders);
+    }
+    // Each barge rides astern of the one before.
+    let mut ahead = ship(&b, id).body.pos;
+    for &car in &cars {
+        let at = ship(&b, car).body.pos;
+        let gap = at.distance(ahead);
+        assert!(gap > 25. && gap < 60., "a barge strayed: {gap} m off the car ahead");
+        ahead = at;
+    }
+    // Coupled, a full send can't break her first gate.
+    let events = full_send(&mut b, id);
+    assert_eq!(events.boss_phase, None);
+    assert!(b.rig(id).unwrap().coupled > 0.);
+    // Two barges cut away, it can.
+    for &car in &cars[..2] {
+        b.dev_sink(car, None).unwrap();
+    }
+    let events = full_send(&mut b, id);
+    assert_eq!(events.boss_phase, Some(1));
+    assert!(ship(&b, id).afloat());
+}
+
+#[test]
+fn the_mothership_launches_boats_and_her_wrecked_gate_hurts_her() {
+    let (mut b, orders, id) = sea(BossKind::Mothership);
+    let before = b.raiders.len();
+    let mut gate = None;
+    for _ in 0..60 * 30 {
+        b.step(1. / 60., &orders);
+        if let Some(i) = b.boss_works().iter().position(|w| w.kind == WorkKind::Gate) {
+            gate = Some(i);
+            break;
+        }
+    }
+    let gate = gate.expect("her dock gate never opened");
+    for _ in 0..60 * 4 {
+        b.step(1. / 60., &orders);
+    }
+    assert!(b.raiders.len() > before, "no boats came out of her dock");
+    let hull = ship(&b, id).hull();
+    let gate = gate.min(b.boss_works().len() - 1);
+    let wrecked = b.rigs.strike_work(gate, 999).expect("the gate stood a broadside");
+    let mut events = Events::default();
+    b.work_wrecked(wrecked, &mut events);
+    assert!(b.rig(id).unwrap().jammed);
+    assert!(ship(&b, id).hull() < hull, "wrecking her gate cost her nothing");
+}
+
+#[test]
+fn the_monitor_dives_out_of_reach_and_comes_up_firing() {
+    let (mut b, orders, id) = sea(BossKind::Monitor);
+    let (mut under, mut fired) = (false, false);
+    for _ in 0..60 * 60 {
+        b.step(1. / 60., &orders);
+        under |= b.rigs.submerged(id);
+        fired |= b.torpedoes().iter().any(|t| t.fired_by == Some(id));
+        if under && fired {
+            break;
+        }
+    }
+    assert!(under, "she never went under");
+    assert!(fired, "she never fired her tubes");
+}
+
+#[test]
+fn the_fortress_lies_at_anchor_and_raises_batteries_at_her_gate() {
+    let (mut b, orders, id) = sea(BossKind::Fortress);
+    let home = ship(&b, id).body.pos;
+    for _ in 0..60 * 10 {
+        b.step(1. / 60., &orders);
+    }
+    assert!(ship(&b, id).body.pos.distance(home) < 1., "she weighed anchor");
+    assert!(b.boss_works().is_empty());
+    full_send(&mut b, id);
+    for _ in 0..60 * 12 {
+        b.step(1. / 60., &orders);
+    }
+    let batteries = b
+        .boss_works()
+        .iter()
+        .filter(|w| w.kind == WorkKind::Battery)
+        .count();
+    assert_eq!(batteries, 2, "she raised no batteries at her first gate");
+    assert!(b.boss_works().iter().all(|w| w.rise >= 1.));
+}
+
+#[test]
+fn the_crawler_and_the_hurler_raise_ice_in_the_ships_way() {
+    for kind in [BossKind::Crawler, BossKind::Hurler] {
+        let (mut b, orders, _) = sea(kind);
+        let bergs = b.icebergs().len();
+        for _ in 0..60 * 30 {
+            b.step(1. / 60., &orders);
+        }
+        assert!(b.icebergs().len() > bergs, "{kind:?} raised no ice");
     }
 }

@@ -244,7 +244,10 @@ pub fn update(
             .map(|ship| ship.class)
             .or(battle.boss())
             .unwrap_or(EnemyClass::Parliament);
-        let name = ship_class(class).to_uppercase();
+        let name = match ship.and_then(|ship| battle.rig(ship.body.id)) {
+            Some(rig) => rig.kind.name().to_uppercase(),
+            None => ship_class(class).to_uppercase(),
+        };
         let whereabouts = ship.map_or(String::new(), |ship| {
             let d = ship.body.pos - helm.position;
             let range = (d.length() / 10.).round() as u32 * 10;
@@ -346,7 +349,10 @@ pub fn update(
     };
     let words = format!(
         "{}{edge}\n{range} m   {state}",
-        ship_class(ship.class).to_uppercase()
+        match battle.rig(ship.body.id) {
+            Some(rig) => rig.kind.name().to_uppercase(),
+            None => ship_class(ship.class).to_uppercase(),
+        }
     );
     for mut text in &mut tag_label {
         if text.0 != words {

@@ -39,11 +39,11 @@ impl MainShell {
         let rank = f32::from(self.velocity);
         360. + 360. * rank / (3. + rank)
     }
-    /// Game range gains twice the fractional speed bonus from velocity fittings, and
+    /// Game range gains the fractional speed bonus from velocity fittings, and
     /// [`CLASS_REACH`] for each hull class her long guns are laid from.
     pub fn reach(self) -> f32 {
         STOCK_REACH
-            * (1. + 2. * (self.speed() / Self::STOCK.speed() - 1.))
+            * (self.speed() / Self::STOCK.speed())
             * (1. + CLASS_REACH * f32::from(self.class_steps))
     }
     /// Bore relative to the six-inch barrel model.

@@ -641,6 +641,8 @@ enum Contact {
     Port(usize, PortPart),
     /// A harrier lying at a base's mooring, by its index among them.
     Moored(usize),
+    /// A boss's battery or open dock gate, by its index among her works.
+    Work(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -1005,6 +1007,8 @@ impl Battle {
         let mut near_airfields = Vec::new();
         // Bombard shells that burst ashore, and their damage.
         let mut blasts = Vec::new();
+        // Boss works shot to pieces, settled after.
+        let mut wrecked_works = Vec::new();
         self.shots.retain_mut(|shot| {
             let start = shot.age;
             // A fused round goes no farther than its burst.
@@ -1077,8 +1081,16 @@ impl Battle {
                 for (i, span) in self.moorings.crossings(a, b) {
                     consider(contact_time(Some(span), 0., MOORED_TOP), Contact::Moored(i));
                 }
+                for (i, center, radius, top) in self.rigs.work_volumes() {
+                    consider(
+                        contact_time(footprint(a, b, center, radius), 0., top),
+                        Contact::Work(i),
+                    );
+                }
                 let passed = shot.passed;
-                for (i, r) in self.raiders.iter().enumerate().filter(|(_, r)| r.afloat()) {
+                // A boss gone under is out of reach of shot.
+                let afloat = |r: &Raider| r.afloat() && !self.rigs.submerged(r.body.id);
+                for (i, r) in self.raiders.iter().enumerate().filter(|(_, r)| afloat(r)) {
                     let id = r.body.id;
                     r.contacts(a, b, |span, low, high, part| {
                         // A round flying on from her keeps clear of what it already
@@ -1420,6 +1432,10 @@ impl Battle {
                         );
                         armor_effect(struck.impact, normal)
                     }
+                    Contact::Work(i) => {
+                        wrecked_works.extend(self.rigs.strike_work(i, damage));
+                        EffectKind::Burst
+                    }
                     Contact::Moored(i) => {
                         self.moorings.wreck(i, self.at_sea, &mut self.effects);
                         events.planes_downed += 1;
@@ -1517,6 +1533,9 @@ impl Battle {
             true
         });
         self.shots.extend(ricochets);
+        for work in wrecked_works {
+            self.work_wrecked(work, events);
+        }
         self.bombard_blasts(blasts, events);
         for (at, damage, ciws) in bursts {
             self.burst_flak(at, damage, ciws, events);

@@ -48,6 +48,7 @@ mod state;
 mod streak;
 mod strike_craft;
 mod bombard;
+mod boss_models;
 mod boss_view;
 mod bulges;
 mod surfaces;

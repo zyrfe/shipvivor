@@ -83,6 +83,8 @@ enum Shape {
     /// Foaming water thrown up by a boat or a running torpedo.
     Wash(u8),
     Ship(EnemyClass),
+    /// A boss's own hull and works at a stage of her fight (see `boss_models`).
+    Boss(crate::boss_models::Model, u8),
     /// The command flags a squadron's flagship flies at her masthead while she leads it:
     /// sink her and the squadron scatters.
     Command(EnemyClass),
@@ -933,16 +935,22 @@ fn scar_radius(scale: f32) -> f32 {
 /// the fresh holes smouldering, her strakes as far as each is shaken loose, and her
 /// guns, the knocked-out ones burning. A ship going down is drawn the same, under her
 /// wreck's `id`. `clock` is the battle's time, and `elapsed` the run's, for flicker.
+/// A boss wears her own hull and works (`look`) in place of her class's.
+#[allow(clippy::too_many_arguments)]
 fn draw_vessel(
     r: &shipvivor_encounter::Raider,
     id: u64,
-    ship: Transform,
+    mut ship: Transform,
     clock: f32,
     elapsed: f32,
     kit: &Kit,
+    look: Option<crate::boss_models::Look>,
     wanted: &mut HashMap<Actor, Transform>,
 ) {
     use std::f32::consts::PI;
+    if let Some(look) = look {
+        ship.translation.y -= look.sink;
+    }
     let p = r.class.profile();
     let s = p.gun_scale;
     let local = |at: Vec3| ship.mul_transform(Transform::from_translation(at));
@@ -951,7 +959,10 @@ fn draw_vessel(
         xf.translation.x += drift;
         xf
     };
-    wanted.insert(Actor(id, Shape::Ship(r.class)), ship);
+    match look {
+        Some(look) => wanted.insert(Actor(id, Shape::Boss(look.model, look.stage)), ship),
+        None => wanted.insert(Actor(id, Shape::Ship(r.class)), ship),
+    };
     if r.flies_flag() && !r.class.is_boss() && r.afloat() {
         wanted.insert(Actor(id, Shape::Command(r.class)), ship);
     }
@@ -1003,7 +1014,7 @@ fn draw_vessel(
         );
     }
     let stage = r.works_stage();
-    if kit.fleet[&r.class].upperworks.is_some() {
+    if look.is_none() && kit.fleet[&r.class].upperworks.is_some() {
         wanted.insert(Actor(id, Shape::Upperworks(r.class, stage)), ship);
         // Smoke pours from her shot-up bridge, and fire licks round the wreck of it.
         let top = p.deck + s * if stage >= 2 { 0.9 } else { 1.7 };
@@ -1202,6 +1213,7 @@ fn create(
     cmd: &mut Commands,
     kit: &Kit,
     halves: &foundering::Halves,
+    bosses: &crate::boss_models::Meshes,
     key: Actor,
     xf: Transform,
 ) -> Entity {
@@ -1366,6 +1378,14 @@ fn create(
                 for (hoist, scale) in crate::fleet_models::ensigns(class) {
                     let at = Transform::from_translation(hoist).with_scale(Vec3::splat(scale));
                     kit.signals.spawn_flag(cmd, root, Side::Enemy, at);
+                }
+            }
+        }
+        Shape::Boss(model, stage) => {
+            if let Some((body, glow)) = bosses.get(model, stage) {
+                part(body, &kit.gunmetal, Vec3::ZERO, Vec3::ONE);
+                if let Some(glow) = glow {
+                    part(glow, &bosses.glow, Vec3::ZERO, Vec3::ONE);
                 }
             }
         }
@@ -1751,6 +1771,7 @@ pub fn sync(
     kit: Res<Kit>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut halves: ResMut<foundering::Halves>,
+    mut bosses: ResMut<crate::boss_models::Meshes>,
     run: Res<Campaign>,
     battle: Res<Encounter>,
     helm: Res<PlayerHelm>,
@@ -2008,6 +2029,7 @@ pub fn sync(
         for r in battle.raiders() {
             let p = r.class.profile();
             let ship = pose(&r.body, 0.);
+            let look = crate::boss_models::look(&battle, r.body.id);
             draw_vessel(
                 r,
                 r.body.id,
@@ -2015,12 +2037,13 @@ pub fn sync(
                 battle.at_sea(),
                 run.elapsed,
                 &kit,
+                look,
                 &mut wanted,
             );
             // Smoke streams from every funnel of a ship with steam up, and trails back
             // along her track to show which way she is going. Disabled, she burns
-            // instead (see `draw_vessel`).
-            if !r.is_disabled() {
+            // instead (see `draw_vessel`). A boss's stacks are her own.
+            if !r.is_disabled() && look.is_none() {
                 for (stack, &(lip, _)) in kit.fleet[&r.class].funnels.iter().enumerate() {
                     wanted.insert(
                         Actor(r.body.id, Shape::Stack(r.class, stack as u8)),
@@ -2534,7 +2557,10 @@ pub fn sync(
         if let Shape::Half(class, station, _) = key.1 {
             halves.ensure(&mut meshes, &kit, class, station);
         }
-        let root = create(&mut cmd, &kit, &halves, key, xf);
+        if let Shape::Boss(model, stage) = key.1 {
+            bosses.ensure(&mut meshes, model, stage);
+        }
+        let root = create(&mut cmd, &kit, &halves, &bosses, key, xf);
         if let Shape::HarbourIsland(harbour, seed) = key.1
             && let Some(port) = battle.ports().iter().find(|port| port.body.id == key.0)
         {

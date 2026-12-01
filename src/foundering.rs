@@ -246,7 +246,16 @@ pub fn draw(
         _ => 0.5,
     };
     let lay = |xf: Transform, wanted: &mut HashMap<Actor, Transform>| match sinking {
-        Some(r) => draw_vessel(r, id, xf, battle.at_sea(), elapsed, kit, wanted),
+        Some(r) => draw_vessel(
+            r,
+            id,
+            xf,
+            battle.at_sea(),
+            elapsed,
+            kit,
+            crate::boss_models::look(battle, id),
+            wanted,
+        ),
         None => {
             wanted.insert(Actor(id, Shape::Ship(class)), xf);
             if kit.fleet[&class].upperworks.is_some() {

@@ -2138,6 +2138,10 @@ impl Facets {
         }
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.positions.is_empty()
+    }
+
     pub(crate) fn finish(self) -> Mesh {
         Mesh::new(
             PrimitiveTopology::TriangleList,

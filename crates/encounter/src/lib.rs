@@ -29,7 +29,8 @@ mod boss;
 pub use boss::{
     Attack as BossAttack, BossKind, PHASES as BOSS_PHASES, LANCE_HALF, LANCE_REACH, LanceStage, Mark as BossMark,
     MarkShape as BossMarkShape, Rig as BossRig, Strike as BossStrike, StrikeKind as BossStrikeKind,
-    Tint as BossTint, Zone as BossZone, ZoneKind as BossZoneKind,
+    Tint as BossTint, Zone as BossZone, ZoneKind as BossZoneKind, CarRole, DiveStage, Part as BossPart,
+    TWIN_SPAN, Work as BossWork, WorkKind as BossWorkKind,
 };
 mod mines;
 pub use mines::{Mine, MINE_RADIUS};
