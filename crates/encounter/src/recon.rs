@@ -11,7 +11,7 @@ pub const ALERT_SECONDS: f32 = 3.2;
 const LOST_SECONDS: f32 = 3.;
 const PLAYER_MAST: f32 = 6.;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Spotter {
     pub position: Vec2,

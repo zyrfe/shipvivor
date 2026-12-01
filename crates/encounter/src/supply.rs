@@ -39,7 +39,7 @@ const ROADSTEAD: [(f32, f32); 6] = [
 ];
 
 /// How the stores of a sunk ship come aboard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Rewards {
     /// The moment she sinks, and a wrecked yard building pays its stores too. No
     /// packages float.
@@ -58,7 +58,7 @@ impl Rewards {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Package {
     pub body: Body,

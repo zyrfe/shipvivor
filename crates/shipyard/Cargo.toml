@@ -7,3 +7,4 @@ publish.workspace = true
 
 [dependencies]
 shipvivor-artillery = { path = "../artillery" }
+serde.workspace = true

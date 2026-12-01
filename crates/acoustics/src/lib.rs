@@ -224,9 +224,13 @@ pub enum Sound {
     YardRivets,
     /// One short blast aboard Breakwater as a group of dangerous batteries bears.
     FleetWarning,
+    /// A bomb's first contact with open deck, a gun mount, or the upperworks.
+    DeckThunk,
+    MountCrunch,
+    UpperworksCrash,
 }
 impl Sound {
-    pub const ALL: [Self; 71] = [
+    pub const ALL: [Self; 74] = [
         Self::MainGun,
         Self::SecondaryGun,
         Self::RaiderGun,
@@ -298,6 +302,9 @@ impl Sound {
         Self::YardFitting,
         Self::YardRivets,
         Self::FleetWarning,
+        Self::DeckThunk,
+        Self::MountCrunch,
+        Self::UpperworksCrash,
     ];
 
     /// Level of the detail, body and rumble layers at close range.
@@ -314,6 +321,9 @@ impl Sound {
             Self::Wreck => [0.5, 1., 0.8],
             Self::ArmorRing => [0.84, 0.52, 0.10],
             Self::ArmorKnock => [0.40, 0.84, 0.48],
+            Self::DeckThunk => foundry::dive_bomb::DECK_LEVELS,
+            Self::MountCrunch => foundry::dive_bomb::MOUNT_LEVELS,
+            Self::UpperworksCrash => foundry::dive_bomb::UPPERWORKS_LEVELS,
             Self::Crack => [0.6, 0.3, 0.1],
             Self::Recoil => [0.22, 0.5, 0.36],
             Self::Trumpet => [0.22, 0.45, 0.12],

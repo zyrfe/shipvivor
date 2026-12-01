@@ -31,7 +31,7 @@ const LAND_STEP: f32 = 8.;
 
 /// The tunnel a slug bored through a ship, in her deck's frame: x to starboard, y up
 /// and z aft, as her scars are.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RailHole {
     pub entry: Vec3,
     pub exit: Vec3,
@@ -127,7 +127,7 @@ impl Raider {
 
 /// The line a slug flies along: from the muzzle, flat towards its aim, down a little
 /// to meet it, and on.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct SlugLine {
     pub start: Vec3,
     /// Horizontal direction it flies.

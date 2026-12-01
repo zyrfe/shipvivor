@@ -33,7 +33,7 @@ pub const FUNNEL_TIER: u8 = 1;
 const DOUBLE_ARC: f32 = 95.;
 
 /// How a main turret stands on its section.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Mounting {
     /// On the centreline, training over either beam.
     #[default]
@@ -45,7 +45,7 @@ pub enum Mounting {
     Double,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GunStation {
     pub berth: Berth,
     /// Metres forward of the player's starting helm datum.
@@ -198,7 +198,7 @@ impl Design {
 }
 
 /// What a gun along her side stands in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Emplacement {
     /// A deck gun on a shielded mount at the deck edge.
     #[default]
@@ -210,7 +210,7 @@ pub enum Emplacement {
 }
 
 /// Her guns along the deck edge, as [`Design::wing_layout`] stands them.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WingLayout {
     /// The deck guns, on deck and in casemates, in the order they are fitted.
     pub deck: Vec<WingStation>,
@@ -219,7 +219,7 @@ pub struct WingLayout {
 }
 
 /// Where one of her guns along her side stands, and the arc it covers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WingStation {
     /// Metres to starboard, negative on the port side.
     pub abeam: f32,
@@ -235,7 +235,7 @@ pub struct WingStation {
 
 /// Something standing on deck that a secondary must not fire through: metres to
 /// starboard and forward of her helm datum, and the metres round it to keep clear.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Obstruction {
     pub abeam: f32,
     pub fore: f32,
@@ -307,7 +307,7 @@ const CASEMATE_ARC: (f32, f32) = (90_f32.to_radians(), 58_f32.to_radians());
 const GUNHOUSE_ROOM: f32 = 0.7;
 
 /// Where one of her light AA mounts stands.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AaStation {
     /// Metres to starboard, negative on the port side.
     pub abeam: f32,

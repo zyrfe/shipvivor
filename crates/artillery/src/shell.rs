@@ -13,7 +13,7 @@ const CAP_GAIN: f32 = 0.25;
 /// director, they carry farther the bigger she grows.
 pub const CLASS_REACH: f32 = 0.1;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MainShell {
     pub bore: u16,
     pub caps: u16,

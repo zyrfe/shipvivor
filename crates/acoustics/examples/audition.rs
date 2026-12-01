@@ -38,9 +38,18 @@
 //! the light cruiser's close-in weapon systems at an aeroplane passing:
 //! `cargo run -p shipvivor-acoustics --example audition -- aa.wav aa`
 //!
+//! Hear dive bombs fall onto bare deck, a gun mount, the bridge, and into the sea:
+//! `cargo run -p shipvivor-acoustics --example audition -- dive-bomb.wav bomb`
+//!
+//! To write that sequence and each cue separately to a directory:
+//! `cargo run -p shipvivor-acoustics --example audition -- work/audio/dive-bomb bomb-samples`
+//!
 //! With `calls` only the calls for a chain of kills are rendered, one, a flourish, a
 //! rally and a triumph, then a coaster's and a freighter's horn under fire at 120 m:
 //! `cargo run -p shipvivor-acoustics --example audition -- calls.wav calls`
+#[path = "audition/dive_bomb.rs"]
+mod dive_bomb;
+
 use glam::Vec3;
 use shipvivor_acoustics::{
     Air, Alert, Ambience, Bank, Cue, Cues, Harm, Haunt, Hit, Mixer, Place, Rotor, SAMPLE_RATE,
@@ -851,7 +860,17 @@ fn calls(stage: &mut Stage) {
 
 fn main() -> io::Result<()> {
     let path = env::args().nth(1).unwrap_or_else(|| "audition.wav".into());
+    let mode = env::args().nth(2);
+    if mode.as_deref() == Some("bomb-samples") {
+        return dive_bomb::write_samples(std::path::Path::new(&path));
+    }
     let mut stage = Stage::new();
+    if mode.as_deref() == Some("bomb") {
+        dive_bomb::sequence(&mut stage);
+        fs::write(&path, wav(&stage.frames))?;
+        println!("wrote {path}");
+        return Ok(());
+    }
     if env::args().nth(2).as_deref() == Some("damage") {
         damage(&mut stage);
         // Then each of them alone, twice over, from 15 m off and with no ship to hear.

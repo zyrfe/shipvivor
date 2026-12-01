@@ -232,6 +232,11 @@ pub(crate) struct Stack {
     pub rake: f32,
 }
 impl Stack {
+    pub(crate) fn footprint(&self) -> (Vec2, Vec2) {
+        let middle = self.lip.z - 0.5 * self.rake * self.size.z;
+        (Vec2::new(0., middle), 0.5 * self.size.xz())
+    }
+
     /// Its fore and after ends along the deck.
     fn reach(&self) -> (f32, f32) {
         let half = 0.52 * self.size.z;
@@ -557,6 +562,17 @@ impl Look {
             .filter(|b| (b.fore..=b.aft).contains(&z) && x.abs() <= self.roof_at(b, z))
             .map(|b| deck + b.rise)
             .fold(deck, f32::max)
+    }
+
+    /// Whether something falling here meets the bridge, a funnel or a raised deckhouse.
+    pub(crate) fn over_upperworks(&self, p: Vec2) -> bool {
+        let bridge = (p - self.bridge_offset.xz()) / self.bridge_scale.xz();
+        (bridge.x.abs() <= BRIDGE_HALF && (BRIDGE_FORE..=BRIDGE_AFT).contains(&bridge.y))
+            || self.floor(p.x, p.y) > self.deck(p.y)
+            || self.funnels.iter().any(|stack| {
+                let (centre, radii) = stack.footprint();
+                ((p - centre) / radii).length_squared() <= 1.
+            })
     }
 
     /// The height of the bridge wing deck, where its AA tubs stand.

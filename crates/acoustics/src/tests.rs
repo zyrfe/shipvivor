@@ -81,25 +81,43 @@ fn a_report_arrives_when_the_sound_has_crossed_the_water() {
 fn a_dive_bombs_whistle_follows_it_across_the_bow_and_ends_at_impact() {
     let (cues, mut mixer) = desk(Air::SCALED);
     let mut heard = Vec::new();
-    for tick in 0..24 {
+    for tick in 0..360 {
         let t = tick as f32 / 60.;
         cues.send(Cue::DiveBomb {
             serial: 17,
-            position: Vec3::new(-12. + 60. * t, 18. - 40. * t, -3.),
-            velocity: Vec3::new(60., -40., 0.),
-            remaining: 0.4 - t,
+            position: Vec3::new(-210. + 38. * t, 253.5 - 7. * t * t, -3.),
+            velocity: Vec3::new(38., -14. * t, 0.),
+            remaining: 6. - t,
         });
         heard.extend(listen(&mut mixer, 1. / 60.));
     }
-    assert!(onset(&heard) < 0.18);
-    let window = |at: f32| &heard[(at * RATE) as usize..((at + 0.04) * RATE) as usize];
+    // Sound crosses the water from the high release, leaving several seconds
+    // to hear the approaching bomb from the bridge.
+    assert!((1.5..2.7).contains(&onset(&heard)));
+    let window = |at: f32| &heard[(at * RATE) as usize..((at + 0.15) * RATE) as usize];
     let energy = |frames: &[[f32; 2]], ear: usize| frames.iter().map(|f| f[ear].powi(2)).sum::<f32>();
-    let (early, late) = (window(0.15), window(0.34));
+    let (early, late) = (window(2.8), window(5.8));
     assert!(energy(early, 0) > energy(early, 1));
     assert!(energy(late, 1) > energy(late, 0));
-    assert!(brightness(early) > brightness(late));
+    // Count cycles through successive parts of the glide. A short chirp at
+    // either end of an otherwise steady note would miss these windows.
+    let mut previous = 1250.;
+    for t in [2.8, 3.8, 4.8, 5.8] {
+        let samples = window(t);
+        let cycles = samples.windows(2).filter(|w| w[0][0] < 0. && w[1][0] >= 0.).count();
+        let hz = cycles as f32 * RATE / samples.len() as f32;
+        assert!((0.65 * previous..0.96 * previous).contains(&hz), "{t}s: {previous} to {hz} Hz");
+        previous = hz;
+    }
     listen(&mut mixer, 0.2);
     assert!(!mixer.following(17));
+    let tail = listen(&mut mixer, 0.4);
+    let tail_share = peak(&tail) / peak(&heard);
+    assert!(
+        tail_share < 0.03,
+        "whistle tail retains {:.1}% of its peak",
+        tail_share * 100.
+    );
 }
 
 #[test]

@@ -13,11 +13,12 @@ use shipvivor_compass::heading;
 
 /// Horizontal cruising speeds in PlaneKind order.
 const SPEED: [f32; 3] = [44., 40., 38.];
-/// A high approach, then a near 45-degree descent to a single low release.
-const DIVE_HEIGHT: f32 = 92.;
+/// The bomber swoops from cruise and pulls out high over the approach.
+const DIVE_HEIGHT: f32 = 340.;
 const DIVE_SLOPE: f32 = 0.95;
-const DIVE_RELEASE: f32 = 18.;
-const DIVE_LEAD: f32 = 16.;
+const DIVE_RELEASE: f32 = 260.;
+/// Horizontal distance over which the dive eases into a level release.
+const ROUND_OUT: f32 = 60.;
 /// How quickly the plane brings its nose back up once the bomb is clear.
 const PULL_UP: f32 = 58.;
 /// Radians a second it turns, and how far it banks into a turn.
@@ -57,7 +58,7 @@ pub(super) const STRENGTH: [u16; 3] = [6, 5, 5];
 /// The most aircraft all the airfields keep in the air and on their way to it.
 pub(super) const MOST_ALOFT: usize = 8;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Leg {
     /// Away from the runway and up to its height.
     Climb,
@@ -78,14 +79,14 @@ enum Leg {
 }
 
 /// Where a strike aircraft launched and where it can refuel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Airbase {
     Field(usize),
     Carrier(u64),
 }
 
 /// An aircraft from a field or a carrier.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Warplane {
     pub body: Body,
     pub altitude: f32,
@@ -169,7 +170,12 @@ impl Warplane {
         self.bank += ((-rate / TURN * BANK) - self.bank) * (dt * 4.).min(1.);
     }
     fn climb_toward(&mut self, dt: f32, height: f32) {
-        let step = CLIMB_RATE * dt;
+        let rate = if self.kind == PlaneKind::DiveBomber {
+            28.
+        } else {
+            CLIMB_RATE
+        };
+        let step = rate * dt;
         self.altitude += (height - self.altitude).clamp(-step, step);
     }
     fn fly(&mut self, dt: f32, speed: f32) {
@@ -288,13 +294,18 @@ impl Battle {
                         plane.fly(dt, speed);
                         let to = mark - plane.body.pos;
                         let distance = to.length();
-                        if (100.0..160.0).contains(&distance)
+                        let release_range = speed * Bomb::fall_time(DIVE_RELEASE, 0.);
+                        let dive_start = release_range + (DIVE_HEIGHT - DIVE_RELEASE) / DIVE_SLOPE
+                            + 0.5 * ROUND_OUT;
+                        if (dive_start..dive_start + 65.).contains(&distance)
                             && plane.altitude >= DIVE_HEIGHT
                             && plane.body.forward().angle_to(to).abs() < LINED_UP
                         {
                             Some(Leg::Run { mark, dropped: 0 })
-                        } else if distance < 100. {
-                            Some(Leg::Away(plane.body.pos + plane.body.forward() * BREAK))
+                        } else if distance < dive_start {
+                            // Make enough room to turn back onto a full high run.
+                            let away = plane.body.pos + plane.body.forward() * (2. * dive_start);
+                            Some(Leg::Away(away))
                         } else {
                             None
                         }
@@ -336,11 +347,20 @@ impl Battle {
                         plane.turn_toward(dt, *mark);
                         plane.fly(dt, speed);
                         let left = plane.body.forward().dot(*mark - plane.body.pos);
-                        let profile = DIVE_RELEASE + DIVE_SLOPE * (left - DIVE_LEAD);
-                        plane.altitude = profile.clamp(DIVE_RELEASE, DIVE_HEIGHT).max(clearance);
-                        if left <= DIVE_LEAD {
+                        let to_release = left - speed * Bomb::fall_time(DIVE_RELEASE, 0.);
+                        // A straight dive joins a curved pullout with the same slope.
+                        // Its slope reaches zero just as the bomb leaves the rack.
+                        let rise = if to_release > ROUND_OUT {
+                            to_release - 0.5 * ROUND_OUT
+                        } else {
+                            to_release.max(0.).powi(2) / (2. * ROUND_OUT)
+                        };
+                        plane.altitude = (DIVE_RELEASE + DIVE_SLOPE * rise)
+                            .min(DIVE_HEIGHT)
+                            .max(clearance);
+                        if to_release <= 0. {
                             if clearance <= DIVE_RELEASE {
-                                let velocity = plane.way.extend(-speed * DIVE_SLOPE).xzy();
+                                let velocity = plane.way.extend(0.).xzy();
                                 let at = plane.position_3d();
                                 drop_bomb = Some(Bomb::from_dive(at, velocity, plane.body.id));
                                 plane.armed = false;

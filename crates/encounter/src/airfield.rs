@@ -109,7 +109,7 @@ pub const TRUCK_REACH: f32 = 1.6;
 pub const TRUCK_HEIGHT: f32 = 2.2;
 
 /// An airfield's own aircraft.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PlaneKind {
     /// A light bomber, which glides in and drops a stick of two bombs across her.
     Bomber,
@@ -124,7 +124,7 @@ impl PlaneKind {
 }
 
 /// The parts of an airfield her rounds strike.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AirfieldPart {
     Hangar(usize),
     Tower,
@@ -136,14 +136,14 @@ pub enum AirfieldPart {
 }
 
 /// A building of the airfield that comes down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FieldWork {
     Hangar,
     Tower,
 }
 
 /// The island's own frame: along the runway, and out from the shore.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Field {
     pub centre: Vec2,
     pub along: Vec2,
@@ -168,20 +168,20 @@ impl Field {
 }
 
 /// One shelter: the aircraft inside, and the one that flew from it and is due back.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Shelter {
     pub plane: Option<Parked>,
     away: Option<u64>,
 }
 /// An aircraft in its shelter and how far it has fuelled, from empty to full.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Parked {
     pub kind: PlaneKind,
     pub fuel: f32,
 }
 
 /// A fuel truck and what it is about.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Truck {
     pub body: Body,
     /// Fuel aboard, from empty to full.
@@ -189,7 +189,7 @@ pub struct Truck {
     route: Vec<Vec2>,
     job: Job,
 }
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Job {
     /// At the depot, filling up.
     Idle,
@@ -211,7 +211,7 @@ impl Truck {
 }
 
 /// How an aircraft on the ground is moving.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Roll {
     /// Out of its shelter and along the taxiway to the end of the runway.
     Out,
@@ -222,7 +222,7 @@ pub enum Roll {
 }
 
 /// An aircraft moving on the ground: the only time her guns can hit it short of the air.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Taxi {
     pub body: Body,
     pub kind: PlaneKind,
@@ -248,7 +248,7 @@ impl Taxi {
 }
 
 /// An airfield's works and the aircraft on its ground.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Airfield {
     pub field: Field,
     hangars: [u16; 2],

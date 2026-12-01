@@ -53,7 +53,7 @@ pub const DESTROYER_SHORTER: usize = 2;
 pub const DESTROYER_LENGTH: f32 = 0.85;
 
 /// The hulls a run can start in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum StartingHull {
     /// Long-barrelled guns that outreach a destroyer's, under thin plate, and no tubes.
     #[default]

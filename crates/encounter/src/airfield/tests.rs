@@ -324,29 +324,34 @@ fn dive_bombers_commit_from_height_and_only_direct_hits_can_knock_out_fittings()
         let mut high = false;
         let mut dived = false;
         let mut releases = 0;
+        let mut falling = 0.;
         let mut ev = Events::default();
         for _ in 0..(120 * 30) {
             let before = b.bombs.len();
             b.fly_warplanes(dt, orders.player, Vec2::ZERO, &mut ev);
             if let Some(p) = b.warplanes.first() {
-                high |= p.altitude > 85.;
+                high |= p.altitude > 330.;
                 dived |= high && p.vertical_speed < -30.;
                 if b.bombs.len() > before {
-                    assert!(dived && p.altitude < 20. && !p.armed());
+                    assert!(dived && p.altitude > 250. && !p.armed());
                     let bomb = b.bombs.last().unwrap();
                     let (serial, remaining) = bomb.whistle().unwrap();
                     assert_eq!(serial, p.body.id);
-                    assert!((0.35..0.5).contains(&remaining));
+                    assert!((5.9..6.2).contains(&remaining));
                     assert!(ev.blows.is_empty());
                     releases += b.bombs.len() - before;
                 }
             } else {
                 break;
             }
+            if !b.bombs.is_empty() {
+                falling += dt;
+            }
             b.drop_bombs(dt, orders.player, &mut ev);
         }
         assert!(b.warplanes.is_empty(), "returned after the attack");
         assert_eq!(releases, 1);
+        assert!((5.9..6.2).contains(&falling), "bomb aloft for {falling} s");
         assert!(ev.blows.len() <= 1);
         if let Some(hit) = ev.blows.first() {
             hits += 1;

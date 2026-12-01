@@ -69,7 +69,7 @@ pub(super) fn luck(id: u64, draw: u64) -> f32 {
 }
 
 /// The ship, or the one part of her, that a round flying on from her has already struck.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Passed {
     ship: u64,
     /// The part it skipped off, or `None` once it has gone clean through her.
@@ -133,7 +133,7 @@ fn below_bays(at: Vec3, travel: Vec3) -> Option<[Vec3; 2]> {
     })
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Shot {
     pub body: Body,
@@ -226,7 +226,7 @@ impl Shot {
 
 /// Where a round goes: out along a straight line over the water at its muzzle speed,
 /// rising and falling on its arc.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Trajectory {
     origin: Vec2,
     velocity: Vec2,
@@ -254,7 +254,7 @@ impl Trajectory {
 }
 
 /// The same arcade flight is used to train a mount and launch its round.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(super) struct FlightPath {
     pub heading: f32,
     pub pitch: f32,
@@ -541,7 +541,7 @@ fn local(raider: &Raider, p: Vec2) -> Vec2 {
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum ShipPart {
     Hull,
     Tower,
@@ -624,7 +624,7 @@ impl Raider {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 enum Contact {
     Water,
     Land,
@@ -643,7 +643,7 @@ enum Contact {
     Moored(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum PortPart {
     Freight(super::RailTarget),
     Dock(usize),
@@ -848,7 +848,7 @@ impl WingGun {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct Sighting {
     pub freight: Option<(usize, super::RailTarget)>,
     pub radio: Option<usize>,

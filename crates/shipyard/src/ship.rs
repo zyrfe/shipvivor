@@ -55,14 +55,14 @@ const BREAK_SPAN: (f32, f32) = (0.2, 0.8);
 const BAY_BEAM: f32 = 0.6;
 
 /// One beam of the hull.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Side {
     Port,
     Starboard,
 }
 
 /// One stretch of side plating on a module: a beam, and the fore or after half.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Panel {
     pub side: Side,
     pub fore: bool,
@@ -83,7 +83,7 @@ impl Panel {
 }
 
 /// How well a fitted component is working.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum State {
     Working,
     /// At or below half strength: it gives half its output.
@@ -102,7 +102,7 @@ impl State {
 }
 
 /// Something a hit cost the ship, in the order it happened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Loss {
     Knocked(Berth),
     Wrecked(usize),
@@ -111,7 +111,7 @@ pub enum Loss {
 }
 
 /// How she went down, from where the sea got into her and the blow that finished her.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Founder {
     /// Her back broken `aft` metres behind the bow tip, by a blow far heavier than the
     /// module there could take (see [`SNAP`]). The two halves go down apart.
@@ -126,7 +126,7 @@ pub enum Founder {
 
 /// What one blow into her side did, as her plating took it: what is heard aboard
 /// when she is hit.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Struck {
     /// Where it landed: metres aft of the bow tip, and to starboard (negative to port).
     pub aft: f32,
@@ -144,7 +144,7 @@ pub struct Struck {
 
 /// How far into her a blow got, which decides whether it reaches the engines and
 /// magazines in her bays. The module it lands on takes the damage either way.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Reach {
     /// Every bay in the module, as a ram, an iceberg or a bomb through the deck does.
     Bays,
@@ -192,7 +192,7 @@ fn crosses(a: (f32, f32), b: (f32, f32), low: (f32, f32), high: (f32, f32)) -> b
     enter <= leave
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Gear {
     pub health: f32,
     pub max: f32,
@@ -202,7 +202,7 @@ pub(crate) struct Gear {
 
 /// The condition of one module: the watertight space inside, and the four stretches
 /// of side plating over it, each worn by the hits that land on it.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Compartment {
     pub(crate) structure: f32,
     pub(crate) ceiling: f32,
@@ -326,7 +326,7 @@ impl Design {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Ship {
     design: Arc<Design>,
     pub(crate) holds: Vec<Compartment>,

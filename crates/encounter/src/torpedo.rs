@@ -59,7 +59,7 @@ fn off_bearing(a: f32, b: f32) -> f32 {
 /// How her torpedoes run with some rank of guidance: how fast they turn toward a ship,
 /// how wide their seekers see, whether a spread fans out across ships of their own, and
 /// how many go in a spread.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Guidance {
     /// Radians a second it turns toward its mark: 0 for a straight run.
     pub turn: f32,
@@ -113,7 +113,7 @@ impl Guidance {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Rack {
     Port,
     Starboard,
@@ -136,7 +136,7 @@ impl Rack {
     }
 }
 /// A set of torpedo tubes aboard Breakwater, and how near it is to firing again.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TubeSet {
     pub mount: TubeMount,
     /// Seconds until it can fire again.
@@ -184,7 +184,7 @@ impl TubeSet {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Torpedo {
     pub body: Body,
     remaining: f32,

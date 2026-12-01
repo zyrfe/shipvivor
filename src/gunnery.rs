@@ -47,10 +47,7 @@ impl DeckPlan {
         let funnels: Vec<(Vec2, Vec2)> = crate::scene::Look::of(design, run.hull, &run.fittings)
             .funnels
             .iter()
-            .map(|f| {
-                let middle = f.lip.z - 0.5 * f.rake * f.size.z;
-                (Vec2::new(0., middle), 0.5 * f.size.xz())
-            })
+            .map(|f| f.footprint())
             .collect();
         let image = images.add(plan_image(design, &funnels));
         self.cached = Some((design.clone(), image.clone()));

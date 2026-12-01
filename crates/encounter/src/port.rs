@@ -34,7 +34,7 @@ pub fn dock_count(works: usize) -> usize {
     if works >= 2 { 2 } else { 1 }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum YardState {
     Working,
     Damaged,
@@ -42,7 +42,7 @@ pub enum YardState {
     Ruined,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Factory {
     strength: u16,
@@ -70,7 +70,7 @@ impl Factory {
 
 /// One drydock and its slip. Each lays down its own hull and launches it, and when it
 /// falls the base's factories set about raising it again.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Dock {
     /// Starboard and forward of the harbour centre, in the port's rotating frame: where
     /// the dock house stands. Its slip and quay run straight out ahead of it.
@@ -172,7 +172,7 @@ impl Dock {
 }
 
 /// Where a round struck a gunhouse and left it standing, so the mark turns with it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pock {
     /// Metres to starboard of the mount's centre, up from the water, and ahead along its
     /// barrels, in the gunhouse's own frame.
@@ -182,7 +182,7 @@ pub struct Pock {
 }
 
 /// A single independently trained, damageable mount on the harbour apron.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ShoreTurret {
     // Starboard and forward of the harbour centre, in the port's rotating frame.
     station: Vec2,
@@ -410,7 +410,7 @@ impl ShoreTurret {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Port {
     pub railway: Option<super::Railway>,

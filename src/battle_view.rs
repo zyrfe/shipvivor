@@ -2450,7 +2450,7 @@ pub fn sync(
                         wanted.insert(Actor(e.body.id, Shape::Soot(i)), dust);
                     }
                 }
-                EffectKind::Burst => {
+                EffectKind::Burst | EffectKind::DeckHit(_) => {
                     let t = age / e.kind.lifetime();
                     let mut xf = pose(&e.body, e.height);
                     xf.scale = Vec3::splat(2.5 * (1. - t * 2.8).max(0.) + 0.01);

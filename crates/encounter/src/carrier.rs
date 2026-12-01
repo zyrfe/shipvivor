@@ -8,14 +8,14 @@ pub const DECK_HEIGHT: f32 = 4.85;
 /// The two aircraft spots in the carrier's frame (starboard, forward).
 pub const SPOTS: [(f32, f32); 2] = [(-2.4, 4.), (-2.4, -10.)];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 enum Spot {
     Aboard(f32),
     Aloft,
     Lost,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct AirGroup {
     spots: [Spot; SPOTS.len()],
     stagger: f32,

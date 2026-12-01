@@ -266,6 +266,58 @@ const DECK_RACKS: usize = 16;
 pub struct DeckRack(usize);
 /// Height of a torpedo mount's tubes above the deck it stands on.
 const RACK_AXLE: f32 = 0.48;
+
+pub(crate) struct RackPosition {
+    set: usize,
+    pub at: Vec2,
+    side: Option<Rack>,
+    rest: f32,
+    trains: bool,
+}
+
+/// One position per visible mount. A beam set can have two racks, or train from
+/// the centreline between a destroyer's funnels.
+pub(crate) fn rack_positions(
+    design: &shipvivor_shipyard::Design,
+    look: &Look,
+) -> Vec<RackPosition> {
+    use shipvivor_shipyard::TubeAim;
+    let mut mounts = Vec::new();
+    let mut centred = look.centre_tubes;
+    for (set, mount) in design.tube_mounts().into_iter().enumerate() {
+        let z = mount.aft - Hull::CRUISER.bow;
+        let mut place = |x, z, side, rest, trains| {
+            mounts.push(RackPosition {
+                set,
+                at: Vec2::new(x, z),
+                side,
+                rest,
+                trains,
+            })
+        };
+        match mount.aim {
+            TubeAim::Ahead => place(0., z, None, 0., false),
+            TubeAim::Astern => place(0., z, None, std::f32::consts::PI, false),
+            TubeAim::Beam => match centred.take().filter(|at| (at - z).abs() < 3.5) {
+                Some(at) => place(0., at, None, 0., true),
+                None => {
+                    for side in Rack::BOTH {
+                        let x = if side == Rack::Port { -1.95 } else { 1.95 };
+                        place(
+                            x * design.beam_factor(),
+                            z,
+                            Some(side),
+                            side.center(0.),
+                            false,
+                        );
+                    }
+                }
+            },
+        }
+    }
+    mounts
+}
+
 /// Stand a torpedo mount on deck over each set of tubes she carries: one on each beam
 /// for a set amidships, trained outboard, and one on the centreline for a set in the
 /// bow or the stern, laid fore and aft. The set that would fire trains on the sight.
@@ -278,53 +330,30 @@ pub fn place_racks(
     battle: Option<Res<Encounter>>,
     mut racks: Query<(&DeckRack, &mut Transform, &mut Visibility)>,
 ) {
-    use shipvivor_shipyard::TubeAim;
     let design = run.display_design();
-    let deck = DeckOffsets::for_design(&design);
     let look = Look::of_run(&run);
     let firing = battle
         .filter(|_| guns.torpedo_mode)
         .and_then(|battle| battle.tubes_for_aim(helm.heading, view.bearing));
     let trained = Rack::for_aim(helm.heading, view.bearing);
-    // (set, metres aft of her datum, side, relative bearing at rest)
-    let mut mounts = Vec::new();
-    // A destroyer carries her amidships set on the centreline between her funnels, laid
-    // fore and aft and trained out to fire.
-    let mut centred = look.centre_tubes;
-    for (set, mount) in design.tube_mounts().into_iter().enumerate() {
-        let z = mount.aft - Hull::CRUISER.bow;
-        match mount.aim {
-            TubeAim::Ahead => mounts.push((set, z, None, 0., false)),
-            TubeAim::Astern => mounts.push((set, z, None, std::f32::consts::PI, false)),
-            TubeAim::Beam => match centred.take().filter(|at| (at - z).abs() < 3.5) {
-                Some(at) => mounts.push((set, at, None, 0., true)),
-                None => {
-                    for rack in Rack::BOTH {
-                        mounts.push((set, z, Some(rack), rack.center(0.), false));
-                    }
-                }
-            },
-        }
-    }
+    let mounts = rack_positions(&design, &look);
     for (rack, mut transform, mut vis) in &mut racks {
-        let Some(&(set, z, side, rest, trains)) = mounts.get(rack.0) else {
+        let Some(mount) = mounts.get(rack.0) else {
             *vis = Visibility::Hidden;
             continue;
         };
         *vis = Visibility::Inherited;
-        let relative = if firing == Some(set) && (trains || side.is_some() && side == trained) {
+        let relative = if firing == Some(mount.set)
+            && (mount.trains || mount.side.is_some() && mount.side == trained)
+        {
             view.bearing - helm.heading
         } else {
-            rest
+            mount.rest
         };
-        transform.translation.z = z;
-        transform.translation.x = match side {
-            Some(Rack::Port) => -1.95 * deck.beam_scale,
-            Some(Rack::Starboard) => 1.95 * deck.beam_scale,
-            None => 0.,
-        };
+        transform.translation.z = mount.at.y;
+        transform.translation.x = mount.at.x;
         // Its tubes' axis stands clear of whatever deck is under it.
-        transform.translation.y = look.floor(transform.translation.x, z) + RACK_AXLE;
+        transform.translation.y = look.floor(mount.at.x, mount.at.y) + RACK_AXLE;
         transform.rotation = Quat::from_rotation_y(-relative);
     }
 }
@@ -407,6 +436,39 @@ pub(crate) fn wing_house_scale(bore: u16) -> f32 {
 /// for a gun of about two and three quarter inches, smaller for a lighter gun.
 fn deck_mount_scale(bore: f32) -> f32 {
     0.72 + 0.1 * bore
+}
+
+/// Radius of the shield or turret ring around a secondary's pivot.
+pub(crate) fn wing_radius(
+    emplacement: shipvivor_shipyard::Emplacement,
+    deck: shipvivor_encounter::Secondaries,
+    houses: shipvivor_encounter::Gunhouses,
+) -> f32 {
+    match emplacement {
+        shipvivor_shipyard::Emplacement::Gunhouse => {
+            WING_HOUSE_RING * wing_house_scale(houses.bore)
+        }
+        _ => fittings::shield_reach(deck.barrels) * deck_mount_scale(deck.bore),
+    }
+}
+
+/// A mount on deck clears the rail to either side by its radius and a small gap.
+pub(crate) fn exposed_wing_x(
+    design: &shipvivor_shipyard::Design,
+    fore: f32,
+    x: f32,
+    emplacement: shipvivor_shipyard::Emplacement,
+    radius: f32,
+) -> f32 {
+    let beam = design.beam_factor();
+    let rail = rail_abeam(design, fore) * beam;
+    let clearance = radius + 0.04;
+    let out = if emplacement == shipvivor_shipyard::Emplacement::Deck && beam >= SPONSON_BEAM {
+        (rail + clearance).max(design.deck_edge(fore) * beam + 0.2)
+    } else {
+        x.abs().min(rail - clearance)
+    };
+    x.signum() * out
 }
 
 /// The rangefinder tower raised on the bridge roof: a tier for each rangefinder
@@ -711,35 +773,23 @@ pub fn place_wing_guns(
     // a gunhouse's ring. Only the barrels, carried higher, cross the rail.
     let beam = design.beam_factor();
     let sponsons = beam >= SPONSON_BEAM;
-    let house_ring = WING_HOUSE_RING * wing_house_scale(gunhouses.bore);
-    let reach = |emplacement: Emplacement| {
-        0.04 + match emplacement {
-            Emplacement::Gunhouse => house_ring,
-            _ => fittings::shield_reach(deck.barrels) * deck_mount_scale(deck.bore),
-        }
-    };
+    let radius = |emplacement| wing_radius(emplacement, deck, gunhouses);
     let look = Look::of_run(&run);
     // Where each gun's pivot is drawn: a deck gun inboard of the rail far enough to keep
     // inside it, or on a broad hull out on a sponson far enough to keep outside it; a
     // gunhouse inside the rail; a casemate in her side, below the deck edge.
     let stand = |fore: f32, x: f32, emplacement: Emplacement| -> Vec3 {
         let z = -fore;
-        let rail = rail_abeam(&design, fore) * beam;
-        let edge = design.deck_edge(fore) * beam;
-        let out = match emplacement {
-            Emplacement::Casemate => {
-                // An armoured hull's casemates stand out through her belt.
-                let belt = if look.style.armoured { 0.2 } else { 0. };
-                return Vec3::new(
-                    x.signum() * (CASEMATE_SIDE * edge + belt),
-                    look.deck(z) - CASEMATE_DROP,
-                    z,
-                );
-            }
-            Emplacement::Deck if sponsons => (rail + reach(emplacement)).max(edge + 0.2),
-            _ => x.abs().min(rail - reach(emplacement)),
-        };
-        let x = x.signum() * out;
+        if emplacement == Emplacement::Casemate {
+            let edge = design.deck_edge(fore) * beam;
+            let belt = if look.style.armoured { 0.2 } else { 0. };
+            return Vec3::new(
+                x.signum() * (CASEMATE_SIDE * edge + belt),
+                look.deck(z) - CASEMATE_DROP,
+                z,
+            );
+        }
+        let x = exposed_wing_x(&design, fore, x, emplacement, radius(emplacement));
         Vec3::new(x, look.floor(x, z), z)
     };
     let ease = 1. - (-time.delta_secs() / (0.3 * CASEMATE_TIME)).exp();
@@ -806,12 +856,12 @@ pub fn place_wing_guns(
             // Square to her side however the gun above it is trained, round to the
             // reach of its shield.
             let outboard = if x < 0. { std::f32::consts::PI } else { 0. };
-            let radius = reach(Emplacement::Deck) + 0.05;
+            let radius = radius(Emplacement::Deck) + 0.09;
             Transform::from_rotation(Quat::from_rotation_y(bearing + outboard))
                 .with_scale(Vec3::new(radius, 1., radius))
         } else {
             // Within the flats of the gunhouse's eight-sided ring.
-            let radius = 0.9 * house_ring;
+            let radius = 0.9 * radius(Emplacement::Gunhouse);
             Transform::from_xyz(0., 0.5 * WING_HOUSE_LIFT, 0.).with_scale(Vec3::new(
                 2. * radius,
                 WING_HOUSE_LIFT,

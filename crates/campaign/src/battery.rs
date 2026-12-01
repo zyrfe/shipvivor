@@ -33,7 +33,7 @@ pub fn cradle(beam: ShipBeam, paired: bool, barrels: TurretLayout) -> u16 {
 /// The classes of hull the yard builds, narrowest first. She is built an escort, and the
 /// yard rebuilds her a class at a time: each is broader in the beam than the last, and
 /// carries heavier guns, thicker plate and more of everything.
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum ShipBeam {
     #[default]
     Escort,

@@ -12,7 +12,7 @@ use std::fmt;
 pub const STOCK: &str = include_str!("../../../data/crew.toml");
 
 /// A skill an officer can bring. Its numbers, tiers and card text are data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Skill {
     GunFury,
     SpottingCorrections,
@@ -188,7 +188,7 @@ impl Skill {
 }
 
 /// Everything wrong with a crew file, one problem a line.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Problems(pub Vec<String>);
 
 impl fmt::Display for Problems {
@@ -200,7 +200,7 @@ impl fmt::Display for Problems {
 impl std::error::Error for Problems {}
 
 /// How skills rank up.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Growth {
     /// Experience to reach each tier past the first.
     pub experience: Vec<u32>,
@@ -235,7 +235,7 @@ impl Growth {
 }
 
 /// The leader hand dealt as a career run ends, won or lost.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hand {
     /// Stars a win counts for on top of the run's own, toward the band.
     pub win_stars: u32,
@@ -263,7 +263,7 @@ impl Hand {
 }
 
 /// How a run that earned at least `stars` deals its hand.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Band {
     pub stars: u32,
     pub cards: usize,
@@ -294,7 +294,7 @@ impl Band {
 }
 
 /// How a career captain earns points across runs, and what each tier of a skill costs.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CareerRules {
     /// Career points each star of a run pays when it ends, won or lost.
     pub points_per_star: u32,
@@ -315,7 +315,7 @@ impl CareerRules {
 }
 
 /// A captain who can be picked to start a career.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Captain {
     pub id: String,
     pub name: String,
@@ -331,7 +331,7 @@ pub struct Captain {
 }
 
 /// A post one officer holds.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Post {
     pub id: String,
     pub name: String,
@@ -339,7 +339,7 @@ pub struct Post {
 }
 
 /// One stripe of gold lace on a shoulder board.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Lace {
     /// The broad band a commodore wears.
     Broad,
@@ -351,7 +351,7 @@ pub enum Lace {
 
 /// An officer's rank. It follows the skill tiers the officer holds, all skills together,
 /// so it climbs as their skills rank up.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rank {
     pub name: String,
     /// Written before the name: `Lt. Cdr.`.
@@ -364,7 +364,7 @@ pub struct Rank {
 }
 
 /// A skill as the data has it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SkillBook {
     pub skill: Skill,
     pub name: String,
@@ -407,7 +407,7 @@ impl SkillBook {
 }
 
 /// One tier of a skill.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tier {
     /// The card's line for this tier, numbers filled in.
     pub text: String,
@@ -416,7 +416,7 @@ pub struct Tier {
 }
 
 /// An officer who can be dealt as a leader card.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Officer {
     pub id: String,
     pub name: String,
@@ -451,7 +451,7 @@ impl Officer {
 }
 
 /// The whole crew file, read and checked.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wardroom {
     pub growth: Growth,
     pub hand: Hand,

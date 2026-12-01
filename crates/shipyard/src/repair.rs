@@ -45,14 +45,14 @@ const BAILING: f32 = 0.5;
 const RESTORE: f32 = 0.3;
 
 /// Where the repair party is working.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Task {
     Module(usize),
     Fitting(Berth),
 }
 
 /// Something repairs brought back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Mend {
     Restored(Berth),
     Refloated(usize),

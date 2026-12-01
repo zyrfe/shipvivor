@@ -13,7 +13,7 @@ const ARM_DELAY: f32 = 3.;
 const LIFETIME: f32 = 150.;
 const DAMAGE: u16 = 14;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Mine {
     pub body: Body,
     pub age: f32,

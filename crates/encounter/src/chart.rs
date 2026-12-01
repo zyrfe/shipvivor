@@ -172,7 +172,7 @@ impl Waters {
 }
 
 /// Where a harbour stands, the way its slip faces, what it works and when it stirs.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HarbourSite {
     pub pos: Vec2,
     pub heading: f32,
@@ -193,7 +193,7 @@ impl HarbourSite {
 }
 
 /// A piece of ice adrift when the ship enters the sector.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ice {
     pub pos: Vec2,
     pub radius: f32,
@@ -201,7 +201,7 @@ pub struct Ice {
     pub heading: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Islet {
     pub pos: Vec2,
     pub radius: f32,
@@ -211,7 +211,7 @@ pub struct Islet {
 }
 
 /// How the gates of a chart are sailed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Course {
     /// A closed circuit of buoys, the hand-set charts and the helm trial: the last gate
     /// leads back to the first.
@@ -222,7 +222,7 @@ pub enum Course {
 }
 
 /// The fixed geography of one sector. The ship enters at the origin.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Chart {
     /// The seed the chart was drawn from, or `None` for a classic hand-set chart.
     pub seed: Option<u64>,
@@ -635,7 +635,7 @@ pub(super) fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 }
 
 /// SplitMix64: small, fast and the same on every platform, so a seed always replays.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Rng(pub(super) u64);
 impl Rng {
     pub(super) fn next(&mut self) -> u64 {

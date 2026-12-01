@@ -12,7 +12,7 @@ pub const CARS: usize = 5;
 const TRAINS: u8 = 3;
 const GRADE: f32 = 0.022;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum RailBed {
     Ledge,
     Tunnel,
@@ -21,13 +21,13 @@ pub enum RailBed {
     Depot,
     Siding,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RailTarget {
     Car(usize),
     Bridge(usize),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RailSection {
     pub start: Vec2,
     pub end: Vec2,
@@ -43,25 +43,25 @@ impl RailSection {
         14. - GRADE * self.distance
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Bridge {
     pub strength: u16,
     pub fallen: Option<f32>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Fall {
     start: Vec3,
     heading: f32,
     speed: f32,
     age: f32,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Car {
     hp: u16,
     fall: Option<Fall>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct CarPose {
     pub at: Vec3,
     pub heading: f32,
@@ -70,7 +70,7 @@ pub struct CarPose {
     pub wrecked: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Railway {
     pub sections: Arc<[RailSection]>,
     pub bridges: [Bridge; 2],

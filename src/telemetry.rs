@@ -270,8 +270,36 @@ impl Logbook {
         self.run = Some(log);
     }
 
+    /// A saved patrol sails on. Its log, under the code it was saved with, carries on
+    /// where it stopped. With that log gone, a new one opens as for any run.
+    pub fn resumed(&mut self, code: Option<&str>, run: &Campaign, battle: &Encounter) {
+        self.give_up("given up: a saved patrol was resumed");
+        let reopened = code.zip(self.folder.as_ref()).and_then(|(code, folder)| {
+            let path = folder.join(format!("{code}.log"));
+            let file = std::fs::OpenOptions::new().append(true).open(&path).ok()?;
+            Some((code.to_owned(), Out::File(file)))
+        });
+        let Some((code, out)) = reopened else {
+            return;
+        };
+        self.captures.clear();
+        let mut log = RunLog::new(code, run, battle, out);
+        log.leg = run.stage.round().try_into().unwrap_or(u8::MAX);
+        log.leg_open = run.phase() == Phase::Sailing;
+        log.write(
+            "resume",
+            format!(
+                "the saved patrol sails on: round {}, {}, hull {}%",
+                run.stage.round(),
+                run.stage.mission().name,
+                run.hull_percent()
+            ),
+        );
+        self.run = Some(log);
+    }
+
     /// Close the run under way, if any, saying why.
-    fn give_up(&mut self, why: &str) {
+    pub(crate) fn give_up(&mut self, why: &str) {
         if let Some(log) = self.run.as_mut().filter(|r| !r.over) {
             log.close(why);
         }
@@ -318,7 +346,7 @@ fn title_bar(log: Res<Logbook>, mut window: Single<&mut Window, With<PrimaryWind
     }
 }
 
-fn sign_off(mut exits: MessageReader<AppExit>, mut log: ResMut<Logbook>) {
+pub(crate) fn sign_off(mut exits: MessageReader<AppExit>, mut log: ResMut<Logbook>) {
     if exits.read().next().is_some() {
         log.give_up("the game was closed");
     }
@@ -872,7 +900,7 @@ impl RunLog {
                     self.write("sunk", format!("{class:?}{flagship} {place}"));
                 }
                 EffectKind::MountLost(_) => self.bump(|t| t.enemy_guns += 1),
-                EffectKind::Burst if near(fx.body.pos) => bursts += 1,
+                EffectKind::Burst | EffectKind::DeckHit(_) if near(fx.body.pos) => bursts += 1,
                 EffectKind::Crunch if near(fx.body.pos) => crunches.push(fx.body.pos),
                 EffectKind::Torpedoed => {
                     self.bump(|t| t.torpedoed += 1);

@@ -30,7 +30,7 @@ const FOUNDER_PATCHES: usize = 7;
 pub const FIRE_DAMAGE: f32 = 1.1;
 pub const SCORCH: f32 = 1.4;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Slick {
     /// Where it lies, and the turn of its ragged outline.
     pub body: Body,
@@ -166,7 +166,7 @@ impl Battle {
             let (chance, reach) = match fx.kind {
                 EffectKind::Splash => (0.3, 0.),
                 EffectKind::Column => (0.6, 2.),
-                EffectKind::Burst if fx.height < 6. => (0.55, 1.),
+                EffectKind::Burst | EffectKind::DeckHit(_) if fx.height < 6. => (0.55, 1.),
                 EffectKind::Torpedoed | EffectKind::MineBurst | EffectKind::Crunch => (1., 3.),
                 EffectKind::Wreck(_) => (1., 6.),
                 EffectKind::FuelBlast { .. } | EffectKind::Bombarded => (1., 10.),

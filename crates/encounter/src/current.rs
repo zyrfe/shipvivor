@@ -32,7 +32,7 @@ const EDDY_RADIUS: f32 = 15.;
 const EDDY_STRENGTH: f32 = 1.7;
 
 /// The current far from land.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Set {
     /// Velocity of the open-water stream, in metres per second.
     pub flow: Vec2,
@@ -75,7 +75,7 @@ impl Set {
 /// melt off the ice keep it going: in along one shore and out along the other. A chain
 /// of them down the middle of a channel turns it as one, and the water along each shore
 /// runs at about half their circulation over the spacing between them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gyre {
     pub centre: Vec2,
     /// Metres across the turning water, about half the channel's width.
@@ -94,7 +94,7 @@ impl Gyre {
 }
 
 /// A vortex spread over a small patch of water, for the eddies behind an island.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Eddy {
     centre: Vec2,
     width: f32,
@@ -122,7 +122,7 @@ impl Eddy {
 }
 
 /// The solved current over one chart.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Currents {
     set: Set,
     origin: Vec2,
@@ -287,7 +287,7 @@ const SHORTEST_ARM: f32 = 0.05;
 const ARMS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 /// An arm of a node's stencil that meets the shore before the next node.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Landfall {
     /// Share of a cell from the node to the shore.
     arm: f32,

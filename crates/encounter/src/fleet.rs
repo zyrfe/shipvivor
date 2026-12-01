@@ -71,7 +71,7 @@ pub const ARMED_RELOAD: f32 = 0.85;
 pub const COOKING_OFF: f32 = 0.55;
 pub const MAGAZINES_GO: f32 = 0.3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum EnemyClass {
     Freighter,
     /// A small coastal trader, a quarter of a freighter's length. She is unarmed, keeps
@@ -654,7 +654,7 @@ fn secondary_off(body: &Body, gun: &SecondaryMount, delta: Vec2) -> Option<f32> 
     })
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct EnemyGun {
     offset: (f32, f32, f32),
@@ -711,7 +711,7 @@ const SECONDARY_ARC: f32 = 85_f32.to_radians();
 /// Metres round one of her secondaries that the guns beside it keep their fire clear of.
 const SECONDARY_BERTH: f32 = 2.;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct SecondaryMount {
     pub(super) strength: u16,
@@ -758,7 +758,7 @@ fn works_stage(mangled: f32) -> u8 {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Raider {
     pub secondaries: Vec<SecondaryMount>,

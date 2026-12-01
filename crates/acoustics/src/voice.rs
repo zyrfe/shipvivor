@@ -121,6 +121,14 @@ pub(crate) struct Heard {
     pub send: f32,
 }
 impl Heard {
+    /// The deck screens the water directly below a contact, and little of the
+    /// blow carries beyond the ship to return from the surrounding sea.
+    fn on_deck(mut self) -> Self {
+        self.skim = 0.;
+        self.send *= crate::foundry::dive_bomb::REVERB_SEND;
+        self
+    }
+
     /// Carried by the ship: at once, in both ears alike, with nothing answering.
     pub const ABOARD: Self = Self {
         distance: 0.,
@@ -197,12 +205,17 @@ pub(crate) struct Voice {
     position: Vec3,
     /// Metres the sound had come before it left `position`. Zero unless it is an echo.
     lead: f32,
-    aboard: bool,
+    path: Path,
     /// Samples since the sound was made.
     age: f64,
     speed: f64,
     heard: Heard,
     crossing: Crossing,
+}
+enum Path {
+    Air,
+    Deck,
+    Aboard,
 }
 impl Voice {
     pub fn new(cast: usize, levels: [f32; 3], position: Vec3, speed: f64, heard: Heard) -> Self {
@@ -211,7 +224,7 @@ impl Voice {
             levels,
             position,
             lead: 0.,
-            aboard: false,
+            path: Path::Air,
             age: 0.,
             speed,
             heard,
@@ -227,7 +240,13 @@ impl Voice {
 
     /// The same sound carried through the ship.
     pub fn aboard(mut self) -> Self {
-        self.aboard = true;
+        self.path = Path::Aboard;
+        self
+    }
+
+    pub fn on_deck(mut self) -> Self {
+        self.path = Path::Deck;
+        self.heard = self.heard.on_deck();
         self
     }
 
@@ -243,7 +262,7 @@ impl Voice {
 
     /// Whether the sound is crossing the air, as opposed to being carried by the ship.
     pub fn airborne(&self) -> bool {
-        !self.aboard
+        !matches!(self.path, Path::Aboard)
     }
 
     /// Samples since the front reached the listener. Negative while it is on its way.
@@ -265,10 +284,10 @@ impl Voice {
     }
 
     pub fn hearing(&self, ears: &Ears, air: &Air) -> Heard {
-        if self.aboard {
-            Heard::ABOARD
-        } else {
-            ears.hear(self.position, self.lead, air)
+        match self.path {
+            Path::Aboard => Heard::ABOARD,
+            Path::Air => ears.hear(self.position, self.lead, air),
+            Path::Deck => ears.hear(self.position, self.lead, air).on_deck(),
         }
     }
 

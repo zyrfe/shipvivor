@@ -35,7 +35,7 @@ pub(super) const ON_SHIPS: f32 = 0.15;
 const RECOIL: f32 = 0.9;
 
 /// One heavy bombard and its mount.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct BombardMount {
     berth: Berth,
     /// Metres forward of the ship's position, then to starboard.

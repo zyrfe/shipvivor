@@ -7,7 +7,7 @@
 use super::EnemyClass::{self, *};
 
 /// What holds a sector's waters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Doctrine {
     Flotillas,
     #[default]
@@ -157,7 +157,7 @@ impl Doctrine {
 /// A fleet the scouts missed: the squadrons at `place` up the channel (1 between, 2
 /// the heavy yard) are `doctrine`'s, not the waters' own. Only a stage that wakes later
 /// hides one, so it shows itself when it stirs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Surprise {
     pub place: usize,
     pub doctrine: Doctrine,

@@ -4,7 +4,7 @@ use super::{Battle, EnemyClass, Landmark, LandmarkKind, Vec2, fairway_point, fai
 const RANGE: f32 = 360.;
 const TRANSMIT: f32 = 5.;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RadioPost {
     pub port: usize,
     pub signal: f32,

@@ -80,6 +80,12 @@ pub(crate) enum Action {
     RestartTrial,
     Title,
     Resume,
+    /// On the title: sail the saved patrol on from where it was saved.
+    ResumeSaved,
+    /// On the pause menu: save the patrol and go back to the title.
+    SaveToTitle,
+    /// Leave the game, saving a patrol under way first.
+    Quit,
     Pause,
     ToggleChart,
     Card(Card),
@@ -197,6 +203,8 @@ pub fn intent(
         Screen::Title if key(KeyCode::KeyC) => Some(Action::Customise),
         Screen::Title if key(KeyCode::KeyO) => Some(Action::Options),
         Screen::Title if key(KeyCode::KeyX) => Some(Action::TestMode),
+        Screen::Title if key(KeyCode::KeyR) => Some(Action::ResumeSaved),
+        Screen::Title if key(KeyCode::KeyQ) => Some(Action::Quit),
         Screen::Career if key(KeyCode::Escape) => Some(Action::Title),
         Screen::Career if key(KeyCode::Enter) => Some(Action::Launch),
         Screen::Career if key(KeyCode::KeyA) => {
@@ -279,7 +287,9 @@ pub fn intent(
             Some(Action::ToggleChart)
         }
         Screen::Paused if key(KeyCode::Escape) || key(KeyCode::Enter) => Some(Action::Resume),
-        Screen::Paused if key(KeyCode::KeyM) => Some(Action::Title),
+        Screen::Paused if key(KeyCode::KeyM) && run.is_exercise() => Some(Action::Title),
+        Screen::Paused if key(KeyCode::KeyM) => Some(Action::SaveToTitle),
+        Screen::Paused if key(KeyCode::KeyQ) => Some(Action::Quit),
         Screen::Paused if key(KeyCode::KeyY) && run.is_exercise() => Some(Action::Yard),
         Screen::Paused | Screen::Lost if key(KeyCode::KeyR) => Some(Action::Rewind),
         Screen::Drydock(_) => {
@@ -370,6 +380,11 @@ fn shows_chart_table(screen: Screen) -> bool {
 }
 
 pub fn scale(window: Single<&Window>, run: Res<Campaign>, mut scale: ResMut<UiScale>) {
+    // Minimised, or closing, Windows gives the window no size at all: a scale of zero
+    // would wreck the layout it comes back to.
+    if window.width() < 1. || window.height() < 1. {
+        return;
+    }
     let screen = run.screen();
     let bridge_scale = (window.width() / 1000.)
         .min(window.height() / 650.)
@@ -568,6 +583,7 @@ pub fn hover(
             &RelativeCursorPosition,
             &mut BackgroundColor,
             Has<passage_chart::ChartName>,
+            Has<title::Plain>,
         ),
         Buttons,
     >,
@@ -578,10 +594,12 @@ pub fn hover(
             .iter()
             .map(|(action, cursor, ..)| (action, cursor)),
     );
-    for (action, cursor, mut bg, chart_name) in &mut buttons {
+    for (action, cursor, mut bg, chart_name, plain) in &mut buttons {
         let over = cursor.cursor_over()
             || matches!(*action, Action::Depart(stage) if lit == Some(stage));
-        let desired = if matches!(
+        let desired = if plain {
+            title::plain_fill(over)
+        } else if matches!(
             run.screen(),
             Screen::Title
                 | Screen::Customise
@@ -688,9 +706,10 @@ pub fn rebuild_screen(
         Res<crate::options::GameOptions>,
         Option<Res<crate::telemetry::Logbook>>,
     ),
-    (timeline, crew): (
+    (timeline, crew, shelf): (
         Res<crate::rewind::Timeline>,
         Option<Res<crate::crew_book::CrewBook>>,
+        Option<Res<crate::save::Shelf>>,
     ),
 ) {
     let (run, battle, streak) = patrol;
@@ -764,7 +783,7 @@ pub fn rebuild_screen(
         return;
     }
     if run.screen() == Screen::Title {
-        title::show(&mut cmd, root, &art.display_face);
+        title::show(&mut cmd, root, &art.display_face, shelf.as_deref());
         return;
     }
     if run.screen() == Screen::Customise {
@@ -1154,8 +1173,12 @@ fn pause(
     }
     if run.is_exercise() {
         way(cmd, Action::Yard, "Back to the yard   [Y]", "");
+        way(cmd, Action::Title, "End run, back to title   [M]", "");
+        way(cmd, Action::Quit, "Quit game   [Q]", "");
+    } else {
+        way(cmd, Action::SaveToTitle, "Save to title   [M]", "");
+        way(cmd, Action::Quit, "Save & quit   [Q]", "");
     }
-    way(cmd, Action::Title, "End run, back to title   [M]", "");
 }
 /// Where this leg stands in the run, and what the yard after it will offer.
 fn pause_note(run: &Campaign) -> String {

@@ -15,7 +15,7 @@ pub use gunnery::FireControl;
 /// The player's main turret fitting. Its muzzle offsets are in unscaled model units.
 /// The player's turrets are built single and take more barrels one at a time in the
 /// yard. Enemy mounts are twins.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TurretLayout {
     #[default]
     Single,
@@ -69,7 +69,7 @@ pub fn training_rate(calibre_inches: f32, gear: u16) -> f32 {
 /// and up in casemates in her side too, worked by their crews at close range. They
 /// whittle a ship down rather than wreck her. The game's text calls them deck guns. The
 /// secondary battery proper is [`Gunhouses`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Secondaries {
     /// Guns on each side: the stock pair on the bow and the beam, then more in her
     /// casemates and along the deck edge, as many as the hull has room for.
@@ -103,7 +103,7 @@ impl Secondaries {
 /// The secondary battery as fitted: gunhouses along her deck edge, on a battleship's
 /// hull and up, of a bore between the deck guns' and the main battery's. Each stands
 /// where two deck guns would.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Gunhouses {
     /// Gunhouses on each side.
     pub per_side: usize,
@@ -134,7 +134,7 @@ impl Gunhouses {
 
 /// The light anti-aircraft battery as fitted. Each mount fires a time-fused round that
 /// bursts where it leads an aircraft to be.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct AntiAir {
     /// Mounts aboard, in port and starboard pairs.
     pub mounts: usize,
@@ -195,7 +195,7 @@ const WAY_LOSS: f32 = 0.3;
 /// most it comes to.
 const THROUGH_CHANCE: (f32, f32) = (6., 0.5);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ArmorGrade {
     Light,
     Reinforced,
@@ -220,7 +220,7 @@ impl ArmorGrade {
 }
 
 /// A round as it meets plate.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Round {
     /// Inches across.
     pub calibre: f32,
@@ -255,13 +255,13 @@ impl Round {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ContactAngle {
     Direct,
     Glancing,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Impact {
     /// It skipped off the plate, and flies on.
     Bounced,
@@ -288,7 +288,7 @@ impl Impact {
 
 /// What became of one round on one plate, and the share of its damage that reached
 /// behind it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Strike {
     pub impact: Impact,
     pub share: f32,
@@ -297,10 +297,10 @@ pub struct Strike {
 pub type Cell = (u16, u16);
 
 /// A contact at a cell the panel doesn't have.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct OutsidePanel(pub Cell);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ArmorPanel {
     grade: ArmorGrade,
     columns: u16,

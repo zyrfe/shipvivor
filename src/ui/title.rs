@@ -1,6 +1,11 @@
 use super::*;
 
-pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
+pub(super) fn show(
+    cmd: &mut Commands,
+    root: Entity,
+    face: &Handle<Font>,
+    shelf: Option<&crate::save::Shelf>,
+) {
     backdrop(cmd, root);
     // The build number, bottom centre, so a round can be pinned to the build that sailed it.
     let build = cmd
@@ -55,6 +60,28 @@ pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
             ChildOf(panel),
         ))
         .id();
+    // A saved patrol leads the list, and the rest start over without it. The list
+    // closes up to make room for it.
+    let saved = shelf.and_then(|s| s.label.as_ref().filter(|_| s.resumable()));
+    let height = if saved.is_some() { 55. } else { 59. };
+    if let Some(label) = saved {
+        let button = button(cmd, choices, Action::ResumeSaved, face, "Resume patrol", "R");
+        let detail = format!(
+            "{}. {}.",
+            label.whereabouts(),
+            label.age(crate::save::now())
+        );
+        text(cmd, button.labels, &detail, 12., DARK.with_alpha(0.87));
+        text(
+            cmd,
+            choices,
+            "Career or New run starts over: the saved patrol is given up once she sails.",
+            12.,
+            ink().with_alpha(0.7),
+        );
+    } else if let Some(problem) = shelf.and_then(|s| s.problem.as_deref()) {
+        text(cmd, choices, problem, 12., ink().with_alpha(0.7));
+    }
     for (action, label, detail, shortcut) in [
         (
             Action::Career,
@@ -93,14 +120,52 @@ pub(super) fn show(cmd: &mut Commands, root: Entity, face: &Handle<Font>) {
             "X",
         ),
     ] {
-        let button = button(cmd, choices, action, face, label, shortcut);
-        let foreground = if action == Action::Career {
-            Color::srgb_u8(24, 43, 47)
-        } else {
-            ink()
-        };
+        // With a patrol to resume, Career stands back among the rest.
+        let primary = primary(action) && saved.is_none();
+        let button = styled(cmd, choices, action, face, label, shortcut, primary);
+        if !primary {
+            cmd.entity(button.node).insert(Plain);
+        }
+        cmd.entity(button.node)
+            .entry::<Node>()
+            .and_modify(move |mut node| node.height = px(height));
+        let foreground = if primary { DARK } else { ink() };
         text(cmd, button.labels, detail, 12., foreground.with_alpha(0.87));
     }
+
+    // Leaving the game, small in the far corner.
+    let corner = cmd
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(28),
+                bottom: px(18),
+                width: px(150),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let quit = styled(cmd, corner, Action::Quit, face, "Quit", "Q", false);
+    cmd.entity(quit.node)
+        .insert(Plain)
+        .entry::<Node>()
+        .and_modify(|mut node| node.height = px(42));
+}
+
+/// Lettering on a brass button.
+const DARK: Color = Color::srgb_u8(24, 43, 47);
+
+/// A button drawn outlined whatever its action, as Career is with a patrol to resume.
+#[derive(Component)]
+pub(crate) struct Plain;
+
+/// The brass buttons: the title's lead choice and the career page's launch.
+fn primary(action: Action) -> bool {
+    matches!(
+        action,
+        Action::Career | Action::Launch | Action::ResumeSaved
+    )
 }
 
 /// A brass rule and a line of small capitals over a panel.
@@ -143,7 +208,19 @@ pub(super) fn button(
     label: &str,
     shortcut: &str,
 ) -> Button {
-    let primary = matches!(action, Action::Career | Action::Launch);
+    styled(cmd, parent, action, face, label, shortcut, primary(action))
+}
+
+/// A title button, filled with brass or outlined.
+fn styled(
+    cmd: &mut Commands,
+    parent: Entity,
+    action: Action,
+    face: &Handle<Font>,
+    label: &str,
+    shortcut: &str,
+    primary: bool,
+) -> Button {
     let node = cmd
         .spawn((
             Node {
@@ -160,17 +237,17 @@ pub(super) fn button(
             } else {
                 Color::srgba_u8(192, 213, 202, 100)
             }),
-            BackgroundColor(fill(action, false)),
+            BackgroundColor(if primary {
+                fill(action, false)
+            } else {
+                plain_fill(false)
+            }),
             action,
             RelativeCursorPosition::default(),
             ChildOf(parent),
         ))
         .id();
-    let foreground = if primary {
-        Color::srgb_u8(24, 43, 47)
-    } else {
-        ink()
-    };
+    let foreground = if primary { DARK } else { ink() };
     let labels = cmd.spawn((column(0.), ChildOf(node))).id();
     cmd.spawn((
         Text::new(label),
@@ -226,10 +303,18 @@ pub(super) fn backdrop(cmd: &mut Commands, root: Entity) {
 }
 
 pub(super) fn fill(action: Action, hovered: bool) -> Color {
-    match (action, hovered) {
-        (Action::Career | Action::Launch, true) => Color::srgb_u8(255, 224, 146),
-        (Action::Career | Action::Launch, false) => Color::srgb_u8(236, 188, 99),
-        (_, true) => button_color(true),
-        (_, false) => Color::srgba_u8(16, 39, 49, 213),
+    match (primary(action), hovered) {
+        (true, true) => Color::srgb_u8(255, 224, 146),
+        (true, false) => Color::srgb_u8(236, 188, 99),
+        (false, _) => plain_fill(hovered),
+    }
+}
+
+/// An outlined button's fill.
+pub(super) fn plain_fill(hovered: bool) -> Color {
+    if hovered {
+        button_color(true)
+    } else {
+        Color::srgba_u8(16, 39, 49, 213)
     }
 }

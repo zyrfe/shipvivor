@@ -31,7 +31,7 @@ pub const RAM_HEAVY_SHARE: f32 = 0.3;
 pub const RAM_BOSS_SHARE: f32 = super::RAIL_BOSS_SHARE;
 
 /// The waterline shape and heft of a class of ship.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hull {
     /// Half the beam in metres.
     pub radius: f32,

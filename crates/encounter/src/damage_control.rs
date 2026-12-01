@@ -6,7 +6,7 @@ use glam::{Vec2, Vec3Swizzles};
 const CONTAIN: f32 = 10.;
 const FOUNDER: f32 = 32.;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct ShipFire {
     losses: usize,
     age: Option<f32>,

@@ -42,7 +42,7 @@ const CIWS_REST: f32 = 0.35;
 const CIWS_TRAINING: f32 = 170_f32.to_radians();
 
 /// What kind of aircraft went down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Airframe {
     /// A harbour's reconnaissance floatplane.
     Spotter,
@@ -57,7 +57,7 @@ pub enum Airframe {
 }
 
 /// One light anti-aircraft mount, worked by its crew.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct AaMount {
     reload: f32,
     abeam: f32,

@@ -150,7 +150,7 @@ pub(crate) enum Expression {
     Delighted,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Watch {
     startle_left: f32,
     delight_left: f32,

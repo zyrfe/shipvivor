@@ -34,7 +34,7 @@ const SWING_DRAG: f32 = 1.6;
 const MOST_SWING: f32 = 2.5;
 
 /// A harrier lying at its base's mooring.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct MooredHarrier {
     pub body: Body,
     /// The base it flies from, and its berth there, from 0.
@@ -78,7 +78,7 @@ impl MooredHarrier {
 }
 
 /// Every base's mooring: the harriers lying there, and the berths left empty.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Moorings {
     pub(crate) planes: Vec<MooredHarrier>,
     /// A base, a berth there wrecked at the mooring, and the seconds into the sector

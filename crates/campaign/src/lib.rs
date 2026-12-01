@@ -28,7 +28,7 @@ pub use workshop::{
     MOST_GUN_STATIONS, Refusal, TORPEDO_FITTINGS, deck_ranks, plane_room,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Phase {
     #[default]
     Sailing,
@@ -40,7 +40,7 @@ pub enum Phase {
     Lost,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LegEnd {
     BasesDestroyed,
     RegentSunk,
@@ -48,7 +48,7 @@ pub enum LegEnd {
 
 /// One sea of a run. Each belongs to the pool of one round of [`POOLS`], except Crown
 /// Deep, where every route ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Stage {
     #[default]
     IronNarrows,
@@ -217,7 +217,7 @@ pub const POOLS: [&[Stage]; PATROLS] = {
 
 /// How hard a passage runs. Any sea of a pool may be charted either way, so the same
 /// waters come round again as a different fight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Grade {
     /// Always open. Its stars pay about four fifths of a tough passage's, and its yard
     /// repairs her further.
@@ -261,7 +261,7 @@ pub const GRADES: [Grade; OFFERED] = [Grade::Moderate, Grade::Tough, Grade::Toug
 /// How hard a first patrol runs, as the chart of anchorages bills it: against a stock
 /// ship with no crew, then eased a level for each step of [`EASING`] a captain's career
 /// has won.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Threat {
     Easy,
     Moderate,
@@ -338,7 +338,7 @@ pub fn openings(seed: u64) -> [Exit; OFFERED] {
 /// What holds a sea, as the scouts report it: many light hulls, a few heavy ones, or
 /// some of each. Each round's pool holds three seas of each, and every chart offers one
 /// of each, so the captain picks the fight her guns suit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Fleet {
     /// Swarms of light hulls: patrol boats, destroyers and torpedo boats, quick off the
     /// slips and lightly gunned. Light plate everywhere, so a volume of quick fire
@@ -404,7 +404,7 @@ pub fn anchorages(seed: u64) -> [Stage; OFFERED] {
 }
 
 /// The time limit and star goals of one leg.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Mission {
     pub name: &'static str,
     pub minutes: u16,
@@ -589,7 +589,7 @@ pub const PUNISHING_STRENGTH: usize = 2;
 pub const SURVIVAL_POINTS: u16 = 5;
 
 /// A whole section the yard can splice into the hull: a straight frame and what stands on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DockModule {
     Reserve,
     EngineRoom,
@@ -682,7 +682,7 @@ fn bore_share(calibre: Option<f32>) -> f32 {
 pub const DOCK_REPAIR: u16 = 40;
 
 /// What a route grants on arrival.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Perk {
     None,
     Repair(u16),
@@ -691,7 +691,7 @@ pub enum Perk {
 
 /// A passage from a yard to the next round: the sea, how hard it runs, the stars the
 /// leg just sailed must have earned to take it, and what it grants on arrival.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Exit {
     pub stage: Stage,
     pub grade: Grade,
@@ -744,7 +744,7 @@ impl Exit {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Card {
     Loader,
     Shells,
@@ -904,7 +904,7 @@ impl Card {
 }
 
 /// How often a level-up hand deals a card, against the other cards the ship can take.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Rarity {
     Common,
     Uncommon,
@@ -1139,7 +1139,7 @@ const ARMOR_INCHES: f32 = 0.375;
 /// Each rank of hardening adds this share of stock strength to every deck fitting.
 const HARDENED_FITTINGS: f32 = 0.5;
 
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fittings {
     pub beam: ShipBeam,
     pub wings_only: bool,
@@ -1570,7 +1570,7 @@ impl Fittings {
     }
 }
 
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Objectives {
     pub kills: u16,
     pub crates: u16,
@@ -1602,7 +1602,7 @@ pub const VEHICLE_XP: u32 = 2;
 /// Experience for each torpedo boat sunk. She is a nuisance and no raider.
 pub const TORPEDO_BOAT_XP: u32 = 5;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Run {
     phase: Phase,
     pub stage: Stage,

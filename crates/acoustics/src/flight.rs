@@ -8,6 +8,7 @@
 use crate::{
     Air, RATE,
     filter::{Biquad, Rng},
+    foundry::dive_bomb,
     voice::Ears,
 };
 use glam::Vec3;
@@ -172,10 +173,12 @@ impl Flight {
                 // The sharp instant of the shock is the mixer's to sound.
                 (wake.pan, wake.pole, wake.send) = (reaches.pan, reaches.pole, reaches.send);
                 if let Some(remaining) = self.bomb_remaining {
-                    // Hear the note the bomb was making when this sound left it.
-                    let fall_left = (remaining - self.since + ago).clamp(0., 0.45);
-                    wake.hz = (680. + 2600. * fall_left) * wake.shift;
-                    wake.gain = 0.6 * reaches.gains[1];
+                    wake.send *= dive_bomb::REVERB_SEND;
+                    // The whistle follows the bomb at emission time.
+                    let left = (remaining - self.since + ago).max(0.);
+                    wake.hz = dive_bomb::tune_whistle(left, &mut wake.whistle, &mut wake.rush);
+                    wake.gain =
+                        dive_bomb::whistle_gain(self.flown + self.since - ago, reaches.gains[1]);
                 } else {
                     let near = CLOSE / (CLOSE + air.speed * ago);
                     wake.gain = RUSH * self.weight * near * near / wake.shift.sqrt();
@@ -204,7 +207,7 @@ impl Flight {
                 wake.phase = (wake.phase + glide(from.hz, wake.hz) / RATE).fract();
                 let phase = TAU * wake.phase;
                 let sample = if self.bomb_remaining.is_some() {
-                    phase.sin() + 0.15 * (2. * phase).sin() + 0.08 * noise
+                    dive_bomb::whistle_sample(phase, noise, &mut wake.whistle, &mut wake.rush)
                 } else {
                     let beat = 1. + depth * phase.sin();
                     beat * (wake.rush.run(noise) + WHISTLE.1 * wake.whistle.run(noise))

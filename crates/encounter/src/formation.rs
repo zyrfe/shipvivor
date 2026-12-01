@@ -41,7 +41,7 @@ const TAKE_UP: f32 = 0.05;
 const SLOWEST: f32 = 0.12;
 
 /// A ship's part in her squadron for one tick.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Order {
     /// Lead the squadron at `pace`, a share of her full speed. In line of battle she
     /// holds the ship at `ring` metres, wheeling about her.
@@ -51,7 +51,7 @@ pub(super) enum Order {
 }
 
 /// Where a ship keeping station should lie, and the course and speed it is making.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Station {
     pub at: Vec2,
     /// Unit vector of the station's course.
@@ -88,7 +88,7 @@ impl Station {
 }
 
 /// The ships of one squadron and how it is sailing.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Squadron {
     /// Body ids of the ships still in it.
     ships: Vec<u64>,

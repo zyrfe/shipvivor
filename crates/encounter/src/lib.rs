@@ -88,7 +88,7 @@ pub use aviation::{
     Bomb, CATAPULT_DECK, Flight, Floatplane, Launcher, Missile, catapult_layout, launcher_layout,
     plane_index, planes_on,
 };
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::{IVec2, Vec2, Vec3, Vec3Swizzles};
 pub use port::{
     DOCK_STATIONS, DOCK_STRENGTH, Dock, FACTORY_STRENGTH, Factory, ISLAND_RADIUS, Pock, Port,
     QUAY_OFFSET, REBUILD_SECONDS, SHORE_RANGE, SPAWN_STANDOFF, ShoreTurret, YARD_CAPACITY, YardState,
@@ -116,7 +116,7 @@ pub use torpedo_boat::{
     RERUN, RUN_INTERVAL, TORPEDOES, WARHEAD,
 };
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Body {
     pub id: u64,
     pub pos: Vec2,
@@ -129,7 +129,7 @@ impl Body {
 }
 /// Rate per second at which the water takes the way off a rammed raider.
 const KNOCK_DRAG: f32 = 1.6;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Battery {
     Main,
     Secondary,
@@ -147,7 +147,7 @@ pub enum Battery {
     /// The heavy destroyer's heavy bombard: a huge shell lobbed high onto works ashore.
     Bombard,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EffectKind {
     /// The flash of a gun, and which kind of gun fired.
     Muzzle(Battery),
@@ -208,6 +208,9 @@ pub enum EffectKind {
         length: u16,
         fall: u16,
     },
+    /// A dive bomb burst on the player's deck. Its contact point is in centimetres
+    /// to starboard and astern of the helm datum, before either hull recoils.
+    DeckHit(IVec2),
 }
 impl EffectKind {
     /// Seconds before the effect is removed.
@@ -231,7 +234,7 @@ impl EffectKind {
                 Impact::PassedThrough => 1.0,
                 Impact::Overpenetrated => 0.8,
             },
-            Self::Burst => 0.85,
+            Self::Burst | Self::DeckHit(_) => 0.85,
             Self::Splash => 0.85,
             Self::Column => 2.6,
             Self::Crunch => 0.9,
@@ -251,7 +254,7 @@ impl EffectKind {
         }
     }
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Effect {
     pub body: Body,
     pub kind: EffectKind,
@@ -259,7 +262,7 @@ pub struct Effect {
     pub height: f32,
 }
 /// A damaging hit on the player's hull.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Blow {
     /// Metres aft of the bow tip.
     pub aft: f32,
@@ -455,7 +458,7 @@ pub const FLAGSHIP_EARLIEST: f32 = 90.;
 pub const STEAM_WARNING: f32 = 30.;
 
 /// The flagship's part in a sector that has one.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Sortie {
     /// Fitting out. She puts to sea this many seconds into the sector, once a yard is
     /// clear for her.
@@ -470,7 +473,7 @@ pub enum Sortie {
 }
 
 /// The Regent waiting over the horizon at Crown Deep.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Holding {
     /// The screen she sent on ahead, by id.
     screen: Vec<u64>,
@@ -494,7 +497,7 @@ fn ripple(rounds: f32, dt: f32) -> f32 {
 pub const VOLLEY_WINDOW: f32 = 0.4;
 
 /// A click on the main battery trigger.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Volley {
     /// The next barrel in the firing order that is loaded and bears.
     Single,
@@ -502,7 +505,7 @@ pub enum Volley {
     Salvo,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub enum Aim {
     #[default]
     Hold,
@@ -524,7 +527,7 @@ pub struct Orders {
     pub reload: f32,
     pub shell: MainShell,
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Battle {
     ports: Vec<Port>,
     air_station: Option<AirStation>,

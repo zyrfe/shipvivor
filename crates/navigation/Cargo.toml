@@ -8,3 +8,4 @@ publish.workspace = true
 [dependencies]
 glam.workspace = true
 shipvivor-compass = { path = "../compass" }
+serde.workspace = true

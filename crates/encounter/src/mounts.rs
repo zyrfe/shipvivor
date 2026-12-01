@@ -28,7 +28,7 @@ pub(super) fn train_full(angle: &mut f32, wanted: f32, max_step: f32) -> bool {
     delta.abs() <= max_step
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Station {
     Bow,
     Stern,
@@ -89,7 +89,7 @@ impl Station {
 }
 
 /// Who lays and fires a main turret.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Control {
     /// The sight lays it and only the trigger fires it.
     #[default]
@@ -117,7 +117,7 @@ impl Control {
     }
 }
 /// Where a mount stands. `Ready` means it bears on the aim with at least one barrel loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MountStatus {
     Training,
     Disabled,
@@ -126,7 +126,7 @@ pub enum MountStatus {
     Ready,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 struct Tube {
     /// Seconds until the next round is rammed home.
     reload_left: f32,
@@ -135,7 +135,7 @@ struct Tube {
     recoil_left: f32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct MainMount {
     pub position: GunStation,
@@ -429,7 +429,7 @@ impl MainMount {
 }
 
 /// Relocate stock deck furniture with its compartment when the yard moves a module.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DeckOffsets {
     pub bridge_z: f32,
     pub machinery_z: f32,
@@ -522,7 +522,7 @@ pub(super) fn wing_berths(
 }
 
 /// A shielded close-range gun on the bow or the beam, worked by the crew.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct WingGun {
     pub(super) reload: f32,
     abeam: f32,

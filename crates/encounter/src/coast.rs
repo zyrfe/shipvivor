@@ -2,7 +2,7 @@
 use super::{Body, HarbourSite, Islet, Port, Vec2};
 use glam::{Vec3, Vec3Swizzles};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum LandmarkKind {
     Beacon,
     Stacks,
@@ -41,7 +41,7 @@ const TIER_PER_METRE: f32 = 0.8;
 const BLAST_PER_INCH: f32 = 0.4;
 
 /// Something standing on a small island that rounds can bring down.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum FeatureKind {
     /// A pine under snow. A hit fells it, and a heavy round bursting among the trees
     /// fells those near it too.
@@ -55,7 +55,7 @@ pub enum FeatureKind {
 /// Where one of an island's features stands and how big it is. Its place is in the
 /// island's own frame at [`super::LANDMARK_MODEL_RADIUS`], before the island's heading turns it
 /// and its size spreads it. The view builds its models from the same plan.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Site {
     pub kind: FeatureKind,
     pub at: Vec2,
@@ -146,7 +146,7 @@ impl LandmarkKind {
 }
 
 /// One of a landmark's features, where it stands on the chart and what is left of it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Feature {
     pub site: Site,
     pub pos: Vec2,
@@ -181,7 +181,7 @@ impl Feature {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Landmark {
     pub radio: Option<super::RadioPost>,

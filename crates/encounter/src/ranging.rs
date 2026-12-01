@@ -70,7 +70,7 @@ pub(super) const RANGEFINDER: f32 = 14.;
 
 /// The plot a heavy battery keeps of her: how far its last salvo fell from her and the
 /// course and speed it was laid on.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ranging {
     /// Metres the last salvo was laid off along the line of fire: beyond her is positive.
     error: f32,
@@ -175,7 +175,7 @@ pub(super) fn spread(seed: u64, salvo: u32, draw: u64) -> f32 {
 
 /// Her as the battery takes her: where she is, her way over the ground, and her heading
 /// and signed speed through the water.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(super) struct Mark {
     pub at: Vec2,
     pub way: Vec2,

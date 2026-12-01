@@ -11,7 +11,7 @@ const TURN_RATE: f32 = 0.38;
 const TURN_LENGTH: f32 = 30.;
 
 /// The shape of one hull module. Figures are for a hull at scale 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Frame {
     /// A complete small hull in one piece.
     Boat,
@@ -29,7 +29,7 @@ pub enum Frame {
     Stern,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FrameSpec {
     pub length: f32,
     pub beam: f32,
@@ -95,7 +95,7 @@ impl Frame {
 }
 
 /// Where on a module a component is carried.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Slot {
     Centre,
     Side,
@@ -108,7 +108,7 @@ impl Slot {
 }
 
 /// Something fitted to a module. New kinds of equipment are added here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Component {
     MainGun,
     CloseGun,
@@ -144,7 +144,7 @@ pub const SORTIE_SECONDS: f32 = 16.;
 /// How the ship's strike craft are fitted out: the launchers on each missile rack and
 /// the missiles in each salvo, the catapults and planes on the plane section and the
 /// bombs each plane carries on a sortie.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StrikeCraft {
     pub launchers: usize,
     pub salvo: usize,
@@ -169,7 +169,7 @@ impl Default for StrikeCraft {
 /// How the ship's torpedoes are fitted out, in every set of tubes alike: the ranks of
 /// guidance that steer them onto a ship, and the share of the stock reload and of the
 /// stock run each set has.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Torpedoes {
     pub guidance: u16,
     pub reload: f32,
@@ -191,7 +191,7 @@ impl Default for Torpedoes {
 
 /// How her heavy bombard is fitted out: the seconds it takes to load, the damage its
 /// shell does to the works it lands on, and how far it lobs one.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bombardment {
     pub reload: f32,
     pub damage: u16,
@@ -214,7 +214,7 @@ impl Default for Bombardment {
 
 /// How her stem meets what she rams: a ship or a piece of ice met within the stem's arc
 /// of her bow.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stem {
     /// Share of a blow taken on the stem that she feels, against one taken anywhere else.
     pub take: f32,
@@ -316,7 +316,7 @@ impl Component {
 pub const MOST_TIER: u8 = 2;
 
 /// How the main turrets on one module are built. A wing pair is built alike.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Gunhouse {
     /// Barrels in each turret.
     pub barrels: TurretLayout,
@@ -342,7 +342,7 @@ impl Default for Gunhouse {
 }
 
 /// One hull module and what is fitted to it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Module {
     pub frame: Frame,
     pub fit: Vec<Component>,
@@ -364,7 +364,7 @@ impl Module {
 }
 
 /// How well a hull is protected: her side plating, and the strength of what she carries.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Protection {
     /// Strength of the side plating as a multiple of stock.
     pub plating: f32,
@@ -379,7 +379,7 @@ pub struct Protection {
 }
 
 /// The address of one fitted component.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Berth {
     pub module: usize,
     /// Position in the module's `fit`.
@@ -387,7 +387,7 @@ pub struct Berth {
 }
 
 /// A fitted component and where it stands on the hull.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fitting {
     pub berth: Berth,
     pub component: Component,
@@ -398,7 +398,7 @@ pub struct Fitting {
 }
 
 /// Why a design cannot be built.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Fault {
     /// A hull is one boat, or a bow and a stern with only midship frames between.
     Ends,
@@ -411,7 +411,7 @@ pub enum Fault {
 }
 
 /// The figures a dock shows for a design.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sheet {
     pub length: f32,
     pub beam: f32,
@@ -425,7 +425,7 @@ pub struct Sheet {
     pub deck_mounts: usize,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Design {
     pub name: String,
     /// Size of every frame and component against the reference cruiser.
@@ -882,7 +882,7 @@ impl Design {
 }
 
 /// Which way a set of torpedo tubes fires.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TubeAim {
     /// Fixed in the bow, firing dead ahead.
     Ahead,
@@ -893,7 +893,7 @@ pub enum TubeAim {
 }
 
 /// A set of torpedo tubes and where it stands.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TubeMount {
     pub berth: Berth,
     /// Metres aft of the bow tip.

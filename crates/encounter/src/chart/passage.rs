@@ -51,7 +51,7 @@ const CRAGS: (f32, f32) = (12., 40.);
 const STATIONS: [(f32, f32); 4] = [(300., 50.), (400., -120.), (620., 40.), (520., 150.)];
 
 /// The channel's own axes: `along` it from the mouth to the head, `across` it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Frame {
     along: Vec2,
     across: Vec2,
@@ -188,7 +188,7 @@ pub(super) struct Passage {
 }
 
 /// One base's place in the channel: how far along it, which shore, its works and stage.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Berth {
     s: f32,
     side: f32,

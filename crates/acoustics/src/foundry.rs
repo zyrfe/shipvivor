@@ -11,6 +11,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+pub(crate) mod dive_bomb;
+
 pub(crate) const VARIATIONS: usize = 5;
 
 /// One take of a sound: detail, body and rumble, each at unit peak.
@@ -85,6 +87,9 @@ impl Cast {
             Sound::Wreck => wreck(rng),
             Sound::ArmorRing => plate_strike(rng, true),
             Sound::ArmorKnock => plate_strike(rng, false),
+            Sound::DeckThunk => dive_bomb::deck_thunk(rng),
+            Sound::MountCrunch => dive_bomb::mount_crunch(rng),
+            Sound::UpperworksCrash => dive_bomb::upperworks_crash(rng),
             Sound::Crack => crack(rng),
             Sound::Recoil => recoil(rng, 1.),
             Sound::Kick => recoil(rng, 0.55),

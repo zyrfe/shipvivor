@@ -59,7 +59,7 @@ pub const FOREFOOT_PRICE: u16 = 4;
 /// ...and for the cutting ram built onto it.
 pub const CUTTING_RAM_PRICE: u16 = 8;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum DeckModule {
     CentreBattery,
     WingBattery,
@@ -158,7 +158,7 @@ impl DockModule {
 }
 
 /// Why the yard turns a job down, whatever points are left.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Refusal {
     /// The hull already carries the most of these it can.
     Full(usize),
@@ -175,7 +175,7 @@ pub enum Refusal {
     Widest,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum DockJob {
     /// Splice a new section in so that it becomes module `at`, between bow and stern.
     Insert {

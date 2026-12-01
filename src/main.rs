@@ -35,6 +35,7 @@ mod options;
 mod ordnance;
 mod passage;
 mod rewind;
+mod save;
 mod scene;
 mod seascape;
 mod slip_badges;
@@ -78,6 +79,9 @@ fn main() {
     let mut app = App::new();
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(berth::window()),
+            // The close button leaves through the game's own exit, which saves the patrol
+            // first (`save::close_requested`); the window is never closed under it.
+            close_when_requested: false,
             ..default()
         }))
         .add_plugins(berth::BerthPlugin)
@@ -89,6 +93,7 @@ fn main() {
         .add_plugins(sound::SoundPlugin)
         .add_plugins(snapshot::SnapshotPlugin)
         .add_plugins(telemetry::TelemetryPlugin)
+        .add_plugins(save::SavePlugin)
         .add_plugins(teletype::TeletypePlugin)
         .add_plugins(speech::SpeechPlugin)
         .add_plugins(icefield::IcefieldPlugin)
@@ -121,6 +126,8 @@ impl Plugin for GamePlugin {
             .init_resource::<feedback::Feedback>()
             .init_resource::<dockyard::Pointer>()
             .init_resource::<dockyard::Berthing>()
+            // Keeps nothing on disk; `save::SavePlugin` puts the real one in its place.
+            .init_resource::<save::Shelf>()
             .init_resource::<Guns>()
             .init_resource::<ShipView>()
             .init_resource::<seascape::Sea>()
@@ -433,6 +440,11 @@ fn apply_action(
     mut run: ResMut<Campaign>,
     mut voyage: Voyage,
     mut berth: ResMut<dockyard::Berthing>,
+    (mut shelf, mut log, mut exit): (
+        ResMut<save::Shelf>,
+        Option<ResMut<telemetry::Logbook>>,
+        MessageWriter<AppExit>,
+    ),
 ) {
     use ui::Action;
     let Some(action) = action else { return };
@@ -506,6 +518,43 @@ fn apply_action(
         (Screen::Trial | Screen::Paused | Screen::Won(_) | Screen::Lost, Action::Title) => {
             *run = Campaign::default();
             voyage.outfit(&mut run);
+        }
+        (Screen::Title, Action::ResumeSaved) => {
+            let Voyage {
+                helm,
+                encounter,
+                guns,
+                view,
+                commands,
+                ..
+            } = &mut voyage;
+            save::resume(
+                &mut shelf,
+                &mut run,
+                encounter,
+                helm,
+                guns,
+                view,
+                log.as_deref_mut(),
+                commands,
+            );
+        }
+        (Screen::Paused, Action::SaveToTitle) if !run.is_exercise() => {
+            let code = log.as_deref().and_then(|l| l.code()).map(str::to_owned);
+            let patrol = save::Patrol {
+                run: &run,
+                battle: &voyage.encounter,
+                helm: &voyage.helm,
+                guns: &voyage.guns,
+                log: code.as_deref(),
+            };
+            save::save_to_title(&mut shelf, &patrol, log.as_deref_mut());
+            *run = Campaign::default();
+            voyage.outfit(&mut run);
+        }
+        // A patrol under way is saved on the way out (`save::save_on_exit`).
+        (Screen::Title | Screen::Paused, Action::Quit) => {
+            exit.write(AppExit::Success);
         }
         (Screen::Secured, Action::Continue) => run.clearance_left = 0.,
         (Screen::Sailing, Action::Pause) => run.mode = Mode::Paused,

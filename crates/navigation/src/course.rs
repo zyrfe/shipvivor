@@ -1,7 +1,7 @@
 use glam::Vec2;
 use shipvivor_compass::{direction, heading};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Gate {
     pub center: Vec2,
     /// Heading of the inbound course through the gate.

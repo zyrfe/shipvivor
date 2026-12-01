@@ -54,7 +54,7 @@ const LAUNCHER_LAID: f32 = 0.3;
 const LAUNCHER_DECK: f32 = 2.9;
 
 /// What the floatplane is doing.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Flight {
     /// On the catapult, being armed. It is launched once this many seconds are up.
     Aboard { rearm: f32 },
@@ -110,7 +110,7 @@ pub fn launcher_layout(launchers: usize) -> &'static [(f32, f32)] {
 }
 
 /// One of the ship's floatplanes.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Floatplane {
     pub position: Vec2,
     pub heading: f32,
@@ -191,7 +191,7 @@ impl Floatplane {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum BombLoad {
     Friendly,
     Light,
@@ -199,7 +199,7 @@ pub(super) enum BombLoad {
 }
 
 /// A bomb on its way down.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Bomb {
     pub position: Vec3,
     load: BombLoad,
@@ -228,15 +228,21 @@ impl Bomb {
         let BombLoad::Dive(serial) = self.load else {
             return None;
         };
-        let height = (self.position.y - BOMB_IMPACT_HEIGHT).max(0.);
-        let down = -self.velocity.y;
-        let remaining = 2. * height / (down + (down * down + 2. * BOMB_GRAVITY * height).sqrt());
-        Some((serial, remaining))
+        Some((serial, Self::fall_time(self.position.y, -self.velocity.y)))
+    }
+
+    /// Time left for a descending or level release to reach deck height.
+    pub(super) fn fall_time(altitude: f32, down: f32) -> f32 {
+        let height = (altitude - BOMB_IMPACT_HEIGHT).max(0.);
+        if height == 0. {
+            return 0.;
+        }
+        2. * height / (down + (down * down + 2. * BOMB_GRAVITY * height).sqrt())
     }
 }
 
 /// One trainable box launcher.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Launcher {
     berth: Berth,
     /// Metres forward of the ship's position, then to starboard.
@@ -261,7 +267,7 @@ impl Launcher {
 }
 
 /// A missile in flight.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Missile {
     pub body: Body,
     pub altitude: f32,
@@ -575,10 +581,11 @@ impl Battle {
                 if super::plating::clip_hull(&hull.outline().map(Vec2::from), local, Vec2::ZERO)
                     .is_some()
                 {
-                    let reach = if matches!(load, BombLoad::Dive(_)) {
-                        shipvivor_shipyard::Reach::DeckBlast
+                    let (reach, impact) = if matches!(load, BombLoad::Dive(_)) {
+                        let point = (100. * local).round().as_ivec2();
+                        (shipvivor_shipyard::Reach::DeckBlast, EffectKind::DeckHit(point))
                     } else {
-                        shipvivor_shipyard::Reach::Bays
+                        (shipvivor_shipyard::Reach::Bays, EffectKind::Burst)
                     };
                     let damage = 12;
                     events.blows.push(super::Blow {
@@ -590,7 +597,7 @@ impl Battle {
                         breach: false,
                     });
                     events.damage = events.damage.saturating_add(damage);
-                    EffectKind::Burst
+                    impact
                 } else {
                     EffectKind::Splash
                 }
@@ -608,7 +615,7 @@ impl Battle {
                 body: body(&mut self.serial, at, 0.),
                 kind,
                 age: 0.,
-                height: if kind == EffectKind::Burst { 1.6 } else { 0. },
+                height: if kind == EffectKind::Splash { 0. } else { 1.6 },
             });
         }
     }
@@ -790,6 +797,24 @@ mod tests {
             b.fly_floatplanes(TICK, OPEN, 0., &mut events);
         }
         events
+    }
+
+    #[test]
+    fn a_dive_bomb_records_its_deck_contact_in_ship_coordinates_or_splashes() {
+        let mut b = battle(&armed(&[]));
+        for ahead in [Vec2::X, Vec2::NEG_Y] {
+            b.keel = (ahead, crate::Hull::CRUISER);
+            let hit = EffectKind::DeckHit(glam::IVec2::new(80, -300));
+            for (abeam, kind) in [(0.8, hit), (5., EffectKind::Splash)] {
+                let at = OPEN + ahead * 3. + ahead.perp() * abeam;
+                b.bombs
+                    .push(Bomb::from_dive(at.extend(1.51).xzy(), -Vec3::Y, 3));
+                let mut events = Events::default();
+                b.drop_bombs(TICK, OPEN, &mut events);
+                assert_eq!(b.effects.last().unwrap().kind, kind);
+                assert_eq!(events.blows.len(), usize::from(kind != EffectKind::Splash));
+            }
+        }
     }
 
     fn shoot(b: &mut Battle, seconds: f32) -> Events {

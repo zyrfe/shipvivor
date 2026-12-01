@@ -32,7 +32,7 @@ pub const MOST_SUPPRESSION: u16 = 3;
 pub const MOST_PLUNGING: u16 = 3;
 
 /// The main battery's fire control as fitted.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FireControl {
     /// Her hull's scatter, as a multiple of [`STOCK_SCATTER`]: a cruiser lays her guns
     /// from a steadier, roomier platform than a destroyer.

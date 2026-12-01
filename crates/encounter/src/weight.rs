@@ -6,7 +6,7 @@
 //! lightly gunned before the heavy ones do.
 use super::EnemyClass;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Weight {
     Light,
     Standard,
@@ -90,7 +90,7 @@ impl Weight {
 
 /// The weights a sector's warships are drawn in, from its round's roster, and how many
 /// of each class it has drawn so far.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Muster {
     round: usize,
     drawn: [usize; 3],

@@ -41,7 +41,7 @@ const PARTING: f32 = 0.4;
 /// Fraction of the closing speed returned when two pieces of ice meet.
 const ICE_REBOUND: f32 = 0.1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum IceShape {
     /// A small, low lump of ice, hard to see and easy to hit.
     Growler,
@@ -87,7 +87,7 @@ impl IceShape {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub struct Iceberg {
     pub body: Body,
@@ -161,7 +161,7 @@ impl Iceberg {
 }
 
 /// The current and the ice on it, kept by the battle.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Floe {
     pub currents: Currents,
     pub icebergs: Vec<Iceberg>,

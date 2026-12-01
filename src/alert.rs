@@ -38,7 +38,10 @@ pub fn watch(battle: Res<Encounter>, mut alerts: ResMut<BaseAlerts>) {
         let struck = battle.effects().iter().any(|fx| {
             let burst = matches!(
                 fx.kind,
-                EffectKind::Burst | EffectKind::Demolition { .. } | EffectKind::MountLost(_)
+                EffectKind::Burst
+                    | EffectKind::DeckHit(_)
+                    | EffectKind::Demolition { .. }
+                    | EffectKind::MountLost(_)
             );
             burst && fx.age == 0. && fx.body.pos.distance(port.body.pos) < ASHORE
         });

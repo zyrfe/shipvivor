@@ -3,7 +3,7 @@
 use crate::{Port, ShoreTurret};
 use glam::Vec2;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum IndustrialYard {
     RedShift,
     BellWorks,

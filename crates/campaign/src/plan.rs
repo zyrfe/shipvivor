@@ -13,7 +13,7 @@ use shipvivor_shipyard::{Design, Ship};
 type SectionId = u32;
 
 /// One order in the plan, as it was last made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Order {
     /// The job as made on the planned ship, with its places as they stood then.
     pub job: DockJob,
@@ -29,7 +29,7 @@ pub struct Order {
 }
 
 /// The ship as the last refit left her.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Built {
     ship: Ship,
     fittings: Fittings,
@@ -38,7 +38,7 @@ struct Built {
 }
 
 /// Orders made in the yard and not yet built.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     built: Built,
     orders: Vec<Order>,

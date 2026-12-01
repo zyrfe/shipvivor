@@ -614,6 +614,7 @@ pub fn report(
             EffectKind::Muzzle(Battery::Heavy) => Sound::HeavyGun,
             EffectKind::Muzzle(Battery::Bombard) => Sound::Bombard,
             EffectKind::Bombarded => Sound::BombardBurst,
+            EffectKind::DeckHit(at) => bomb_impact(&battle, &run, at.as_vec2() / 100.),
             EffectKind::Splash => Sound::Splash,
             EffectKind::Column => Sound::Column,
             EffectKind::Felled(_) => Sound::Collapse,
@@ -703,6 +704,7 @@ pub fn report(
                 EffectKind::Splash
                     | EffectKind::Column
                     | EffectKind::Burst
+                    | EffectKind::DeckHit(_)
                     | EffectKind::Armor { .. }
             )
         })
@@ -1001,6 +1003,59 @@ pub fn report(
     *aloft = shells.collect();
 }
 
+/// Pick the contact from the footprint seen from above, including mounts added
+/// in the yard. A tub on a bridge wing takes the blow before the roof under it.
+fn bomb_impact(
+    battle: &shipvivor_encounter::Battle,
+    run: &shipvivor_campaign::Run,
+    p: Vec2,
+) -> Sound {
+    use crate::scene::{Look, WING_HOUSE_RING, exposed_wing_x, rack_positions, wing_radius};
+    let design = run.ship.design();
+    let on = |(fore, x): (f32, f32), radius: f32| {
+        p.distance_squared(Vec2::new(x, -fore)) <= radius * radius
+    };
+    let turret = battle.main_mounts().iter().any(|gun| {
+        let station = &gun.position;
+        let scale = run.fittings.for_station(station).round().mount_scale();
+        on((station.fore, station.abeam), WING_HOUSE_RING * scale)
+    });
+    let secondary = battle.wing_guns().iter().any(|gun| {
+        let kind = gun.emplacement();
+        if kind == shipvivor_shipyard::Emplacement::Casemate {
+            return false;
+        }
+        let radius = wing_radius(kind, battle.secondaries(), battle.gunhouses());
+        let x = exposed_wing_x(design, gun.deck_fore(), gun.deck_x(), kind, radius);
+        on((gun.deck_fore(), x), radius)
+    });
+    if turret
+        || secondary
+        || battle
+            .aa_mounts()
+            .iter()
+            .any(|g| on((g.deck_fore(), g.deck_x()), 0.56))
+    {
+        return Sound::MountCrunch;
+    }
+    if battle.bombards().iter().any(|g| on(g.station(), 1.35))
+        || battle.launchers().iter().any(|g| on(g.station(), 0.95))
+    {
+        return Sound::MountCrunch;
+    }
+    let look = Look::of(design, run.hull, &run.fittings);
+    if rack_positions(design, &look)
+        .iter()
+        .any(|rack| rack.at.distance_squared(p) <= 0.9 * 0.9)
+    {
+        Sound::MountCrunch
+    } else if look.over_upperworks(p) || battle.floatplanes().iter().any(|g| on(g.station(), 1.1)) {
+        Sound::UpperworksCrash
+    } else {
+        Sound::DeckThunk
+    }
+}
+
 /// What a blow into her is heard to have been.
 fn heard(blow: &Struck) -> Hit {
     let harm = (blow.losses.iter())
@@ -1017,6 +1072,46 @@ fn heard(blow: &Struck) -> Hit {
         turned: blow.turned,
         dealt: blow.dealt,
         harm,
+    }
+}
+
+#[cfg(test)]
+mod bomb_tests {
+    use super::*;
+
+    #[test]
+    fn dive_bomb_contacts_follow_the_deck_plan_through_a_refit() {
+        use shipvivor_shipyard::{Frame, Module};
+        let mut run = shipvivor_campaign::Run::default();
+        let mut battle = Encounter::default();
+        shipvivor_sim::fit_player(&mut battle, &run);
+        let after_turret = |battle: &Encounter| {
+            let gun = battle.main_mounts().last().unwrap().position;
+            Vec2::new(gun.abeam, -gun.fore)
+        };
+        let before = after_turret(&battle);
+        assert_eq!(bomb_impact(&battle, &run, before), Sound::MountCrunch);
+        assert_eq!(
+            bomb_impact(&battle, &run, Vec2::new(0., -3.)),
+            Sound::UpperworksCrash
+        );
+        assert_eq!(
+            bomb_impact(&battle, &run, Vec2::new(0., -14.)),
+            Sound::DeckThunk
+        );
+
+        run.ship
+            .insert_module(4, Module::new(Frame::Straight, [Component::Catapult]))
+            .unwrap();
+        shipvivor_sim::fit_player(&mut battle, &run);
+        let after = after_turret(&battle);
+        assert!(before.distance(after) > 4.);
+        assert_eq!(bomb_impact(&battle, &run, after), Sound::MountCrunch);
+        let (fore, abeam) = battle.floatplanes()[0].station();
+        assert_eq!(
+            bomb_impact(&battle, &run, Vec2::new(abeam, -fore)),
+            Sound::UpperworksCrash
+        );
     }
 }
 

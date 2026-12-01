@@ -490,7 +490,11 @@ impl Mixer {
         }
         let heard = self.ears.hear(position, 0., &self.air);
         if audible(heard.gains) {
-            self.admit(Voice::new(cast, levels, position, speed, heard));
+            let voice = Voice::new(cast, levels, position, speed, heard);
+            self.admit(match sound {
+                Sound::DeckThunk | Sound::MountCrunch | Sound::UpperworksCrash => voice.on_deck(),
+                _ => voice,
+            });
         }
         if !sound.echoes() {
             return;

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 /// What a captain's skills do on a run, read from the crew data when the run starts.
 /// All zero for a run with no captain.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CaptainPerks {
     /// Yard points more every patrol.
     pub yard_points: u16,
@@ -53,7 +53,7 @@ impl CaptainPerks {
 }
 
 /// The captain in command of a run.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CaptainAboard {
     /// The captain's id in the crew data.
     pub id: String,
@@ -63,7 +63,7 @@ pub struct CaptainAboard {
 }
 
 /// How a career run begins: in which hull, under which captain.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CareerStart {
     pub hull: StartingHull,
     pub captain: CaptainAboard,
@@ -80,7 +80,7 @@ impl CareerStart {
 }
 
 /// One captain's career, kept between runs.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Career {
     /// The captain's id in the crew data.
     pub captain: String,
@@ -105,7 +105,7 @@ pub struct Career {
 }
 
 /// An officer a leader hand brought into a captain's wardroom, kept from run to run.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Recruit {
     /// The officer's id in the crew data.
     pub officer: String,
@@ -176,7 +176,7 @@ impl Recruit {
 }
 
 /// A leader hand dealt as a run ended: officers asking to come aboard, one to be taken.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Dealt {
     /// The seed of the run that dealt it.
     pub seed: u64,
@@ -199,7 +199,7 @@ impl Dealt {
 const OFFICER_STREAM: u64 = 0x6f66_6669_6365_7200;
 
 /// What one run has paid a career.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Paid {
     /// The run's seed, which tells one run from another.
     pub seed: u64,
@@ -650,7 +650,7 @@ impl Career {
 }
 
 /// Every captain's career, and who sailed last.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Roster {
     careers: Vec<Career>,
     /// The captain who last took a run to sea, by id.

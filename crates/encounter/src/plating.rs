@@ -35,7 +35,7 @@ pub(super) fn clip_hull(vertices: &[Vec2], a: Vec2, delta: Vec2) -> Option<(f32,
     Some((lo, hi))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Surface {
     Belt,
     Deck,
@@ -43,7 +43,7 @@ enum Surface {
 }
 /// A mark a round left on her plating: a crater where the plate held it, or a hole
 /// where it went in. Positions and normals are in her deck's frame.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Scar {
     pub position: Vec3,
     pub normal: Vec3,
@@ -56,7 +56,7 @@ pub struct Scar {
     cell: Cell,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 
 pub(super) struct Plating {
     belt: ArmorPanel,
@@ -83,7 +83,7 @@ const GLANCING_WEAR: f32 = 0.25;
 /// round that strikes it wears it, whether its plate holds the round or not, even a
 /// light gun's, and enough of them shake it loose. Behind it lies only thin plating:
 /// from then on light rounds open her there, and a flagship's turrets screen none of it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Strake {
     /// Metres to starboard of her centreline, negative to port.
     pub abeam: f32,

@@ -37,7 +37,7 @@ const HER_HULL: f32 = 2.;
 const CLEAR: f32 = 0.03;
 
 /// A puff of the smoke.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Soot {
     pub at: Vec3,
     /// Metres per second the heat gives it, apart from the wind. It dies away fast.

@@ -10,3 +10,4 @@ glam.workspace = true
 shipvivor-compass = { path = "../compass" }
 shipvivor-artillery = { path = "../artillery" }
 shipvivor-shipyard = { path = "../shipyard" }
+serde.workspace = true

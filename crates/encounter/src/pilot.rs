@@ -18,7 +18,7 @@ fn signed(angle: f32) -> f32 {
     (angle + PI).rem_euclid(TAU) - PI
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Helm {
     /// Rudder angle as a share of hard over, positive to starboard.
     pub rudder: f32,

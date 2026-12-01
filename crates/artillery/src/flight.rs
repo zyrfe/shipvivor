@@ -1,7 +1,7 @@
 //! Vertical motion in the compressed play space. Time is in game seconds.
 const DROP: f32 = 74.;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ShellArc {
     height: f32,
     rise: f32,
