@@ -29,7 +29,7 @@ const ROSTER: [[&[Weight]; 3]; super::RUN_ROUNDS] = [
     [&[Standard, Heavy], &[Standard, Heavy], &[Light, Standard]],
     [&[Heavy, Standard], &[Heavy, Standard], &[Standard, Heavy]],
     [&[Heavy], &[Heavy], &[Heavy, UltraHeavy]],
-    [&[Heavy, Standard], &[Heavy], &[UltraHeavy, Heavy]],
+    [&[Heavy], &[Heavy], &[UltraHeavy, Heavy]],
 ];
 
 /// How much stouter every warship of a round is built than the first round's, by round:

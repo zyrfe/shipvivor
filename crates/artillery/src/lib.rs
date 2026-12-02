@@ -6,7 +6,7 @@
 //! Each ship owns its panels and the wear on them.
 
 mod shell;
-pub use shell::{CLASS_REACH, MainShell};
+pub use shell::{CLASS_REACH, MOST_VELOCITY, MainShell};
 mod flight;
 pub use flight::ShellArc;
 pub mod gunnery;

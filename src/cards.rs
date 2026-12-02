@@ -504,7 +504,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design, stock: Pr
         Card::Loader => Face {
             kind: Kind::Gunnery,
             name: "Quick Loaders",
-            rank: (now.loader, None),
+            rank: (now.loader, Some(limits::LOADERS)),
             stats: quicker(bores(design, now).into_iter().map(|calibre| {
                 (
                     Cow::Owned(format!("{calibre} in")),
@@ -562,7 +562,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design, stock: Pr
         Card::Velocity => Face {
             kind: Kind::Ammunition,
             name: "Shell Velocity",
-            rank: (now.velocity, None),
+            rank: (now.velocity, Some(limits::VELOCITY)),
             stats: vec![
                 stat(
                     "Speed",
@@ -585,7 +585,7 @@ fn face_to(card: Card, now: Fittings, next: Fittings, design: &Design, stock: Pr
         Card::Turbines => Face {
             kind: Kind::Machinery,
             name: "Turbine Refit",
-            rank: (now.turbines, None),
+            rank: (now.turbines, Some(limits::TURBINES)),
             stats: vec![stat("Top speed", knots(now), knots(next), Gain)],
             flavour: "More steam to the shafts. Outrun what you cannot outgun.",
         },
@@ -1926,7 +1926,7 @@ mod tests {
         assert_eq!(
             figures(Card::Loader),
             [
-                ("Fire rate".into(), String::new(), "+32%".into()),
+                ("Fire rate".into(), String::new(), "+16%".into()),
                 row(4),
                 row(6),
             ]
@@ -1940,7 +1940,7 @@ mod tests {
         }
         // The close-range loaders read the same way, for their one gun.
         let wing = figures(Card::QuickSecondaries);
-        assert_eq!(wing[0].2, "+32%");
+        assert_eq!(wing[0].2, "+16%");
         assert_eq!(wing[1].0, "Each gun");
     }
 
@@ -1983,8 +1983,8 @@ mod tests {
         assert_eq!(
             figures(Card::QuickTubes, now),
             [
-                row("Fire rate", "", "+32%"),
-                row("Each set", "14.00 s", "10.61 s")
+                row("Fire rate", "", "+16%"),
+                row("Each set", "14.00 s", "12.07 s")
             ]
         );
         assert_eq!(

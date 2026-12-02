@@ -1,9 +1,10 @@
+#![allow(dead_code)]
 //! The shared kit every boss model is built from. Model space: +x starboard, +y up from
 //! the waterline (y = 0), and the bow toward -z. A turret the sim mounts at
 //! `(side, fore, riser)` stands at `(side, deck + riser, -fore)`.
 //!
 //! Faces wind counter-clockwise seen from outside: the game culls back faces.
-pub use crate::scene::Facets;
+pub(crate) use crate::scene::Facets;
 pub use bevy::prelude::{Color, Vec3};
 
 /// A boss model: `body` is lit painted metal; `glow` is unlit and carries its own
@@ -129,7 +130,12 @@ pub const COMMODORE: Frame = Frame {
     stern: 27.,
     deck: 3.3,
     gun_scale: 2.15,
-    turrets: &[(0.0, 20.5, 0.0), (0.0, 12.5, 2.8), (0.0, -9.0, 2.8), (0.0, -16.5, 0.0)],
+    turrets: &[
+        (0.0, 20.5, 0.0),
+        (0.0, 12.5, 2.8),
+        (0.0, -9.0, 2.8),
+        (0.0, -16.5, 0.0),
+    ],
     secondaries: &[
         (-5.10, -15.83),
         (5.10, -15.83),
@@ -257,9 +263,17 @@ pub const HULL_PAINT: HullPaint = HullPaint {
 
 /// A hull walled up from `plan` (a convex-ish loop of `(x, z)` points, either winding)
 /// from `draft` below the waterline to `deck` above it. Her sides flare out by `flare`
-/// (1 = straight) at the deck and tuck in to 0.8 at the keel. The deck is fanned from
-/// the plan's centroid, so a strongly concave plan wants splitting into pieces.
-pub fn hull(m: &mut Facets, plan: &[(f32, f32)], draft: f32, deck: f32, flare: f32, paint: &HullPaint) {
+/// (1 = straight) at the deck and tuck in to 0.8 at the keel. The deck and the bottom
+/// are fanned from the plan's centroid, so a strongly concave plan wants splitting
+/// into pieces.
+pub fn hull(
+    m: &mut Facets,
+    plan: &[(f32, f32)],
+    draft: f32,
+    deck: f32,
+    flare: f32,
+    paint: &HullPaint,
+) {
     let n = plan.len();
     let centre = plan.iter().fold((0., 0.), |c, p| (c.0 + p.0, c.1 + p.1));
     let centre = (centre.0 / n as f32, centre.1 / n as f32);
@@ -276,7 +290,11 @@ pub fn hull(m: &mut Facets, plan: &[(f32, f32)], draft: f32, deck: f32, flare: f
         plan.to_vec()
     };
     let at = |p: (f32, f32), y: f32, s: f32| {
-        Vec3::new(centre.0 + (p.0 - centre.0) * s, y, centre.1 + (p.1 - centre.1) * s)
+        Vec3::new(
+            centre.0 + (p.0 - centre.0) * s,
+            y,
+            centre.1 + (p.1 - centre.1) * s,
+        )
     };
     let boot = (0.22 * deck).min(1.2);
     let rows = [
@@ -290,13 +308,22 @@ pub fn hull(m: &mut Facets, plan: &[(f32, f32)], draft: f32, deck: f32, flare: f
         for r in 0..3 {
             let (y0, s0, c) = rows[r];
             let (y1, s1, _) = rows[r + 1];
-            m.quad([at(a, y0, s0), at(b, y0, s0), at(b, y1, s1), at(a, y1, s1)], c);
+            m.quad(
+                [at(a, y0, s0), at(b, y0, s0), at(b, y1, s1), at(a, y1, s1)],
+                c,
+            );
         }
     }
     let mid = Vec3::new(centre.0, deck, centre.1);
     for i in 0..n {
         let (a, b) = (plan[i], plan[(i + 1) % n]);
         m.triangle([mid, at(a, deck, flare), at(b, deck, flare)], paint.deck);
+    }
+    // Her bottom, plated in: she shows it when she rolls over.
+    let keel = Vec3::new(centre.0, -draft, centre.1);
+    for i in 0..n {
+        let (a, b) = (plan[i], plan[(i + 1) % n]);
+        m.triangle([keel, at(b, -draft, 0.8), at(a, -draft, 0.8)], paint.bottom);
     }
 }
 
@@ -308,11 +335,51 @@ pub fn block(m: &mut Facets, min: Vec3, max: Vec3, wall: Color, roof: Color) {
     let c = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
     let (a, b) = (min, max);
     // -z face (fore), +z face (aft), -x, +x, roof.
-    m.quad([c(a.x, a.y, a.z), c(a.x, b.y, a.z), c(b.x, b.y, a.z), c(b.x, a.y, a.z)], wall);
-    m.quad([c(b.x, a.y, b.z), c(b.x, b.y, b.z), c(a.x, b.y, b.z), c(a.x, a.y, b.z)], wall);
-    m.quad([c(a.x, a.y, b.z), c(a.x, b.y, b.z), c(a.x, b.y, a.z), c(a.x, a.y, a.z)], wall);
-    m.quad([c(b.x, a.y, a.z), c(b.x, b.y, a.z), c(b.x, b.y, b.z), c(b.x, a.y, b.z)], wall);
-    m.quad([c(a.x, b.y, a.z), c(a.x, b.y, b.z), c(b.x, b.y, b.z), c(b.x, b.y, a.z)], roof);
+    m.quad(
+        [
+            c(a.x, a.y, a.z),
+            c(a.x, b.y, a.z),
+            c(b.x, b.y, a.z),
+            c(b.x, a.y, a.z),
+        ],
+        wall,
+    );
+    m.quad(
+        [
+            c(b.x, a.y, b.z),
+            c(b.x, b.y, b.z),
+            c(a.x, b.y, b.z),
+            c(a.x, a.y, b.z),
+        ],
+        wall,
+    );
+    m.quad(
+        [
+            c(a.x, a.y, b.z),
+            c(a.x, b.y, b.z),
+            c(a.x, b.y, a.z),
+            c(a.x, a.y, a.z),
+        ],
+        wall,
+    );
+    m.quad(
+        [
+            c(b.x, a.y, a.z),
+            c(b.x, b.y, a.z),
+            c(b.x, b.y, b.z),
+            c(b.x, a.y, b.z),
+        ],
+        wall,
+    );
+    m.quad(
+        [
+            c(a.x, b.y, a.z),
+            c(a.x, b.y, b.z),
+            c(b.x, b.y, b.z),
+            c(b.x, b.y, a.z),
+        ],
+        roof,
+    );
 }
 
 /// A box standing on `foot` (the centre of its floor), `size` across, high and long.
@@ -325,7 +392,15 @@ pub fn slab(m: &mut Facets, foot: Vec3, size: Vec3, wall: Color, roof: Color) {
 pub fn solid(m: &mut Facets, min: Vec3, max: Vec3, wall: Color, roof: Color) {
     block(m, min, max, wall, roof);
     let c = |x: f32, z: f32| Vec3::new(x, min.y, z);
-    m.quad([c(min.x, min.z), c(max.x, min.z), c(max.x, max.z), c(min.x, max.z)], wall);
+    m.quad(
+        [
+            c(min.x, min.z),
+            c(max.x, min.z),
+            c(max.x, max.z),
+            c(min.x, max.z),
+        ],
+        wall,
+    );
 }
 
 /// An eight-sided casting standing on `foot`: `size` is full beam, height and length,
@@ -432,7 +507,13 @@ pub fn stack(m: &mut Facets, foot: Vec3, height: f32, radius: f32, paint: Color,
     m.tube(foot, lip, radius * 1.05, radius, paint);
     m.tube(lip, band_top, radius, radius, band);
     m.tube(band_top, top, radius, radius * 0.97, paint);
-    m.tube(top - Vec3::Y * 0.05, top + Vec3::Y * 0.01, radius * 0.8, radius * 0.8, SOOT);
+    m.tube(
+        top - Vec3::Y * 0.05,
+        top + Vec3::Y * 0.01,
+        radius * 0.8,
+        radius * 0.8,
+        SOOT,
+    );
 }
 
 /// A dockside derrick standing on `foot`: a lattice tower `height` tall, its jib
@@ -442,11 +523,29 @@ pub fn crane(m: &mut Facets, foot: Vec3, toward: Vec3, height: f32, reach: f32, 
     let top = foot + Vec3::Y * height;
     lattice(m, foot, top, (height * 0.12).max(0.8), paint);
     let tip = top + toward * reach + Vec3::Y * reach * 0.12;
-    lattice(m, top - toward * reach * 0.2, tip, (height * 0.08).max(0.6), paint);
-    slab(m, top - toward * reach * 0.25 - Vec3::Y * 0.5, Vec3::splat((height * 0.14).max(1.)), IRON, IRON);
+    lattice(
+        m,
+        top - toward * reach * 0.2,
+        tip,
+        (height * 0.08).max(0.6),
+        paint,
+    );
+    slab(
+        m,
+        top - toward * reach * 0.25 - Vec3::Y * 0.5,
+        Vec3::splat((height * 0.14).max(1.)),
+        IRON,
+        IRON,
+    );
     let hook = tip - Vec3::Y * height * 0.45;
     strut(m, tip, hook, 0.12, IRON);
-    slab(m, hook - Vec3::Y * 1.2, Vec3::new(1.6, 1.2, 1.6), RUST, RUST_DARK);
+    slab(
+        m,
+        hook - Vec3::Y * 1.2,
+        Vec3::new(1.6, 1.2, 1.6),
+        RUST,
+        RUST_DARK,
+    );
 }
 
 /// A railing along `points` at `height`: posts and a top rail.
@@ -465,14 +564,27 @@ pub fn rail(m: &mut Facets, points: &[Vec3], height: f32, color: Color) {
 /// Hazard stripes painted on a wall facing `out`: the quad runs `a`→`b` along its foot
 /// and `d`→`c` along its head (either way round). `bands` alternate colour from the
 /// `a`-`d` edge to the `b`-`c` edge, each slanted by `slant` of a band.
-pub fn stripes(m: &mut Facets, [a, b, c, d]: [Vec3; 4], out: Vec3, bands: usize, slant: f32, one: Color, two: Color) {
+pub fn stripes(
+    m: &mut Facets,
+    [a, b, c, d]: [Vec3; 4],
+    out: Vec3,
+    bands: usize,
+    slant: f32,
+    one: Color,
+    two: Color,
+) {
     let lift = out.normalize() * 0.04;
     for k in 0..bands {
         let (t0, t1) = (k as f32 / bands as f32, (k + 1) as f32 / bands as f32);
         let s = slant / bands as f32;
         let bottom = |t: f32| a.lerp(b, t.clamp(0., 1.));
         let top = |t: f32| d.lerp(c, (t + s).clamp(0., 1.));
-        let (p, q, r, w) = (bottom(t0) + lift, bottom(t1) + lift, top(t1) + lift, top(t0) + lift);
+        let (p, q, r, w) = (
+            bottom(t0) + lift,
+            bottom(t1) + lift,
+            top(t1) + lift,
+            top(t0) + lift,
+        );
         let color = if k % 2 == 0 { one } else { two };
         if (q - p).cross(w - p).dot(out) >= 0. {
             m.quad([p, q, r, w], color);
@@ -488,13 +600,24 @@ pub fn stripes(m: &mut Facets, [a, b, c, d]: [Vec3; 4], out: Vec3, bands: usize,
 /// A row of `count` lit windows on a wall: starting at `start`, spaced along `along`
 /// (a step vector), each `w` wide and `h` high, facing `out` (the wall's outward
 /// normal). Windows hashed dark by `dark` (0..1) are skipped, so the city looks lived in.
-pub fn windows(glow: &mut Facets, start: Vec3, along: Vec3, out: Vec3, count: usize, w: f32, h: f32, dark: f32, color: Color) {
+pub fn windows(
+    glow: &mut Facets,
+    start: Vec3,
+    along: Vec3,
+    out: Vec3,
+    count: usize,
+    w: f32,
+    h: f32,
+    dark: f32,
+    color: Color,
+) {
     let out = out.normalize();
     let right = along.normalize() * w / 2.;
     let up = Vec3::Y * h;
     let lift = out * 0.06;
     for k in 0..count {
-        let seed = (start.x * 13.1 + start.y * 7.7 + start.z * 3.3) as i32 as u32 ^ (k as u32 * 977);
+        let seed =
+            (start.x * 13.1 + start.y * 7.7 + start.z * 3.3) as i32 as u32 ^ (k as u32 * 977);
         if hash(seed) < dark {
             continue;
         }
@@ -512,7 +635,15 @@ pub fn windows(glow: &mut Facets, start: Vec3, along: Vec3, out: Vec3, count: us
 /// A block from `min` to `max` with rows of lit windows on its four walls: the
 /// building every boss's city is made of. `rows` storeys of windows, `dark` of them
 /// unlit.
-pub fn house(b: &mut Build, min: Vec3, max: Vec3, wall: Color, roof: Color, rows: usize, dark: f32) {
+pub fn house(
+    b: &mut Build,
+    min: Vec3,
+    max: Vec3,
+    wall: Color,
+    roof: Color,
+    rows: usize,
+    dark: f32,
+) {
     block(&mut b.body, min, max, wall, roof);
     let size = max - min;
     let storey = size.y / (rows as f32 + 0.6);
@@ -530,7 +661,17 @@ pub fn house(b: &mut Build, min: Vec3, max: Vec3, wall: Color, roof: Color, rows
                 continue;
             }
             let step = len / count as f32;
-            windows(&mut b.glow, start + along * step * 0.5, along * step, out, count, w, h, dark, WINDOW);
+            windows(
+                &mut b.glow,
+                start + along * step * 0.5,
+                along * step,
+                out,
+                count,
+                w,
+                h,
+                dark,
+                WINDOW,
+            );
         }
     }
 }
@@ -562,5 +703,39 @@ pub const NONE: Frame = Frame {
 /// The plain hull every model starts from until it has its own: the sim's outline
 /// walled up to her deck.
 pub fn stock_hull(b: &mut Build, frame: &Frame) {
-    hull(&mut b.body, &outline(frame), 3., frame.deck, 1.02, &HULL_PAINT);
+    hull(
+        &mut b.body,
+        &outline(frame),
+        3.,
+        frame.deck,
+        1.02,
+        &HULL_PAINT,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::mesh::{Mesh, VertexAttributeValues};
+
+    #[test]
+    fn a_hull_is_plated_in_under_her_keel() {
+        let mut m = Facets::default();
+        let plan = [(-5., -20.), (5., -20.), (5., 20.), (-5., 20.)];
+        hull(&mut m, &plan, 3., 4., 1., &HULL_PAINT);
+        let mesh = m.finish();
+        let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("a hull with no shape");
+        };
+        // What she shows from straight below: her plan, tucked in to 0.8 at the keel.
+        let bottom: f32 = at
+            .chunks_exact(3)
+            .map(|t| t.iter().map(|&p| Vec3::from(p)).collect::<Vec<_>>())
+            .map(|t| (t[1] - t[0]).cross(t[2] - t[0]) / 2.)
+            .filter(|n| n.y < -0.9 * n.length())
+            .map(|n| n.length())
+            .sum();
+        assert!((bottom - 256.).abs() < 1., "her bottom shows {bottom} m²");
+    }
 }

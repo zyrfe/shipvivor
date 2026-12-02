@@ -5,6 +5,12 @@
 //!
 //! Meshes are built on demand, the first time a boss shows at a stage, as a lit `body`
 //! and an unlit `glow` for windows, furnaces and lamps.
+//!
+//! Each model file exports hardpoints for the effects hung off it; not every boss's
+//! are used yet, so dead code is allowed across the models.
+#![allow(dead_code)]
+// Model builders take a pose and a paint for each part they lay down.
+#![allow(clippy::too_many_arguments)]
 pub mod barge;
 pub mod carrier;
 pub mod cathedral;
@@ -47,6 +53,9 @@ pub enum Model {
     /// The mothership's dock gate, which drops.
     Gate,
 }
+
+// The twin's model is built for the yoke the sim holds her hulls at.
+const _: () = assert!(twin::SPAN == shipvivor_encounter::TWIN_SPAN);
 
 /// Metres the monitor sinks to when she dives, leaving her periscope standing.
 pub const DIVE_DEPTH: f32 = 9.;
@@ -118,10 +127,13 @@ fn build(model: Model, stage: u8) -> kit::Build {
     b
 }
 
+/// A model's lit body and, if it has any, its glow.
+type Parts = (Handle<Mesh>, Option<Handle<Mesh>>);
+
 /// Boss meshes built so far, and the unlit paint their glow wears.
 #[derive(Resource)]
 pub struct Meshes {
-    built: HashMap<(Model, u8), (Handle<Mesh>, Option<Handle<Mesh>>)>,
+    built: HashMap<(Model, u8), Parts>,
     pub glow: Handle<StandardMaterial>,
 }
 impl Meshes {
@@ -142,7 +154,7 @@ impl Meshes {
             .insert((model, stage), (meshes.add(b.body.finish()), glow));
     }
     /// The lit body and the glow of `model` at `stage`, once built.
-    pub fn get(&self, model: Model, stage: u8) -> Option<&(Handle<Mesh>, Option<Handle<Mesh>>)> {
+    pub fn get(&self, model: Model, stage: u8) -> Option<&Parts> {
         self.built.get(&(model, stage))
     }
 }

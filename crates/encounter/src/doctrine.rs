@@ -330,7 +330,7 @@ mod tests {
                 .map(|r| r.weight())
         };
         for doctrine in Doctrine::ALL {
-            assert_eq!(first_destroyer(doctrine), Some(Weight::Standard));
+            assert_eq!(first_destroyer(doctrine), Some(Weight::Heavy));
         }
     }
 

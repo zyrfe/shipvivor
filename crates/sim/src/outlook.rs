@@ -720,7 +720,7 @@ impl Need {
                     if let Some(&next) =
                         (CALIBRES.iter()).find(|&&c| c > calibre && c <= t.capacity)
                     {
-                        let drill = shipvivor_campaign::drilled(run.fittings.loader);
+                        let drill = run.fittings.drill();
                         t.shell.bore = next - CALIBRES[0];
                         t.reload = (t.shell.load_seconds() * drill).max(LAYING);
                         rebored = true;

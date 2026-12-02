@@ -4,12 +4,12 @@
 //! raises, bergs in flight, the train's chains, and a banner naming the boss, her
 //! phase and her ward. Their hulls are drawn with the fleet (see `boss_models`). See
 //! `shipvivor_encounter::boss` for what they do.
+use crate::boss_models::{self, Model};
 use crate::{
     seascape::Sea,
     state::{Campaign, Encounter, PlayerHelm, Screen},
 };
 use bevy::{light::NotShadowCaster, prelude::*, render::render_resource::ShaderType};
-use crate::boss_models::{self, Model};
 use shipvivor_encounter::{
     Body, BossKind, BossMarkShape, BossPart, BossStrikeKind, BossTint, BossWorkKind, BossZoneKind,
     LANCE_HALF, LANCE_REACH, LanceStage,
@@ -119,6 +119,8 @@ struct Kit {
     ray: Handle<StandardMaterial>,
     ice: Handle<StandardMaterial>,
     chain: Handle<StandardMaterial>,
+    /// Painted metal, as the fleet's fittings wear it.
+    paint: Handle<StandardMaterial>,
 }
 #[derive(Component)]
 struct Banner;
@@ -160,6 +162,12 @@ fn setup(
             base_color: Color::srgb_u8(46, 44, 42),
             metallic: 0.4,
             perceptual_roughness: 0.6,
+            ..default()
+        }),
+        paint: materials.add(StandardMaterial {
+            emissive: LinearRgba::rgb(0.028, 0.032, 0.036),
+            metallic: 0.12,
+            perceptual_roughness: 0.62,
             ..default()
         }),
     };
@@ -374,6 +382,264 @@ fn show_lances(
     });
 }
 
+/// A boss's hull as the sea carries it, settled `sink` metres: what her parts hang off.
+fn frame(sea: &Sea, body: &Body, class: shipvivor_encounter::EnemyClass, sink: f32) -> Transform {
+    let pose = Transform::from_xyz(body.pos.x, -sink, body.pos.y)
+        .with_rotation(Quat::from_rotation_y(-body.heading));
+    sea.lift(body.pos, body.heading, &class.profile().hull)
+        .mul_transform(pose)
+}
+
+/// A turn about the vertical that lays a part on her at `heading` onto the bearing of
+/// `target` from `from`.
+fn train(heading: f32, from: Vec2, target: Vec2) -> Quat {
+    let bearing = shipvivor_compass::heading(target - from);
+    Quat::from_rotation_y(-(bearing - heading))
+}
+
+/// A part the bosses show apart from their hulls, keyed so it is moved, not respawned.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Piece {
+    Gun(u64),
+    Light(u64),
+    Rotor(u64, u8),
+    Gate(u64),
+    Battery(u64, u8),
+    Berg(u64),
+    Link(u64, u8),
+}
+/// What a piece is drawn with: a boss model at a stage, or a plain ball.
+#[derive(Clone, Copy)]
+enum Dress {
+    Model(Model, u8),
+    Ice,
+    Chain,
+}
+
+/// The parts of the bosses that move, the batteries the fortress raises, the bergs
+/// the hurler throws and the chains between the train's barges.
+#[allow(clippy::too_many_arguments)]
+fn show_parts(
+    mut cmd: Commands,
+    kit: Res<Kit>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut models: ResMut<boss_models::Meshes>,
+    sea: Res<Sea>,
+    time: Res<Time>,
+    battle: Res<Encounter>,
+    helm: Res<PlayerHelm>,
+    mut live: Local<HashMap<Piece, Entity>>,
+) {
+    let mut wanted: Vec<(Piece, Transform, Dress)> = Vec::new();
+    let clock = time.elapsed_secs();
+    let raider = |id: u64| battle.raiders().iter().find(|r| r.body.id == id);
+    for rig in battle.rigs() {
+        let Some(r) = raider(rig.id) else { continue };
+        if !r.afloat() {
+            continue;
+        }
+        let stage = rig.phase.min(2);
+        let sink = rig.dive().map_or(0., |(_, d)| d) * boss_models::DIVE_DEPTH;
+        let hull = frame(&sea, &r.body, r.class, sink);
+        match (rig.kind, rig.part) {
+            (BossKind::Siege, BossPart::Lead) => {
+                use boss_models::siege::GUN_MOUNT;
+                let aim = rig.siege_aim().unwrap_or(helm.position);
+                let mount = Transform::from_translation(GUN_MOUNT).with_rotation(train(
+                    r.body.heading,
+                    r.body.pos,
+                    aim,
+                ));
+                wanted.push((
+                    Piece::Gun(rig.id),
+                    hull.mul_transform(mount),
+                    Dress::Model(Model::SiegeGun, stage),
+                ));
+            }
+            (BossKind::Lantern, BossPart::Lead) => {
+                use boss_models::lantern::LIGHT_MOUNT;
+                let pool = (battle.zones().iter())
+                    .find(|z| z.kind == BossZoneKind::Light && z.owner() == rig.id)
+                    .map(|z| z.at);
+                let target = pool.unwrap_or(helm.position);
+                let reach = r.body.pos.distance(target).max(1.);
+                let dip = if pool.is_some() {
+                    (LIGHT_MOUNT.y / reach).atan()
+                } else {
+                    0.05
+                };
+                let mount = Transform::from_translation(LIGHT_MOUNT).with_rotation(
+                    train(r.body.heading, r.body.pos, target) * Quat::from_rotation_x(-dip),
+                );
+                wanted.push((
+                    Piece::Light(rig.id),
+                    hull.mul_transform(mount),
+                    Dress::Model(Model::Light, stage),
+                ));
+            }
+            (BossKind::Maelstrom, BossPart::Lead) => {
+                let spinning = (battle.zones().iter())
+                    .any(|z| z.kind == BossZoneKind::Whirl && z.owner() == rig.id);
+                let rate = if spinning { 2.6 } else { 0.5 };
+                for (k, &hub) in boss_models::maelstrom::ROTORS.iter().enumerate() {
+                    let turn = if k % 2 == 0 { 1. } else { -1. };
+                    let mount = Transform::from_translation(hub)
+                        .with_rotation(Quat::from_rotation_y(turn * rate * clock));
+                    wanted.push((
+                        Piece::Rotor(rig.id, k as u8),
+                        hull.mul_transform(mount),
+                        Dress::Model(Model::Rotor, stage),
+                    ));
+                }
+            }
+            (BossKind::Mothership, BossPart::Lead) => {
+                // The gate drops outward like a ramp; wrecked, it hangs down.
+                let open = if rig.jammed { 1. } else { rig.gate() };
+                let mount = Transform::from_translation(boss_models::mothership::GATE)
+                    .with_rotation(Quat::from_rotation_x(open * 1.45));
+                wanted.push((
+                    Piece::Gate(rig.id),
+                    hull.mul_transform(mount),
+                    Dress::Model(Model::Gate, stage),
+                ));
+            }
+            (BossKind::Train, BossPart::Car { engine, index, .. }) => {
+                // The chain from the car ahead, sagging between its stern and her bow.
+                let ahead = (battle.rigs().iter())
+                    .filter(|o| {
+                        matches!(o.part, BossPart::Car { engine: e, index: i, .. }
+                            if e == engine && i < index && raider(o.id).is_some_and(|r| r.afloat()))
+                    })
+                    .max_by_key(|o| match o.part {
+                        BossPart::Car { index, .. } => index,
+                        _ => 0,
+                    });
+                let from = match ahead {
+                    Some(o) => raider(o.id).map(|a| {
+                        frame(&sea, &a.body, a.class, 0.)
+                            .transform_point(boss_models::barge::STERN_COUPLING)
+                    }),
+                    None => raider(engine).filter(|e| e.afloat()).map(|e| {
+                        frame(&sea, &e.body, e.class, 0.)
+                            .transform_point(boss_models::train::COUPLING)
+                    }),
+                };
+                let Some(from) = from else { continue };
+                let to = hull.transform_point(boss_models::barge::BOW_COUPLING);
+                let sag = (from.distance(to) * 0.12).min(4.);
+                for k in 0..LINKS {
+                    let t = (f32::from(k) + 0.5) / f32::from(LINKS);
+                    let at = from.lerp(to, t) - Vec3::Y * sag * 4. * t * (1. - t);
+                    wanted.push((
+                        Piece::Link(rig.id, k),
+                        Transform::from_translation(at).with_scale(Vec3::splat(0.7)),
+                        Dress::Chain,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    for w in battle.boss_works() {
+        if w.kind != BossWorkKind::Battery {
+            continue;
+        }
+        let left = w.strength / w.max.max(1.);
+        let stage = if left > 0.6 {
+            0
+        } else if left > 0.3 {
+            1
+        } else {
+            2
+        };
+        let rise = BATTERY_SINK * (1. - w.rise);
+        let pose = Transform::from_xyz(w.at.x, sea.height(w.at) - rise, w.at.y)
+            .with_rotation(Quat::from_rotation_y(-w.heading));
+        wanted.push((
+            Piece::Battery(w.id, stage),
+            pose,
+            Dress::Model(Model::Battery, stage),
+        ));
+    }
+    for s in battle.strikes() {
+        if s.kind != BossStrikeKind::Hurl {
+            continue;
+        }
+        // It leaves the claw of the hurler that threw it.
+        let claw = (battle.rigs().iter())
+            .filter(|rig| rig.kind == BossKind::Hurler)
+            .filter_map(|rig| raider(rig.id))
+            .min_by(|a, b| (a.body.pos.distance(s.from)).total_cmp(&b.body.pos.distance(s.from)))
+            .map(|r| {
+                let claws = boss_models::hurler::CLAWS;
+                frame(&sea, &r.body, r.class, 0.)
+                    .transform_point(claws[(s.id % claws.len() as u64) as usize])
+            })
+            .unwrap_or(Vec3::new(s.from.x, 30., s.from.y));
+        let p = s.progress();
+        let ground = claw.xz().lerp(s.at, p);
+        let height = claw.y * (1. - p) + 4. * 120. * p * (1. - p);
+        let pose = Transform::from_xyz(ground.x, height, ground.y)
+            .with_rotation(Quat::from_rotation_x(clock * 1.3) * Quat::from_rotation_z(clock * 0.7))
+            .with_scale(Vec3::new(8., 6., 7.));
+        wanted.push((Piece::Berg(s.id), pose, Dress::Ice));
+    }
+    let mut seen = Vec::new();
+    for (piece, pose, dress) in wanted {
+        seen.push(piece);
+        if let Some(&e) = live.get(&piece) {
+            cmd.entity(e).insert(pose);
+            continue;
+        }
+        let root = cmd.spawn((pose, Visibility::default())).id();
+        match dress {
+            Dress::Model(model, stage) => {
+                models.ensure(&mut meshes, model, stage);
+                if let Some((body, glow)) = models.get(model, stage) {
+                    cmd.spawn((
+                        Mesh3d(body.clone()),
+                        MeshMaterial3d(kit.paint.clone()),
+                        ChildOf(root),
+                    ));
+                    if let Some(glow) = glow {
+                        cmd.spawn((
+                            Mesh3d(glow.clone()),
+                            MeshMaterial3d(models.glow.clone()),
+                            NotShadowCaster,
+                            ChildOf(root),
+                        ));
+                    }
+                }
+            }
+            Dress::Ice | Dress::Chain => {
+                let paint = if matches!(dress, Dress::Ice) {
+                    kit.ice.clone()
+                } else {
+                    kit.chain.clone()
+                };
+                cmd.spawn((
+                    Mesh3d(kit.ball.clone()),
+                    MeshMaterial3d(paint),
+                    ChildOf(root),
+                ));
+            }
+        }
+        live.insert(piece, root);
+    }
+    live.retain(|piece, e| {
+        let keep = seen.contains(piece);
+        if !keep {
+            cmd.entity(*e).despawn();
+        }
+        keep
+    });
+}
+
+/// Links drawn in each chain between the train's cars.
+const LINKS: u8 = 7;
+/// Metres under the sea a battery starts from as it rises.
+const BATTERY_SINK: f32 = 14.;
+
 type StateLine<'a> = (&'a mut Text, &'a mut TextColor);
 
 /// The nearest boss's name, phase and ward over the screen.
@@ -387,6 +653,7 @@ fn banner(
     mut state: Single<StateLine, (With<BannerState>, Without<BannerName>)>,
 ) {
     let nearest = (battle.rigs().iter())
+        .filter(|rig| rig.is_lead())
         .filter_map(|rig| {
             let r = battle.raiders().iter().find(|r| r.body.id == rig.id)?;
             Some((rig, r.body.pos.distance(helm.position)))
@@ -406,18 +673,53 @@ fn banner(
         name.0 = title;
     }
     let (text, color) = &mut *state;
-    let (line, tone) = if rig.ward > 0. {
-        let flash = (time.elapsed_secs() * 6.).sin() > 0.;
+    let calm = Color::srgb_u8(239, 240, 220);
+    let alarm = Color::srgb_u8(255, 148, 123);
+    let flash = (time.elapsed_secs() * 6.).sin() > 0.;
+    let barges = (battle.rigs().iter())
+        .filter(|car| matches!(car.part, BossPart::Car { engine, .. } if engine == rig.id))
+        .filter(|car| (battle.raiders().iter()).any(|r| r.body.id == car.id && r.afloat()))
+        .count();
+    let cut = usize::from(rig.cars).saturating_sub(barges);
+    let need = (usize::from(rig.cars) * 2 * usize::from(rig.phase + 1)).div_ceil(5);
+    let (line, tone) = if rig.dive().is_some() && rig.ward > 0. {
         (
-            format!("WARDED — she seals her hull ({:.0} s)", rig.ward.ceil()),
+            "SUBMERGED — watch for the sea to boil where she comes up".to_string(),
+            Color::srgb_u8(150, 236, 255),
+        )
+    } else if rig.coupled > 0. && cut < need {
+        (
+            format!(
+                "COUPLED — her barges hold her together: cut {} more",
+                need - cut
+            ),
+            if flash { alarm } else { calm },
+        )
+    } else if rig.kind == BossKind::Mothership && rig.gate() > 0.5 && !rig.jammed {
+        (
+            "DOCK OPEN — shoot the gate at her stern".to_string(),
             if flash {
-                Color::srgb_u8(255, 148, 123)
+                Color::srgb_u8(255, 214, 96)
             } else {
-                Color::srgb_u8(239, 240, 220)
+                calm
             },
         )
+    } else if rig.ward > 0. {
+        (
+            format!("WARDED — she seals her hull ({:.0} s)", rig.ward.ceil()),
+            if flash { alarm } else { calm },
+        )
+    } else if rig.cars > 0 {
+        (
+            format!(
+                "{} — {barges} of {} barges coupled",
+                hint(rig.kind),
+                rig.cars
+            ),
+            calm,
+        )
     } else {
-        (hint(rig.kind).to_string(), Color::srgb_u8(239, 240, 220))
+        (hint(rig.kind).to_string(), calm)
     };
     if text.0 != line {
         text.0 = line;
@@ -438,6 +740,13 @@ fn hint(kind: BossKind) -> &'static str {
         BossKind::Siege => "Turn hard when the great gun commits",
         BossKind::Lantern => "Outrun the searchlight",
         BossKind::Carrier => "Change speed when the bomb stick walks your way",
+        BossKind::Twin => "Find the strip between the lanes, then cross before the second wave",
+        BossKind::Fortress => "Silence the batteries she raises before they range you",
+        BossKind::Crawler => "Get off the crack before it heaves; never let her ram you",
+        BossKind::Train => "Cut her barges away: she holds at each gate until you do",
+        BossKind::Mothership => "Shoot her dock gate while it stands open",
+        BossKind::Hurler => "Leave the ring before the berg lands, and mind the ice it leaves",
+        BossKind::Monitor => "Watch for the boil: she comes up firing on your beam",
     }
 }
 

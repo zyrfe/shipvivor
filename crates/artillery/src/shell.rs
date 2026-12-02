@@ -5,7 +5,12 @@ use crate::Round;
 const STOCK_REACH: f32 = 780.;
 /// The stock loading curve runs through these two guns, each given as its bore in
 /// inches and the seconds one barrel takes to load.
-const LOADING: ((f32, f32), (f32, f32)) = ((4., 2.5), (30., 30.));
+const LOADING: ((f32, f32), (f32, f32)) = ((4., 3.5), (30., 42.));
+/// Share of a faster round's gain in muzzle speed that it gains in reach: a round half
+/// again as fast carries about a third farther.
+const REACH_GAIN: f32 = 0.65;
+/// Ranks of velocity a round can take.
+pub const MOST_VELOCITY: u16 = 5;
 /// Share of a round's penetration each rank of piercing caps adds.
 const CAP_GAIN: f32 = 0.25;
 /// Share of its reach each hull class past an escort adds to a round from the light
@@ -34,16 +39,18 @@ impl MainShell {
         4. + f32::from(self.bore)
     }
     /// Metres a second at the muzzle. The first rank of velocity adds a quarter to the
-    /// stock round's, and the ranks after less each, toward twice the stock speed.
+    /// stock round's, and the ranks after less each: the [`MOST_VELOCITY`] it can take
+    /// add five eighths between them.
     pub fn speed(self) -> f32 {
-        let rank = f32::from(self.velocity);
+        let rank = f32::from(self.velocity.min(MOST_VELOCITY));
         360. + 360. * rank / (3. + rank)
     }
-    /// Game range gains the fractional speed bonus from velocity fittings, and
+    /// Game range gains [`REACH_GAIN`] of the fractional speed bonus from velocity
+    /// fittings, a sixth with the first rank and two fifths with them all, and
     /// [`CLASS_REACH`] for each hull class her long guns are laid from.
     pub fn reach(self) -> f32 {
         STOCK_REACH
-            * (self.speed() / Self::STOCK.speed())
+            * (1. + REACH_GAIN * (self.speed() / Self::STOCK.speed() - 1.))
             * (1. + CLASS_REACH * f32::from(self.class_steps))
     }
     /// Bore relative to the six-inch barrel model.
@@ -60,8 +67,8 @@ impl MainShell {
         self.calibre_inches() * 0.0254
     }
     /// Seconds a stock crew takes to load one barrel with this round. A light gun loads
-    /// in moments, and the time grows faster than the bore: 2.5 s at four inches, about
-    /// 6 s at eight, 16 s at eighteen and 30 s at thirty.
+    /// in moments, and the time grows faster than the bore: 3.5 s at four inches, about
+    /// 8 s at eight, 22 s at eighteen and 42 s at thirty.
     pub fn load_seconds(self) -> f32 {
         let ((light, quick), (heavy, slow)) = LOADING;
         let steepness = (slow / quick).ln() / (heavy / light).ln();

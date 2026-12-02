@@ -186,12 +186,22 @@ fn a_heavier_gunhouse_trains_more_slowly_and_training_gear_wins_it_back() {
 fn a_faster_round_carries_farther() {
     let stock = MainShell::STOCK;
     assert!((stock.reach() - 780.).abs() < 1e-3);
-    let reaches: Vec<f32> = (0..5)
+    let reaches: Vec<f32> = (0..=MOST_VELOCITY)
         .map(|velocity| MainShell { velocity, ..stock }.reach())
         .collect();
-    assert_eq!(reaches[1], 1170.);
-    assert_eq!(reaches[3], 1560.);
+    // A round gains less in reach than in speed: a sixth with the first rank, a third
+    // with three and two fifths with all five.
+    assert!((reaches[1] - 906.75).abs() < 1e-2);
+    assert!((reaches[3] - 1033.5).abs() < 1e-2);
+    assert!((reaches[5] - 1096.875).abs() < 1e-2);
     assert!(reaches.windows(2).all(|pair| pair[1] > pair[0]));
+    // No rank past the last carries it any farther or drives it any faster.
+    let over = MainShell {
+        velocity: MOST_VELOCITY + 4,
+        ..stock
+    };
+    assert_eq!(over.reach(), reaches[5]);
+    assert_eq!(over.speed(), 585.);
     // A heavier bore alone does not change the reach.
     assert_eq!(MainShell { bore: 8, ..stock }.reach(), stock.reach());
 }

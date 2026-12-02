@@ -44,7 +44,11 @@ impl Battle {
             l.body.heading,
             l.way,
         );
-        if let Some(r) = self.raiders.iter_mut().find(|r| r.body.id == id && r.afloat()) {
+        if let Some(r) = self
+            .raiders
+            .iter_mut()
+            .find(|r| r.body.id == id && r.afloat())
+        {
             r.body.pos = pos;
             r.body.heading = heading;
             r.way = way;
@@ -62,7 +66,11 @@ impl Battle {
                 continue;
             };
             let at = r.body.pos;
-            if rig.trail.first().is_none_or(|p| p.distance(at) >= TRAIL_STEP) {
+            if rig
+                .trail
+                .first()
+                .is_none_or(|p| p.distance(at) >= TRAIL_STEP)
+            {
                 rig.trail.insert(0, at);
             }
             let keep =

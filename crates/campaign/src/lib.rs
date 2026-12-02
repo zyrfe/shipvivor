@@ -1028,7 +1028,7 @@ fn draw(mut pool: Vec<(Card, Rarity)>, key: u64) -> Vec<Card> {
 }
 
 /// Metres each rangefinder card adds to the secondaries' reach.
-const WING_RANGE_STEP: f32 = 130.;
+const WING_RANGE_STEP: f32 = 85.;
 /// Inches the bore of the deck guns grows by with each rank of heavier deck guns, and
 /// the most it grows to: they stay light guns that whittle a ship down.
 const DECK_BORE_STEP: f32 = 0.5;
@@ -1049,19 +1049,19 @@ const GUNHOUSES: [Gunhouse; 3] = [
     Gunhouse {
         bore: 4,
         damage: 5,
-        reload: 2.8,
+        reload: 3.9,
         reach: 340.,
     },
     Gunhouse {
         bore: 6,
         damage: 9,
-        reload: 4.2,
+        reload: 5.9,
         reach: 500.,
     },
     Gunhouse {
         bore: 8,
         damage: 14,
-        reload: 5.9,
+        reload: 8.3,
         reach: 660.,
     },
 ];
@@ -1069,9 +1069,9 @@ const GUNHOUSES: [Gunhouse; 3] = [
 const GUNHOUSE_BARRELS: usize = 2;
 /// The share of the stock rate of fire each rank of loaders adds, for the main battery,
 /// the secondaries, the AA and the tubes alike. Every rank adds the same to how often the
-/// guns fire: the first takes about a quarter off the reload, and four take it down to
-/// under half.
-pub const LOADER_GAIN: f32 = 0.32;
+/// guns fire: the first takes about a seventh off the reload, and the six a battery can
+/// take bring it down to about half.
+pub const LOADER_GAIN: f32 = 0.16;
 /// The share of the stock loading time a crew drilled with `ranks` of loaders takes.
 pub fn drilled(ranks: u16) -> f32 {
     1. / (1. + LOADER_GAIN * f32::from(ranks))
@@ -1080,6 +1080,12 @@ pub fn drilled(ranks: u16) -> f32 {
 pub mod limits {
     use shipvivor_artillery::{AntiAir, Secondaries};
     pub const TRAINING_GEAR: u16 = shipvivor_artillery::MOST_TRAINING_GEAR;
+    /// Ranks of quick loaders for the main battery: six about double its rate of fire.
+    pub const LOADERS: u16 = 6;
+    /// Ranks of shell velocity, the one her line builds her with among them.
+    pub const VELOCITY: u16 = shipvivor_artillery::MOST_VELOCITY;
+    /// Ranks of turbine refit, each adding [`crate::TURBINE_STEP`] to her top speed.
+    pub const TURBINES: u16 = 5;
     /// Ranks of piercing caps: each adds a quarter, so eight treble the stock round's
     /// penetration.
     pub const CAPS: u16 = 8;
@@ -1129,6 +1135,8 @@ pub mod limits {
     pub const BOMBARD_LOADERS: u16 = 3;
     pub const BOMBARD_SHELLS: u16 = 2;
 }
+/// The share of her stock top speed each rank of turbine refit adds.
+pub const TURBINE_STEP: f32 = 0.15;
 /// The share of the stock run each rank of long-running torpedoes adds.
 pub const LONG_RUN_STEP: f32 = 0.4;
 /// Each rank of pumps adds this share of the stock pumping.
@@ -1258,9 +1266,14 @@ impl Fittings {
     /// Seconds for one main battery barrel to reload. A twin mount working both barrels
     /// in turn fires every half of this. A light gun loads in moments and a heavy one
     /// slowly, faster than in step with its calibre: see [`MainShell::load_seconds`].
-    /// Each rank of quick loaders adds [`LOADER_GAIN`] to its rate: see [`drilled`].
+    /// Each rank of quick loaders adds [`LOADER_GAIN`] to its rate, up to
+    /// [`limits::LOADERS`] of them: see [`drilled`].
     pub fn reload(&self) -> f32 {
-        self.round().load_seconds() * drilled(self.loader) * self.barrel_load()
+        self.round().load_seconds() * self.drill() * self.barrel_load()
+    }
+    /// The share of the stock loading time her main battery's crews take: see [`drilled`].
+    pub fn drill(&self) -> f32 {
+        drilled(self.loader.min(limits::LOADERS))
     }
     /// Her barrels' share of the reload: the long guns load slower.
     fn barrel_load(&self) -> f32 {
@@ -1273,7 +1286,7 @@ impl Fittings {
             bore: calibre.saturating_sub(CALIBRES[0]),
             ..MainShell::STOCK
         };
-        round.load_seconds() * drilled(self.loader) * self.barrel_load()
+        round.load_seconds() * self.drill() * self.barrel_load()
     }
     /// The main battery round as fitted.
     /// The cruiser's long guns carry farther with each class of hull: see
@@ -1282,7 +1295,7 @@ impl Fittings {
         MainShell {
             bore: self.calibre() - CALIBRES[0],
             caps: self.caps.min(limits::CAPS),
-            velocity: self.velocity,
+            velocity: self.velocity.min(limits::VELOCITY),
             class_steps: if self.long_guns { self.beam.steps() } else { 0 },
         }
     }
@@ -1344,7 +1357,7 @@ impl Fittings {
     }
     /// The deck guns: the stock guns on the bow and the beam and one more gun a beam per
     /// mounting card, one more damage a hit and half an inch more bore per heavier round
-    /// (to three inches), quick loaders working as they do for the main battery, 130 m more
+    /// (to three inches), quick loaders working as they do for the main battery, 85 m more
     /// reach per rangefinder and a second barrel on every gun once twinned.
     pub fn secondaries(&self) -> Secondaries {
         let stock = Secondaries::STOCK;
@@ -1468,8 +1481,8 @@ impl Fittings {
         Some(base.climb(depth + potency))
     }
     /// Ranks of `card` fitted, out of the most the ship can ever take, for a card that
-    /// stacks to a limit. `None` for a card that is fitted once and replaced, or that has
-    /// no limit.
+    /// stacks to a limit. `None` for a card that is fitted once and replaced. Every card
+    /// a hand deals stacks to a limit, or is a legendary card made of one that does.
     pub fn ranks(&self, card: Card) -> Option<(u16, u16)> {
         use Card::*;
         Some(match card {
@@ -1481,6 +1494,9 @@ impl Fittings {
             QuickSecondaries => (self.wing_loaders, limits::WING_LOADERS),
             SecondaryRange => (self.wing_range, limits::WING_RANGE),
             TwinSecondaries => (self.wing_twin, limits::WING_BARRELS),
+            Loader => (self.loader.min(limits::LOADERS), limits::LOADERS),
+            Velocity => (self.velocity.min(limits::VELOCITY), limits::VELOCITY),
+            Turbines => (self.turbines.min(limits::TURBINES), limits::TURBINES),
             TrainingGear => (self.training_gear, limits::TRAINING_GEAR),
             Caps => (self.caps, limits::CAPS),
             Armor => (self.armor, limits::ARMOR),
@@ -1516,6 +1532,9 @@ impl Fittings {
             return self.can_fit(base);
         }
         match card {
+            Loader => self.loader < limits::LOADERS,
+            Velocity => self.velocity < limits::VELOCITY,
+            Turbines => self.turbines < limits::TURBINES,
             Caps => self.caps < limits::CAPS,
             Shells => CALIBRES
                 .get(usize::from(self.shells) + 1)
@@ -1563,7 +1582,7 @@ impl Fittings {
         }
     }
     pub fn speed_factor(&self) -> f32 {
-        1. + 0.15 * f32::from(self.turbines)
+        1. + TURBINE_STEP * f32::from(self.turbines.min(limits::TURBINES))
     }
     /// Her pumping, as a multiple of the stock pumps.
     pub fn pumping(&self) -> f32 {
@@ -2577,7 +2596,7 @@ mod tests {
     #[test]
     fn reload_grows_with_calibre_and_quick_loaders_cut_it_back() {
         let stock = Fittings::default();
-        assert!((stock.reload() - 2.5).abs() < 1e-4);
+        assert!((stock.reload() - 3.5).abs() < 1e-4);
         // Each inch of bore costs more loading time than the inch before it.
         let mut per_inch = 0.;
         for (rank, pair) in CALIBRES.windows(2).enumerate() {
@@ -2598,16 +2617,17 @@ mod tests {
             bore: 30 - CALIBRES[0],
             ..MainShell::STOCK
         };
-        assert!((thirty.load_seconds() - 30.).abs() < 1e-3);
+        assert!((thirty.load_seconds() - 42.).abs() < 1e-3);
         let eight = Fittings {
             shells: 2,
             beam: ShipBeam::HeavyCruiser,
             ..stock
         };
-        assert!((5.5..6.5).contains(&eight.reload()), "{}", eight.reload());
+        assert!((7.9..8.6).contains(&eight.reload()), "{}", eight.reload());
         assert!(eight.with(Card::Loader).reload() < eight.reload());
-        // Every rank adds the same to the rate of fire, and four take the reload under half.
-        for rank in 0..6 {
+        // Every rank adds the same to the rate of fire, and the six she can take bring
+        // the reload down to about half.
+        for rank in 0..limits::LOADERS {
             let (now, next) = (
                 Fittings {
                     loader: rank,
@@ -2621,11 +2641,17 @@ mod tests {
             let gain = eight.reload() / next.reload() - eight.reload() / now.reload();
             assert!((gain - LOADER_GAIN).abs() < 1e-4);
         }
-        // The first rank takes about a quarter off, where it used to take 15%.
+        // The first rank takes about a seventh off.
         let first = Fittings { loader: 1, ..eight };
-        assert!((0.75..0.77).contains(&(first.reload() / eight.reload())));
-        let refit = Fittings { loader: 4, ..eight };
-        assert!((0.43..0.45).contains(&(refit.reload() / eight.reload())));
+        assert!((0.86..0.87).contains(&(first.reload() / eight.reload())));
+        let refit = Fittings {
+            loader: limits::LOADERS,
+            ..eight
+        };
+        assert!((0.50..0.52).contains(&(refit.reload() / eight.reload())));
+        // No seventh rank fits.
+        assert!(!refit.can_fit(Card::Loader));
+        assert_eq!(refit.with(Card::Loader), refit);
         // Each bore aboard loads at its own pace under the same drill.
         assert!((refit.reload_for(8) - refit.reload()).abs() < 1e-4);
         assert!(refit.reload_for(4) < refit.reload_for(6));
@@ -2663,11 +2689,11 @@ mod tests {
             (fit.per_side, fit.damage, fit.barrels),
             (4, Secondaries::STOCK.damage + 5, 4)
         );
-        // Five rangefinders at 130 m each over the stock 160 m.
-        assert!((fit.range - 810.).abs() < 1e-5);
+        // Five rangefinders at 85 m each over the stock 160 m.
+        assert!((fit.range - 585.).abs() < 1e-5);
         // Six ranks of loaders, each adding the same to the rate of fire.
         assert!((fit.reload - Secondaries::STOCK.reload * drilled(6)).abs() < 1e-5);
-        assert!((drilled(3) - 1. / 1.96).abs() < 1e-6);
+        assert!((drilled(6) - 1. / 1.96).abs() < 1e-6);
         // Only her deck room stops another pair, and a longer hull has more: see
         // `a_full_deck_waits_for_a_longer_hull_before_mounting_more_secondaries`.
         assert!(
@@ -2697,6 +2723,9 @@ mod tests {
             HeavyAntiAir,
             QuickAntiAir,
             Pumps,
+            Loader,
+            Velocity,
+            Turbines,
         ] {
             let (none, most) = stock.ranks(card).unwrap();
             assert_eq!(none, 0, "{card:?}");
@@ -2708,7 +2737,41 @@ mod tests {
             }
             assert!(!fit.can_fit(card), "{card:?} fits past its last rank");
         }
-        assert_eq!(stock.ranks(Loader), None);
+        // Every card a hand deals stops somewhere: none can be stacked without end.
+        for &(card, _) in DECK {
+            let base = card.legend().map_or(card, |(base, _)| base);
+            assert!(stock.ranks(base).is_some(), "{card:?} has no last rank");
+        }
+        // A legendary card fits no more ranks than its ordinary card has left.
+        let drilled = Fittings {
+            loader: limits::LOADERS - 1,
+            ..stock
+        };
+        assert_eq!(drilled.with(AutoLoaders).loader, limits::LOADERS);
+        assert!(!drilled.with(AutoLoaders).can_fit(AutoLoaders));
+        // Ranks past the last, as a ship saved before there was one carries, do nothing.
+        let over = Fittings {
+            loader: 15,
+            velocity: 9,
+            turbines: 9,
+            ..stock
+        };
+        let full = Fittings {
+            loader: limits::LOADERS,
+            velocity: limits::VELOCITY,
+            turbines: limits::TURBINES,
+            ..stock
+        };
+        assert_eq!(over.reload(), full.reload());
+        assert_eq!(over.round().reach(), full.round().reach());
+        assert_eq!(over.speed_factor(), full.speed_factor());
+        assert_eq!(over.ranks(Loader), Some((limits::LOADERS, limits::LOADERS)));
+        assert!((0..200).all(|key| {
+            let hand = over.deal(key);
+            ![Loader, Velocity, Turbines, AutoLoaders, SuperchargedShells, Overdrive]
+                .iter()
+                .any(|card| hand.contains(card))
+        }));
     }
 
     #[test]

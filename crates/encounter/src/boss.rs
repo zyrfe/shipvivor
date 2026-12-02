@@ -581,7 +581,11 @@ pub enum Part {
     /// A twin's starboard hull, yoked to the lead's.
     Consort { lead: u64 },
     /// A barge in the train, `index` back from the engine.
-    Car { engine: u64, index: u8, role: CarRole },
+    Car {
+        engine: u64,
+        index: u8,
+        role: CarRole,
+    },
 }
 
 /// A boss's refit and how far into her fight she is.
@@ -679,8 +683,8 @@ impl Rig {
         match self.cast {
             Some(Cast::Launch { t, .. }) => {
                 let opening = (t / GATE_OPENING).min(1.);
-                let closing = ((GATE_OPENING + GATE_OPEN + GATE_CLOSING - t) / GATE_CLOSING)
-                    .clamp(0., 1.);
+                let closing =
+                    ((GATE_OPENING + GATE_OPEN + GATE_CLOSING - t) / GATE_CLOSING).clamp(0., 1.);
                 opening.min(closing)
             }
             _ => 0.,
@@ -1096,7 +1100,11 @@ impl Battle {
             .map(|rig| {
                 let left = (self.rigs.rigs.iter())
                     .filter(|car| matches!(car.part, Part::Car { engine, .. } if engine == rig.id))
-                    .filter(|car| self.raiders.iter().any(|r| r.body.id == car.id && r.afloat()))
+                    .filter(|car| {
+                        self.raiders
+                            .iter()
+                            .any(|r| r.body.id == car.id && r.afloat())
+                    })
                     .count();
                 (rig.id, rig.cars.saturating_sub(left as u8))
             })
@@ -1261,8 +1269,7 @@ impl Battle {
         };
         // A jammed dock launches nothing until her next phase: she shells instead.
         if attack == Attack::Launch
-            && (rig.jammed
-                || rig.launched.len() >= LAUNCHED_MOST + 2 * usize::from(rig.phase))
+            && (rig.jammed || rig.launched.len() >= LAUNCHED_MOST + 2 * usize::from(rig.phase))
         {
             attack = Attack::Mortars;
         }
@@ -1467,7 +1474,17 @@ impl Battle {
                     let near = centre + toward * 60. + across * off;
                     let far = near + toward * 1150.;
                     let fuse = if k % 2 == 0 { 3.6 } else { 5.6 };
-                    self.send(id, StrikeKind::Barrage, near, far, centre, 13., 0., fuse, 18.);
+                    self.send(
+                        id,
+                        StrikeKind::Barrage,
+                        near,
+                        far,
+                        centre,
+                        13.,
+                        0.,
+                        fuse,
+                        18.,
+                    );
                 }
             }
             Attack::Crack => {
@@ -1505,7 +1522,11 @@ impl Battle {
                 for k in 0..n {
                     // The first at the ship; the rest either side of her, to fence her in.
                     let side = if k % 2 == 0 { 1. } else { -1. };
-                    let off = if k == 0 { 0. } else { side * (60. + 30. * (k / 2) as f32) };
+                    let off = if k == 0 {
+                        0.
+                    } else {
+                        side * (60. + 30. * (k / 2) as f32)
+                    };
                     let spot = target + across * off;
                     let fuse = 3.4 + 0.5 * k as f32;
                     self.send(id, StrikeKind::Hurl, spot, spot, at, 24., 0., fuse, 16.);
@@ -1562,8 +1583,9 @@ impl Battle {
         let r = &self.raiders[i];
         let hull = r.class.profile().hull;
         let forward = r.body.forward();
-        let keel: [Vec2; 4] =
-            std::array::from_fn(|k| r.body.pos + forward * (hull.bow - k as f32 / 3. * (hull.bow + hull.stern)));
+        let keel: [Vec2; 4] = std::array::from_fn(|k| {
+            r.body.pos + forward * (hull.bow - k as f32 / 3. * (hull.bow + hull.stern))
+        });
         for berg in &mut self.floe.icebergs {
             if keel
                 .iter()
@@ -1612,7 +1634,9 @@ impl Battle {
         let id = rig.id;
         match cast {
             Cast::Launch { t, sent } => self.work_launch(rig, i, t + dt, sent, player),
-            Cast::Dive { stage, t, to } => self.work_dive(rig, i, stage, t + dt, to, dt, orders, way),
+            Cast::Dive { stage, t, to } => {
+                self.work_dive(rig, i, stage, t + dt, to, dt, orders, way)
+            }
             Cast::Lance {
                 stage,
                 mut t,
@@ -1719,7 +1743,14 @@ impl Battle {
 
     /// The mothership's gate opens, boats run out of her dock one after another, and it
     /// shuts. Wrecked, it stays down and lets nothing more out.
-    fn work_launch(&mut self, rig: &mut Rig, i: usize, t: f32, mut sent: u8, player: Vec2) -> Option<Cast> {
+    fn work_launch(
+        &mut self,
+        rig: &mut Rig,
+        i: usize,
+        t: f32,
+        mut sent: u8,
+        player: Vec2,
+    ) -> Option<Cast> {
         let r = &self.raiders[i];
         let hull = r.class.profile().hull;
         let (pos, forward, heading) = (r.body.pos, r.body.forward(), r.body.heading);
@@ -1729,7 +1760,11 @@ impl Battle {
         }
         let boats: &[EnemyClass] = match rig.phase {
             0 => &[EnemyClass::Patrol, EnemyClass::Patrol],
-            1 => &[EnemyClass::Patrol, EnemyClass::Destroyer, EnemyClass::Patrol],
+            1 => &[
+                EnemyClass::Patrol,
+                EnemyClass::Destroyer,
+                EnemyClass::Patrol,
+            ],
             _ => &[
                 EnemyClass::Destroyer,
                 EnemyClass::Patrol,
@@ -1749,7 +1784,7 @@ impl Battle {
             if rig.launched.len() >= room {
                 continue;
             }
-            let side = if sent % 2 == 0 { 1. } else { -1. };
+            let side = if sent.is_multiple_of(2) { 1. } else { -1. };
             let out = gate - forward * 14. + forward.perp() * side * 4.;
             let heading = heading + std::f32::consts::PI + side * 0.35;
             if let Ok(boat) = self.dev_spawn(class, out, heading, None) {
@@ -1800,7 +1835,11 @@ impl Battle {
                     .try_normalize()
                     .unwrap_or((player - r.body.pos).normalize_or(Vec2::Y).perp());
                 let beam = course.perp();
-                let side = if (r.body.pos - player).dot(beam) >= 0. { 1. } else { -1. };
+                let side = if (r.body.pos - player).dot(beam) >= 0. {
+                    1.
+                } else {
+                    -1.
+                };
                 let spot = player + beam * side * DIVE_OFFSET + way * 6.;
                 let to = self.navigable_position(spot, hull.radius + 6.);
                 Some(Cast::Dive {

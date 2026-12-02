@@ -120,7 +120,6 @@ fn a_whirlpool_sets_the_water_round_her() {
     assert!(strongest > 2., "the whirlpool never spun up: {strongest}");
 }
 
-
 fn ship(b: &Battle, id: u64) -> &Raider {
     b.raiders.iter().find(|r| r.body.id == id).unwrap()
 }
@@ -151,8 +150,14 @@ fn a_twin_keeps_her_consort_on_her_starboard_beam() {
         b.step(1. / 60., &orders);
         let (lead, other) = (ship(&b, id), ship(&b, consort));
         let off = other.body.pos - lead.body.pos;
-        assert!((off.length() - TWIN_SPAN).abs() < 1., "the yoke slipped: {off}");
-        assert!(off.dot(lead.body.forward().perp()) > 0., "her consort is not to starboard");
+        assert!(
+            (off.length() - TWIN_SPAN).abs() < 1.,
+            "the yoke slipped: {off}"
+        );
+        assert!(
+            off.dot(lead.body.forward().perp()) > 0.,
+            "her consort is not to starboard"
+        );
         assert!((other.body.heading - lead.body.heading).abs() < 1e-3);
     }
 }
@@ -175,7 +180,10 @@ fn the_train_follows_her_engine_and_holds_her_gate_until_barges_are_cut() {
     for &car in &cars {
         let at = ship(&b, car).body.pos;
         let gap = at.distance(ahead);
-        assert!(gap > 25. && gap < 60., "a barge strayed: {gap} m off the car ahead");
+        assert!(
+            gap > 25. && gap < 60.,
+            "a barge strayed: {gap} m off the car ahead"
+        );
         ahead = at;
     }
     // Coupled, a full send can't break her first gate.
@@ -210,11 +218,17 @@ fn the_mothership_launches_boats_and_her_wrecked_gate_hurts_her() {
     assert!(b.raiders.len() > before, "no boats came out of her dock");
     let hull = ship(&b, id).hull();
     let gate = gate.min(b.boss_works().len() - 1);
-    let wrecked = b.rigs.strike_work(gate, 999).expect("the gate stood a broadside");
+    let wrecked = b
+        .rigs
+        .strike_work(gate, 999)
+        .expect("the gate stood a broadside");
     let mut events = Events::default();
     b.work_wrecked(wrecked, &mut events);
     assert!(b.rig(id).unwrap().jammed);
-    assert!(ship(&b, id).hull() < hull, "wrecking her gate cost her nothing");
+    assert!(
+        ship(&b, id).hull() < hull,
+        "wrecking her gate cost her nothing"
+    );
 }
 
 #[test]
@@ -240,7 +254,10 @@ fn the_fortress_lies_at_anchor_and_raises_batteries_at_her_gate() {
     for _ in 0..60 * 10 {
         b.step(1. / 60., &orders);
     }
-    assert!(ship(&b, id).body.pos.distance(home) < 1., "she weighed anchor");
+    assert!(
+        ship(&b, id).body.pos.distance(home) < 1.,
+        "she weighed anchor"
+    );
     assert!(b.boss_works().is_empty());
     full_send(&mut b, id);
     for _ in 0..60 * 12 {

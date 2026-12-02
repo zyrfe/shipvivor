@@ -325,6 +325,24 @@ pub(super) fn extended_hull_mesh(hull: Hull, form: Form) -> Mesh {
         }
         uv.resize(mesh.positions.len(), paint::PLAIN);
     }
+    // Her bottom, plated in across the keel: she shows it when she rolls over.
+    for pair in outline[..=outline.len() / 2].windows(2) {
+        let [(ax, az), (bx, bz)] = [pair[0], pair[1]];
+        let a = form.rows(ax, az, stern)[0];
+        let b = form.rows(bx, bz, stern)[0];
+        let mirror = Vec3::new(-1., 1., 1.);
+        let bottom = paint(148, 66, 47);
+        let plating = mesh.positions.len();
+        mesh.triangle([a * mirror, b, b * mirror], bottom);
+        if ax > 0. {
+            mesh.triangle([a * mirror, a, b], bottom);
+        }
+        uv.extend(
+            mesh.positions[plating..]
+                .iter()
+                .map(|p| paint::shell_uv((*p).into())),
+        );
+    }
     ground_tackle(&mut mesh, hull, &outline, form);
     uv.resize(mesh.positions.len(), paint::PLAIN);
     let mut mesh = mesh
@@ -468,5 +486,27 @@ mod tests {
         assert!(tip.1 < -Hull::CRUISER.bow);
         let rows = cruiser.rows(tip.0, tip.1, Hull::CRUISER.stern);
         assert!(rows[1].z - rows[4].z > 2., "{rows:?}");
+    }
+
+    #[test]
+    fn every_line_is_plated_in_under_her_keel() {
+        for form in [Form::Stock, Form::Armoured(1.), Form::Clipper(1.)] {
+            let mesh = extended_hull_mesh(Hull::CRUISER, form);
+            let Some(VertexAttributeValues::Float32x3(at)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("a hull with no shape");
+            };
+            // What she shows from straight below, under the waterline.
+            let bottom: f32 = at
+                .chunks_exact(3)
+                .map(|t| t.iter().map(|&p| Vec3::from(p)).collect::<Vec<_>>())
+                .filter(|t| t.iter().all(|p| p.y < 0.))
+                .map(|t| (t[1] - t[0]).cross(t[2] - t[0]) / 2.)
+                .filter(|n| n.y < -0.9 * n.length())
+                .map(|n| n.length())
+                .sum();
+            assert!(bottom > 30., "{form:?} is open underneath: {bottom} m²");
+        }
     }
 }
